@@ -43,6 +43,7 @@
 | [`git-conventions.md`](git-conventions.md) | 分支、提交信息与版本管理规范 |
 | [`agent-extension.md`](agent-extension.md) | Agent 内部编排扩展点 |
 | [`../agentflow/README.md`](../agentflow/README.md) | 状态化 Agent 编排（LangGraph）：图结构、审批中断、跨进程恢复、追踪后端 |
+| [`tool-layer.md`](tool-layer.md) | 业务工具层：注册表四声明（schema/角色/超时/副作用）、7 个工具、调用审计与成功率/P95 |
 | [`plugin-selection.md`](plugin-selection.md) | 插件三维度选型与高频场景考察 |
 | [`next-version-messaging-and-plugins.md`](next-version-messaging-and-plugins.md) | 下一版本消息层职责重划与插件清单 |
 

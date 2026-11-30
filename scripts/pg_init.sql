@@ -358,3 +358,51 @@ VALUES ('profile', 'offline_placeholder'),
        ('project', 'default'),
        ('department', 'default')
 ON CONFLICT (key) DO NOTHING;
+
+-- ---------- 业务工具层（Agent 可调用工具 + 调用审计） ----------
+-- tool_calls：每次工具调用一行审计。**只记参数摘要（sha256 前 16 位）与字节数，不存原文**——
+-- 参数里可能有工单正文或用户问题，原文属于 audit_logs 的正规审计面，这张表只服务
+-- 「成功率 / P95 / 失败原因分布」三个指标，不承担回放职责。
+CREATE TABLE IF NOT EXISTS tool_calls (
+    id          text PRIMARY KEY,
+    ts          timestamptz NOT NULL,
+    tool        text NOT NULL,
+    actor       text NOT NULL,
+    role        text NOT NULL,
+    ok          boolean NOT NULL,
+    duration_ms integer NOT NULL,
+    error_type  text,
+    error_msg   text,
+    side_effect boolean NOT NULL,
+    args_digest text NOT NULL,
+    args_bytes  integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_tool_calls_ts ON tool_calls(ts);
+CREATE INDEX IF NOT EXISTS ix_tool_calls_tool ON tool_calls(tool, ts DESC);
+
+-- agent_tickets：create_ticket 写入的工单。字段刻意最小——真实环境应通过
+-- MES/ERP 连接器落在对方系统，本表是「Agent 侧可演示的落点」，不冒充工单系统。
+CREATE TABLE IF NOT EXISTS agent_tickets (
+    id          text PRIMARY KEY,
+    created_at  timestamptz NOT NULL,
+    updated_at  timestamptz NOT NULL,
+    requester   text NOT NULL,
+    title       text NOT NULL,
+    body        text NOT NULL DEFAULT '',
+    priority    text NOT NULL DEFAULT 'normal',
+    status      text NOT NULL DEFAULT 'open'
+);
+CREATE INDEX IF NOT EXISTS ix_agent_tickets_status ON agent_tickets(status, created_at DESC);
+
+-- reparse_requests：trigger_reparse 写入的重解析请求单。
+-- **刻意不复用 kb_jobs**：kb_jobs 表示「正在跑的任务」，带 running 的部分唯一索引；
+-- 这里是「待办请求」，由 worker 领取后才成为 job。混用会让唯一索引误伤同文档的请求。
+CREATE TABLE IF NOT EXISTS reparse_requests (
+    id          text PRIMARY KEY,
+    created_at  timestamptz NOT NULL,
+    doc_id      text NOT NULL,
+    requester   text NOT NULL,
+    reason      text NOT NULL DEFAULT '',
+    status      text NOT NULL DEFAULT 'queued'
+);
+CREATE INDEX IF NOT EXISTS ix_reparse_requests_status ON reparse_requests(status, created_at DESC);

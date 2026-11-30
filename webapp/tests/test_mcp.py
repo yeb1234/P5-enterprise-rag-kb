@@ -84,20 +84,36 @@ def _seed_doc(client, headers, monkeypatch) -> str:
     pytest.fail("seeded 文档未就绪")
 
 
-def test_tools_list_returns_four_tools(client):
+def test_tools_list_includes_search_and_business(client):
+    """四个检索工具保持原顺序与原参数契约；业务工具追加在后面。
+
+    工具从「硬编码 4 个检索」扩成「注册表 7 个」后，对外契约只有两点变化：
+    列表多了三个名字、每个工具多了 `annotations`（角色 / 超时 / 副作用）。
+    检索工具的 `inputSchema` 只加了范围约束，字段集没变。
+    """
     h = _login(client)
     resp = _rpc(client, h, "tools/list")
     assert resp.status_code == 200
     assert resp.json()["jsonrpc"] == "2.0" and resp.json()["id"] == 1
     tools = resp.json()["result"]["tools"]
-    assert [t["name"] for t in tools] == [
-        "vector_search", "graph_search", "wiki_search", "fusion_search"]
-    schema = {"type": "object",
-              "properties": {"question": {"type": "string"}, "top_k": {"type": "integer"}},
-              "required": ["question"]}
+    names = [t["name"] for t in tools]
+
+    assert names[:4] == ["vector_search", "graph_search", "wiki_search", "fusion_search"]
+    assert {"create_ticket", "get_ticket_status", "trigger_reparse"} <= set(names)
+
+    for tool in tools[:4]:
+        schema = tool["inputSchema"]
+        assert tool["description"]
+        assert schema["type"] == "object"
+        assert schema["required"] == ["question"]
+        assert set(schema["properties"]) == {"question", "top_k"}
+
     for tool in tools:
         assert tool["description"]
-        assert tool["inputSchema"] == schema
+        ann = tool["annotations"]
+        assert ann["requiredRole"] in ("user", "admin")
+        assert ann["timeoutS"] > 0
+        assert isinstance(ann["sideEffect"], bool)
 
 
 def test_initialize_and_ping(client):

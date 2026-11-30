@@ -16,6 +16,27 @@
 
 ---
 
+## v1.6.0 · 2026-11-30 · 业务工具层（MCP 从「检索出口」扩成「能查也能做」）
+
+> 一句话：把硬编码的 4 个检索工具改成注册表，补齐权限 / 超时 / 副作用 / 审计四件事，
+> 并加三个「做」的工具。改动只落在工具层，主链路 `/api/chat` 一行未动。
+
+| 项 | 改动 | 影响范围 | 备注 |
+|---|---|---|---|
+| `webapp/toolregistry.py` | **新增**：`ToolSpec` 四声明、参数校验（JSON Schema 子集）、`ThreadPoolExecutor` 超时、`tool_calls` 审计、`stats()` | 工具层 | 新增工具只写 handler + `register`，不改路由 |
+| `webapp/tools_business.py` | **新增**：`create_ticket` / `get_ticket_status` / `trigger_reparse` | 工具层 | 覆盖写 / 读 / 异步写三种语义 |
+| `webapp/routers_mcp.py` | 4 个检索工具迁入注册表；`tools/list`、`tools/call` 走注册表；新增 `GET /api/mcp/tools`、`GET /api/mcp/stats` | 工具层 | 检索返回形状（`routes_requested` / `hits` / `meta`）保持不变 |
+| `scripts/pg_init.sql` | 追加 `tool_calls` / `agent_tickets` / `reparse_requests` | 数据层 | `tool_calls` 结构上就没有装原文的列 |
+| `webapp/tests/test_toolregistry.py` | **新增** 18 用例 | 测试 | 声明 / 权限 / 参数 / 超时 / 建单-查单闭环 / 审计 / 指标 |
+| `.github/workflows/ci.yml` | 补跑 `agentflow/tests` | CI | 之前 25 个用例在 CI 里没跑，是覆盖缺口 |
+| `docs/tool-layer.md` | **新增** | 文档 | 含边界：超时杀不掉线程、无自动重试、未接 MES/ERP |
+
+**测试**：全仓 **601 passed**（webapp+guardrails+agentflow 350、knowledge/cache/kgraph/llmwiki/parsing/showcase 161、eval 14、evalbench 16、evalfmt 22、backend 38）。
+
+**没做的**（明确写在 `docs/tool-layer.md` §6）：工具级限流、线程池按类型隔离、真接 MES/ERP 连接器、超时后的协作式取消。
+
+---
+
 ## v1.5.0 · 2026-11-30 · 文档结构化、多轮指代与型号召回收敛
 
 > 这一轮三件事的共同点是：都不是"加功能"，而是**把已经在做的事做到可核对**。

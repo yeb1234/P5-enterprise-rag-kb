@@ -1,0 +1,180 @@
+"""制造业业务工具：三个「做」的示例——建工单 / 查单据状态 / 触发重新解析。
+
+选这三个不是为了覆盖业务，而是覆盖**三种工具语义**，让注册表的四个声明字段
+都有真实落点：
+
+| 工具 | 语义 | side_effect | timeout_s | 角色 |
+|---|---|---|---|---|
+| `create_ticket` | 写，重试会产生多张工单 | True | 5.0 | user |
+| `get_ticket_status` | 读，幂等，可安全重试 | False | 3.0 | user |
+| `trigger_reparse` | 写，但结果是异步的（返回 queued 不是 done） | True | 5.0 | admin |
+
+## 落在哪
+
+本文件写的是**本库两张表**（`agent_tickets` / `reparse_requests`），
+不是真实 MES / ERP。这是有意的：真实环境这三个工具都该走连接器
+（OpenAPI + Webhook），但那需要一个对端系统才能演示；本库落点让
+「权限 / 超时 / 副作用 / 审计」四件事可以端到端跑通并被单测覆盖。
+
+**不冒充**：`trigger_reparse` 只登记请求单，不假装已经把文档重解析完了——
+`status` 明确是 `queued`，并注明真实链路应投队列由 worker 消费。
+"""
+from __future__ import annotations
+
+import time
+import uuid
+
+from webapp import db
+from webapp.toolregistry import ToolError, ToolSpec, register
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+# ---------------------------------------------------------------- 写：建工单
+
+def _create_ticket(user: dict, args: dict) -> dict:
+    title = str(args["title"]).strip()
+    if not title:
+        raise ToolError("invalid_arguments", "title 不能为空白")
+    body = str(args.get("body") or "").strip()
+    priority = str(args.get("priority") or "normal")
+    ticket_id = "TK-" + uuid.uuid4().hex[:8].upper()
+    now = _now()
+
+    conn = db.get_conn()
+    try:
+        conn.execute(
+            "INSERT INTO agent_tickets(id,created_at,updated_at,requester,title,body,"
+            "priority,status) VALUES (?,?,?,?,?,?,?,?)",
+            (ticket_id, now, now, str(user.get("username") or "?"),
+             title, body, priority, "open"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # 正规审计给人看：谁在什么权限下建了什么单。与 tool_calls 的指标口径并存。
+    db.log_action(user["username"], user["role"], "tool",
+                  f"ticket:{ticket_id}", f"title={title[:80]} priority={priority}")
+    return {"ticket_id": ticket_id, "status": "open",
+            "priority": priority, "created_at": now}
+
+
+# ---------------------------------------------------------------- 读：查单据
+
+def _get_ticket_status(user: dict, args: dict) -> dict:
+    ticket_id = str(args["ticket_id"]).strip()
+    conn = db.get_conn()
+    try:
+        row = conn.execute(
+            "SELECT id,title,status,priority,requester,created_at,updated_at "
+            "FROM agent_tickets WHERE id = ?",
+            (ticket_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if row is None:
+        raise ToolError("not_found", f"工单 {ticket_id} 不存在")
+    return {
+        "ticket_id": row["id"],
+        "title": row["title"],
+        "status": row["status"],
+        "priority": row["priority"],
+        "requester": row["requester"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+# ---------------------------------------------------------------- 写：触发重解析
+
+def _trigger_reparse(user: dict, args: dict) -> dict:
+    doc_id = str(args["doc_id"]).strip()
+    reason = str(args.get("reason") or "").strip()
+
+    conn = db.get_conn()
+    try:
+        doc = conn.execute("SELECT id FROM documents WHERE id = ?", (doc_id,)).fetchone()
+        if doc is None:
+            raise ToolError("not_found", f"文档 {doc_id} 不存在")
+        request_id = "RP-" + uuid.uuid4().hex[:8].upper()
+        conn.execute(
+            "INSERT INTO reparse_requests(id,created_at,doc_id,requester,reason,status) "
+            "VALUES (?,?,?,?,?,?)",
+            (request_id, _now(), doc_id, str(user.get("username") or "?"),
+             reason, "queued"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    db.log_action(user["username"], user["role"], "tool",
+                  f"reparse:{request_id}", f"doc={doc_id} reason={reason[:120]}")
+    return {
+        "request_id": request_id,
+        "doc_id": doc_id,
+        "status": "queued",
+        "note": "已登记请求单；真实链路应投递队列由 worker 消费，本接口不阻塞等待解析",
+    }
+
+
+# ---------------------------------------------------------------- 注册
+
+register(ToolSpec(
+    name="create_ticket",
+    description="建一张工单并返回工单号。**写操作**：重复调用会产生多张工单，"
+                "调用方应先在本地判重再重试。",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "minLength": 1, "maxLength": 120},
+            "body": {"type": "string", "maxLength": 4000},
+            "priority": {"type": "string", "enum": ["normal", "high", "urgent"]},
+        },
+        "required": ["title"],
+    },
+    required_role="user",
+    timeout_s=5.0,
+    side_effect=True,
+    handler=_create_ticket,
+    tags=("business", "write", "manufacturing"),
+))
+
+register(ToolSpec(
+    name="get_ticket_status",
+    description="按工单号查状态。**只读**，幂等，可安全重试。",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "ticket_id": {"type": "string", "minLength": 1, "maxLength": 40},
+        },
+        "required": ["ticket_id"],
+    },
+    required_role="user",
+    timeout_s=3.0,
+    side_effect=False,
+    handler=_get_ticket_status,
+    tags=("business", "read", "manufacturing"),
+))
+
+register(ToolSpec(
+    name="trigger_reparse",
+    description="为指定文档登记一次重新解析请求。**写操作且仅 admin**："
+                "返回 queued 请求号，不阻塞等待解析完成。",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "doc_id": {"type": "string", "minLength": 1, "maxLength": 64},
+            "reason": {"type": "string", "maxLength": 500},
+        },
+        "required": ["doc_id"],
+    },
+    required_role="admin",
+    timeout_s=5.0,
+    side_effect=True,
+    handler=_trigger_reparse,
+    tags=("business", "write", "admin"),
+))
