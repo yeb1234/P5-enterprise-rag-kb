@@ -53,6 +53,10 @@ services:
       EXTERNAL_RERANK_MODEL: ${EXTERNAL_RERANK_MODEL:-BAAI/bge-reranker-v2-m3}
       RERANK_API_KEY: ${RERANK_API_KEY:-}
       PARSING_OFFLINE: "1"
+      # MinerU 跑在宿主机 127.0.0.1:12800；.env 里那个地址到了容器内会指向容器自己，
+      # 所以这里写死 host.docker.internal（Docker Desktop 在 Windows 上映射到宿主网卡）。
+      WEBAPP_MINERU_URL: http://host.docker.internal:12800
+      WEBAPP_MINERU_TIMEOUT: ${WEBAPP_MINERU_TIMEOUT:-180}
       # 前端用 location.hostname + 8767 回退，这里仅作服务端可见的说明性配置
       WEBAPP_SHOWCASE_URL: http://127.0.0.1:8767
       # SQLite 已移除：必须连真 PostgreSQL（kb-infra 里的 kb-pg）。

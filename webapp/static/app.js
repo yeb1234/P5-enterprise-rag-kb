@@ -189,6 +189,7 @@ const VIEW_META = {
   eval:   ['评测中心', '质量与治理 / 评测中心'],
   evaltest: ['评估测试', '质量与治理 / 评估测试（可观测）'],
   parsing: ['解析实验室', '质量与治理 / 解析实验室（三级策略）'],
+  docai:  ['文档结构化', '质量与治理 / 文档结构化（四段流水线）'],
   knowledge: ['知识治理', '质量与治理 / 知识治理（新鲜度与冲突检测）'],
   admin:  ['管理后台', '质量与治理 / 管理后台（仅 admin）'],
   audit:  ['审计日志', '质量与治理 / 审计日志（仅 admin）'],
@@ -204,6 +205,7 @@ const LOADERS = {
   home: loadOverview, docs: refreshDocs, tasks: loadTasks, eval: loadEval,
   admin: loadAdmin, audit: loadAudit, settings: loadSettings, system: loadSystem,
   evaltest: loadEvalTest, parsing: loadParsing, knowledge: loadKnowledge,
+  docai: () => loadDocaiMethods(),   // 定义在 docai.js（后加载），必须延迟到调用时解析
   runtime: loadRuntime,
   safety: loadSafety,
 };

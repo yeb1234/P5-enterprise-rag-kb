@@ -34,6 +34,7 @@ from webapp.routers_routes import router as routes_router
 from webapp.routers_safety import router as safety_router
 from webapp.routers_ops import router as ops_router
 from webapp.routers_parse import router as parse_router
+from webapp.routers_docai import router as docai_router
 from webapp.routers_settings import router as settings_router
 
 STATIC_DIR = __import__("pathlib").Path(__file__).resolve().parent / "static"
@@ -445,6 +446,7 @@ def create_app() -> FastAPI:
     # 兼容别名 /api/eval/budget/user/{uid}（与 /api/evaltest/... 同一处理函数）
     app.include_router(evaltest_alias_router)
     app.include_router(parse_router)
+    app.include_router(docai_router)
     app.include_router(knowledge_router)
     app.include_router(runtime_router)
     # 三路取证：状态 / 图谱同步 / Wiki 构建

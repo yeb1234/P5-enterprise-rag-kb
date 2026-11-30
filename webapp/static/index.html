@@ -7,7 +7,8 @@
   <!-- 同步执行：在 CSS 应用前写好 data-theme / data-mode，首屏无主题闪烁 -->
   <script src="/theme.js?v=20"></script>
   <script src="/i18n.js?v=20"></script>
-  <link rel="stylesheet" href="/style.css?v=20" />
+  <link rel="stylesheet" href="/style.css?v=21" />
+<link rel="stylesheet" href="/docai.css?v=1" />
 </head>
 <body>
 
@@ -87,6 +88,11 @@
       <button data-view="parsing" onclick="switchView('parsing')">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>
         解析实验室
+        <span class="nav-tag soft">NEW</span>
+      </button>
+      <button data-view="docai" onclick="switchView('docai')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/></svg>
+        文档结构化
         <span class="nav-tag soft">NEW</span>
       </button>
       <button data-view="knowledge" onclick="switchView('knowledge')">
@@ -643,6 +649,33 @@
         </div>
       </section>
 
+      <!-- ---------- 文档结构化识别（四段流水线） ---------- -->
+      <section id="view-docai" class="hidden">
+        <div class="page-head">
+          <div><h2>文档结构化识别</h2><p>一份图片或 PDF 怎么变成可检索的结构：版面分析 → 文字识别 → 结构还原 → 语义结构化。四段的中间产物全部摊开，每一步都能核对，而不是只给一句「已解析」。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadDocaiMethods(true)">刷新对照</button></div>
+        </div>
+
+        <div class="docai-flow" id="docai-flow"><div class="muted small">加载方法对照…</div></div>
+
+        <div class="card padded" style="margin-bottom:16px">
+          <div class="section-title">上传文件</div>
+          <label class="docai-drop" id="docai-drop" for="docai-file">
+            <input id="docai-file" type="file" accept=".pdf,application/pdf,image/*" />
+            <svg class="docai-drop-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            <div class="docai-drop-t">拖拽 PDF / 图片到这里，或点击选择</div>
+            <div class="docai-drop-s">PDF 走本地 MinerU（自带 OCR）；图片走多模态模型读图。单文件 ≤ 20 MiB</div>
+            <div class="docai-picked" id="docai-picked"></div>
+          </label>
+          <div class="btns" style="margin-top:12px">
+            <button class="btn btn-primary" id="docai-run" onclick="runDocai()">开始识别</button>
+            <span id="docai-msg" class="muted small"></span>
+          </div>
+        </div>
+
+        <div id="docai-result"></div>
+      </section>
+
       <!-- ---------- 知识治理（新鲜度 + 事实冲突） ---------- -->
       <section id="view-knowledge" class="hidden">
         <div class="page-head">
@@ -978,6 +1011,7 @@
 <div id="modal-root"></div>
 <div id="toasts"></div>
 
-<script src="/app.js?v=20"></script>
+<script src="/app.js?v=21"></script>
+<script src="/docai.js?v=1"></script>
 </body>
 </html>

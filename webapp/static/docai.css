@@ -1,0 +1,182 @@
+/* 文档结构化识别页 · 独立样式，避免污染主样式表
+ * 配色全部走既有变量（--accent-rgb / --surface / --border），主题与深浅色自动跟随。
+ */
+
+/* ---------- ① 业界四段对照 ---------- */
+.docai-flow { margin-bottom: 16px; }
+.docai-flow-track {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+  position: relative;
+}
+.docai-node {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px 15px; box-shadow: var(--shadow-sm);
+  position: relative; transition: border-color var(--tr), transform var(--tr);
+}
+.docai-node:hover { border-color: rgba(var(--accent-rgb), .45); transform: translateY(-1px); }
+.docai-node::after {
+  content: "→"; position: absolute; right: -12px; top: 50%; transform: translateY(-50%);
+  color: var(--muted); font-size: 13px; opacity: .65;
+}
+.docai-node:last-child::after { display: none; }
+.docai-node-h {
+  display: flex; align-items: center; gap: 8px;
+  font-weight: 600; font-size: var(--fs-base); margin-bottom: 8px;
+}
+.docai-num {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 50%;
+  background: rgba(var(--accent-rgb), .13); color: var(--primary);
+  font-size: 11px; font-weight: 700; flex: none;
+}
+.docai-node-w { font-size: var(--fs-sm); color: var(--text-2); line-height: 1.55; margin-bottom: 10px; }
+.docai-node-row {
+  display: grid; grid-template-columns: 34px 1fr; gap: 6px;
+  font-size: var(--fs-xs); line-height: 1.6; margin-top: 6px;
+}
+.docai-node-row b { color: var(--muted); font-weight: 600; }
+.docai-node-row span { color: var(--text-2); }
+
+.docai-vendors {
+  margin-top: 12px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 10px 14px;
+}
+.docai-vendors summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-2); }
+.docai-vendor-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px; margin-top: 10px;
+}
+.docai-vendor {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 10px; background: var(--surface-2); border-radius: var(--radius-xs);
+  font-size: var(--fs-xs);
+}
+.docai-vendor b { font-size: var(--fs-sm); color: var(--text); }
+.docai-vendor span { color: var(--text-2); line-height: 1.5; }
+.docai-vendor i { color: var(--muted); font-style: normal; }
+
+/* ---------- ② 上传区 ---------- */
+.docai-drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 26px 18px; cursor: pointer;
+  border: 1.5px dashed var(--border-strong); border-radius: var(--radius);
+  background: var(--surface-2); transition: border-color var(--tr), background var(--tr);
+}
+.docai-drop:hover, .docai-drop.over {
+  border-color: rgba(var(--accent-rgb), .6);
+  background: rgba(var(--accent-rgb), .05);
+}
+.docai-drop input[type="file"] { display: none; }
+.docai-drop-ico { width: 26px; height: 26px; color: var(--muted); }
+.docai-drop-t { font-size: var(--fs-base); font-weight: 600; }
+.docai-drop-s { font-size: var(--fs-sm); color: var(--muted); }
+.docai-picked { font-size: var(--fs-sm); color: var(--primary); margin-top: 4px; }
+
+/* ---------- ③ 结果头 ---------- */
+.docai-head { margin-bottom: 16px; }
+.docai-head-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.docai-head-grid > div { display: flex; flex-direction: column; gap: 3px; }
+.docai-head-grid b { font-size: var(--fs-base); }
+
+/* ---------- ④ 四段时间线 ---------- */
+.docai-timeline { display: flex; flex-direction: column; }
+.docai-stage { display: grid; grid-template-columns: 26px 1fr; gap: 0; }
+.docai-rail { position: relative; display: flex; justify-content: center; }
+.docai-rail::before {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 2px;
+  background: var(--border); border-radius: 1px;
+}
+.docai-stage.last .docai-rail::before { bottom: 50%; }
+.docai-dot {
+  position: relative; z-index: 1; margin-top: 18px;
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--surface); border: 2px solid rgba(var(--accent-rgb), .75);
+}
+.docai-stage-card { margin-bottom: 14px; }
+.docai-stage-h {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 12px;
+}
+.docai-stage-h b { font-size: var(--fs-lg); }
+.docai-ms { margin-left: auto; font-size: var(--fs-sm); color: var(--muted); }
+
+.docai-metrics { display: flex; flex-wrap: wrap; gap: 22px; margin-bottom: 12px; }
+.docai-metrics > div { display: flex; flex-direction: column; gap: 2px; }
+.docai-metrics b { font-size: var(--fs-base); }
+.docai-order { font-size: var(--fs-sm) !important; font-weight: 500; color: var(--text-2); }
+
+.docai-note {
+  font-size: var(--fs-sm); color: var(--text-2); line-height: 1.6;
+  background: var(--surface-2); border-left: 3px solid var(--border-strong);
+  padding: 8px 12px; border-radius: 0 var(--radius-xs) var(--radius-xs) 0; margin-bottom: 10px;
+}
+.docai-note.warn { border-left-color: var(--warn); background: var(--warn-soft); color: var(--warn-ink); }
+
+/* 占比条 */
+.docai-bars { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
+.docai-bar-row { display: grid; grid-template-columns: 48px 1fr 44px 62px; align-items: center; gap: 8px; }
+.docai-bar-k { font-size: var(--fs-xs); color: var(--text-2); }
+.docai-bar { height: 7px; background: var(--surface-3); border-radius: 4px; overflow: hidden; }
+.docai-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, rgba(var(--accent-rgb), .55), rgba(var(--accent-rgb), .95)); }
+.docai-bar-row b { font-size: var(--fs-xs); text-align: right; }
+
+/* 块列表 */
+.docai-blocks { display: flex; flex-direction: column; gap: 3px; max-height: 320px; overflow: auto; }
+.docai-block {
+  display: grid; grid-template-columns: 52px 34px 1fr 44px; align-items: center; gap: 8px;
+  padding: 5px 8px; border-radius: var(--radius-xs); background: var(--surface-2);
+  font-size: var(--fs-xs);
+}
+.docai-block:hover { background: var(--surface-3); }
+.docai-block-t { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; text-align: center; }
+.t-heading { background: rgba(var(--accent-rgb), .16); color: var(--primary); }
+.t-paragraph { background: var(--surface-3); color: var(--text-2); }
+.t-table { background: var(--info-soft); color: var(--info-ink); }
+.t-list { background: var(--success-soft); color: var(--success-ink); }
+.t-code { background: var(--warn-soft); color: var(--warn-ink); }
+.t-image { background: var(--danger-soft); color: var(--danger-ink); }
+.docai-block-o { color: var(--muted); }
+.docai-block-p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.docai-block-c { text-align: right; color: var(--muted); }
+
+/* 表格 */
+.docai-tablecard { margin-top: 12px; }
+.docai-tablecard-h { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.docai-table { max-height: 320px; overflow: auto; }
+.docai-table table { font-size: var(--fs-xs); }
+
+/* 折叠区 */
+.docai-out { margin-top: 10px; }
+.docai-out summary { cursor: pointer; font-size: var(--fs-sm); color: var(--primary); }
+.docai-pre {
+  margin: 8px 0 0; padding: 12px; max-height: 320px; overflow: auto;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-xs);
+  font-size: var(--fs-xs); line-height: 1.6; white-space: pre-wrap; word-break: break-word;
+}
+
+/* 语义 chips / kv */
+.docai-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+.docai-chip {
+  font-size: var(--fs-xs); padding: 3px 10px; border-radius: 999px;
+  background: rgba(var(--accent-rgb), .09); color: var(--text-2);
+  border: 1px solid rgba(var(--accent-rgb), .18);
+}
+.docai-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.docai-kv-row {
+  display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-sm);
+  padding: 5px 10px; background: var(--surface-2); border-radius: var(--radius-xs);
+}
+.docai-kv-row span { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docai-kv-row b { font-weight: 600; }
+.docai-kv-row i { font-style: normal; color: var(--muted); margin-left: 3px; font-weight: 400; }
+
+@media (max-width: 1180px) {
+  .docai-flow-track { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .docai-node::after { display: none; }
+  .docai-vendor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .docai-head-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .docai-flow-track, .docai-head-grid, .docai-vendor-grid { grid-template-columns: 1fr; }
+  .docai-kv { grid-template-columns: 1fr; }
+}
