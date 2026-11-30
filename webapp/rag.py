@@ -55,39 +55,80 @@ def _now() -> str:
 
 
 def extract_text(path: Path) -> str | None:
+    return extract_text_with_meta(path)[0]
+
+
+def extract_text_with_meta(path: Path) -> tuple[str | None, dict]:
+    """抽取正文，并带回「用了哪个解析器、有没有降级」。
+
+    第二个返回值会落进 `documents.parse_meta`：解析来源必须可追溯——
+    同一份 PDF 走 MinerU 和走 pypdf，抽出来的正文与表格质量差很多，
+    出问题时第一件事就是确认它当时走的是哪条路。
+    """
     ext = path.suffix.lower()
     if ext == ".pdf":
         return _pdf_text(path)
     if ext not in _TEXT_EXT:
-        return None  # 不支持的格式：返回 None 触发降级/错误提示
+        return None, {"parser": None, "degraded": "unsupported_format"}  # 不支持的格式
     try:
         raw = path.read_text(encoding="utf-8", errors="replace")
     except Exception:
-        return None
-    return raw
+        return None, {"parser": "text", "degraded": "read_failed"}
+    return raw, {"parser": "text"}
 
 
-def _pdf_text(path: Path) -> str | None:
-    """PDF 文本层提取（pypdf，镜像里已装）。
+def _pdf_text(path: Path) -> tuple[str | None, dict]:
+    """PDF 正文抽取：优先本地 MinerU，失败回退 pypdf 文本层。
 
-    只取**文本层**，不做 OCR：
-    - 文件损坏 / 不是真 PDF → 抛异常 → 返回 None，走「不支持」错误路径（不静默）；
-    - 扫描件（页数正常但抽不出字符）→ 同样返回 None。**这是有意的**：
-      OCR / 视觉链路目前只在 `parsing/` 子系统里，没有接入主链路，
-      与其塞一个「[无文本层 PDF]」占位分块污染检索结果，不如明确报错。
-      接入 `parsing/` 之后这里应改成调用 ParseRouter 并保留降级痕迹。
+    为什么 MinerU 优先：pypdf 只读文本层，扫描件抽不出字，表格会被压成
+    一行行散字、公式直接丢。MinerU 做版面分析 + OCR + 表格/公式还原，
+    输出带标题层级的 Markdown——chunk_text 正需要这些结构边界。
+
+    为什么必须回退：MinerU 是独立进程，没起、崩了、显存被占都会失败。
+    上传链路不能因此 500，也不能把已能读的文本层丢掉。
+    降级原因写进 parse_meta，不静默。
     """
+    from webapp import mineru
+
+    if mineru.enabled():
+        try:
+            payload = path.read_bytes()
+            got = mineru.parse_pdf(payload, path.name)
+            md = got.get("markdown") or mineru.markdown_from_pages(got.get("pages") or [])
+            if md.strip():
+                return md, {
+                    "parser": "mineru",
+                    "tier": got.get("tier"),
+                    "duration_ms": got.get("duration_ms"),
+                    "parser_version": got.get("parser_version"),
+                    "pages": len(got.get("pages") or []),
+                    "task_id": got.get("task_id"),
+                }
+            # 解析成功但正文为空：视作失败，走回退（空正文入库没有意义）
+            fallback_reason = "mineru_empty"
+        except Exception as e:
+            fallback_reason = f"mineru_failed: {str(e)[:200]}"
+    else:
+        fallback_reason = "mineru_disabled"
+
     try:
         from pypdf import PdfReader  # 延迟导入：pypdf 缺失时不影响纯文本链路
     except Exception:
-        return None
+        return None, {"parser": "pypdf", "degraded": "pypdf_missing",
+                      "reason": fallback_reason}
     try:
         reader = PdfReader(str(path))
         pages = [(p.extract_text() or "").strip() for p in reader.pages]
     except Exception:
-        return None
+        return None, {"parser": "pypdf", "degraded": "pdf_unreadable",
+                      "reason": fallback_reason}
     text = "\n\n".join(t for t in pages if t)
-    return text or None
+    if not text.strip():
+        # 扫描件且 MinerU 不可用：明确报「无文本层」，不塞占位分块污染检索
+        return None, {"parser": "pypdf", "degraded": "no_text_layer",
+                      "reason": fallback_reason, "pages": len(pages)}
+    return text, {"parser": "pypdf", "pages": len(pages),
+                  "degraded": "mineru_fallback", "reason": fallback_reason}
 
 
 # 结构边界识别：Markdown 标题、表格行、代码围栏、句末标点。
@@ -307,13 +348,21 @@ def analyze_document(doc_id: str, trace_id: str | None = None) -> None:
         if not filepath.exists():
             _set_error(conn, doc_id, "上传文件丢失，无法分析")
             return
-        text = extract_text(filepath)
+        text, parse_meta = extract_text_with_meta(filepath)
         if text is None:
+            try:
+                conn.execute(
+                    "UPDATE documents SET parse_meta=? WHERE id=?",
+                    (json.dumps(parse_meta, ensure_ascii=False), doc_id))
+                conn.commit()
+            except Exception:
+                pass
             _set_error(
                 conn,
                 doc_id,
                 "演示支持 txt/md/csv/json/py/log/yaml 等纯文本与**有文本层的 PDF**；"
-                "其余格式（扫描版 PDF / 图片 / docx / xlsx）暂未接入检索链路",
+                "扫描件请确认本地 MinerU 服务已启动（WEBAPP_MINERU_URL）；"
+                "docx / xlsx 暂未接入检索链路",
             )
             return
         # 入库前出口（GATE_INGEST）：分块之前一次性脱敏。晚一步做就晚了——
@@ -338,8 +387,9 @@ def analyze_document(doc_id: str, trace_id: str | None = None) -> None:
                 (uuid.uuid4().hex, doc_id, idx, c),
             )
         conn.execute(
-            "UPDATE documents SET status='ready', chunk_count=?, updated_at=? WHERE id=?",
-            (len(chunks), _now(), doc_id),
+            "UPDATE documents SET status='ready', chunk_count=?, updated_at=?, "
+            "parse_meta=? WHERE id=?",
+            (len(chunks), _now(), json.dumps(parse_meta, ensure_ascii=False), doc_id),
         )
         conn.commit()
     finally:

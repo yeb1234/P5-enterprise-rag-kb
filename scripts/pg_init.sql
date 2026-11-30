@@ -42,7 +42,10 @@ CREATE TABLE IF NOT EXISTS documents (
     last_verified_at timestamptz,
     revision         text NOT NULL DEFAULT '1',
     authority        integer NOT NULL DEFAULT 1,
-    scope_json       jsonb NOT NULL DEFAULT '{}'::jsonb
+    scope_json       jsonb NOT NULL DEFAULT '{}'::jsonb,
+    -- 解析来源与降级痕迹：{parser: mineru|pypdf|text, tier, duration_ms,
+    -- degraded, reason, pages}。同一份 PDF 走哪条解析路径，出问题时先看这里。
+    parse_meta       jsonb NOT NULL DEFAULT '{}'::jsonb
 );
 CREATE INDEX IF NOT EXISTS ix_documents_owner ON documents(owner_id);
 CREATE INDEX IF NOT EXISTS ix_documents_status ON documents(status);

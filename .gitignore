@@ -39,3 +39,13 @@ backend/celerybeat-schedule
 
 # 共享基础设施演示的运行产物（每次跑数字会变，不进版本库）
 scripts/out/
+
+# MinerU 本地解析环境（独立 venv，含数 GB 模型，绝不入库）
+.mineru-env/
+.data/mineru-out/
+
+
+# 上传原件的内容寻址存储（运行产物）
+blobs/
+.mineru-service.lock
+
