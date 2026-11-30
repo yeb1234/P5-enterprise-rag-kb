@@ -139,14 +139,18 @@ class LLMProvider:
     model_label = "base"
 
     def stream(self, question: str, retrieved: list[dict],
-               usage_sink: dict | None = None) -> Iterator[str]:
+               usage_sink: dict | None = None,
+               fit_meta: dict | None = None) -> Iterator[str]:
         """`usage_sink` 是可选的出参容器：流式响应拿不到返回值，
-        用量只能通过它带回去（命中率要靠它，否则永远是「未埋点」）。"""
+        用量只能通过它带回去（命中率要靠它，否则永远是「未埋点」）。
+        `fit_meta` 同理，带回「参考内容被裁掉了多少」。"""
         raise NotImplementedError
 
     def chat(self, question: str, retrieved: list[dict],
-             usage_sink: dict | None = None) -> str:
-        return "".join(self.stream(question, retrieved, usage_sink=usage_sink))
+             usage_sink: dict | None = None,
+             fit_meta: dict | None = None) -> str:
+        return "".join(self.stream(question, retrieved, usage_sink=usage_sink,
+                                   fit_meta=fit_meta))
 
     def complete(self, prompt: str, system: str | None = None,
                  max_tokens: int = 256, temperature: float = 0.0) -> str:
@@ -160,18 +164,87 @@ class OfflineLLMProvider(LLMProvider):
     model_label = "offline-stub"
 
     def stream(self, question: str, retrieved: list[dict],
-               usage_sink: dict | None = None) -> Iterator[str]:
+               usage_sink: dict | None = None,
+               fit_meta: dict | None = None) -> Iterator[str]:
         if usage_sink is not None:
             usage_sink.update({"prompt_tokens": 0, "completion_tokens": 0,
                                "cached_tokens": 0, "cache_miss_tokens": 0,
                                "cache_hit_rate": 0.0, "offline": True})
         answer, _, _ = _offline_answer(question, retrieved)
+        if fit_meta is not None:
+            fit_meta.update(fit_context(retrieved)[1])
         for tok in _tokenize(answer):
             yield tok
 
     def complete(self, prompt: str, system: str | None = None,
                  max_tokens: int = 256, temperature: float = 0.0) -> str:
         return ""  # 离线占位不具备重排能力
+
+
+# ---- 进 prompt 的参考内容预算 ----
+# 检索回来的是完整 chunk，入库时表格块被放宽到 4×CHUNK_SIZE（表头与数据行分家就
+# 不自解释了，所以整块保留），单条可达 3000+ 字符。全量塞进 prompt 的代价是：
+# 缓存命中量恒等于固定的 system 段，prompt 越长命中率被稀释得越狠
+# （实测 prompt=3535 时只有 7.2%，prompt≈1500 时 99.3%）。
+# 裁剪只决定「给模型看多少」，不改检索结果，也不影响前端引用卡片。
+CTX_TOTAL_CHARS = int(os.getenv("WEBAPP_CTX_TOTAL_CHARS") or 3000)
+CTX_ITEM_CHARS = int(os.getenv("WEBAPP_CTX_ITEM_CHARS") or 1200)
+CTX_MIN_CHARS = int(os.getenv("WEBAPP_CTX_MIN_CHARS") or 160)
+
+
+CTX_TRIM_MARK = "\n…（片段过长已截断，以上为前段）"
+
+
+def _trim_to(text: str, limit: int) -> tuple[str, bool]:
+    """把单条参考压到 limit 字符内；尽量切在行边界，避免把表格某行砍成两半。
+
+    截断处补一句说明，让模型知道「这里不是文末」——否则它会把半截表格当完整事实。
+    标记本身也算进 limit：预算必须是「实际进 prompt 的字符数」，否则会悄悄超。
+    """
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text, False
+    avail = max(1, limit - len(CTX_TRIM_MARK))
+    head = text[:avail]
+    cut = head.rfind("\n")
+    if cut >= avail * 0.6:  # 只在切掉的部分不多时才对齐行尾，否则保留满额
+        head = head[:cut]
+    return head.rstrip() + CTX_TRIM_MARK, True
+
+
+def fit_context(retrieved: list[dict], total: int | None = None,
+                per_item: int | None = None,
+                min_chars: int | None = None) -> tuple[list[dict], dict]:
+    """按预算裁剪要送进 prompt 的参考片段。
+
+    策略：按检索顺序（已按分数排好）累计，总预算用尽即停；剩余额度不足 `min_chars`
+    时丢弃该条及之后全部——塞一个只剩半句话的片段，只会让模型据此瞎猜。
+    优先保留高分片段，早停发生在尾部，不是抽样。
+
+    返回裁剪后的副本（不改入参）与统计，统计用于观测「这次问答给模型看了多少」。
+    """
+    total = CTX_TOTAL_CHARS if total is None else total
+    per_item = CTX_ITEM_CHARS if per_item is None else per_item
+    min_chars = CTX_MIN_CHARS if min_chars is None else min_chars
+
+    kept: list[dict] = []
+    used = trimmed = dropped = 0
+    for item in retrieved or []:
+        remain = total - used
+        if remain < min_chars:
+            dropped += 1
+            continue
+        text, was_trimmed = _trim_to(item.get("text") or "", min(per_item, remain))
+        if not text:
+            dropped += 1
+            continue
+        if was_trimmed:
+            trimmed += 1
+        kept.append({**item, "text": text})
+        used += len(text)
+    meta = {"budget_chars": total, "used_chars": used, "kept": len(kept),
+            "trimmed": trimmed, "dropped": dropped}
+    return kept, meta
 
 
 def _offline_answer(question: str, retrieved: list[dict]) -> tuple[str, bool, str | None]:
@@ -316,13 +389,17 @@ class OpenAILikeLLMProvider(LLMProvider):
         "- 不提供法律、医疗、投资的专业结论，只转述制度原文并建议咨询对应部门。\n"
     )
 
-    def _messages(self, question: str, retrieved: list[dict]) -> list[dict]:
+    def _messages(self, question: str, retrieved: list[dict],
+                  fit_meta: dict | None = None) -> list[dict]:
         # 顺序刻意是「参考 → 问题」而不是反过来：
         # 缓存只认 messages 第一段（system）里的固定前缀，user 里的长上下文基本不参与，
         # 但把稳定的片段排在前面、问题放在最末，至少不会让变化的问题把这之前的 token 全废掉，
         # 且对生成质量更有利（问题贴近生成位置）。
+        items, fit = fit_context(retrieved)
+        if fit_meta is not None:
+            fit_meta.update(fit)
         ctx = []
-        for i, item in enumerate(retrieved, 1):
+        for i, item in enumerate(items, 1):
             ctx.append(f"[参考 {i} · {item['doc_title']}]\n{item['text'].strip()}")
         system = self.SYSTEM_PROMPT
         if ctx:
@@ -333,14 +410,17 @@ class OpenAILikeLLMProvider(LLMProvider):
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
     def stream(self, question: str, retrieved: list[dict],
-               usage_sink: dict | None = None) -> Iterator[str]:
+               usage_sink: dict | None = None,
+               fit_meta: dict | None = None) -> Iterator[str]:
         # 个别模型（如 minimax-m3）把思考过程以 <mm:think>…</mm:think> 内联在 content 里，
         # 必须剥掉，否则用户会看到一堆英文思考。
-        yield from _filter_inline_think(self._stream_raw(question, retrieved, usage_sink))
+        yield from _filter_inline_think(
+            self._stream_raw(question, retrieved, usage_sink, fit_meta))
 
     def _stream_raw(self, question: str, retrieved: list[dict],
-                    usage_sink: dict | None = None) -> Iterator[str]:
-        messages = self._messages(question, retrieved)
+                    usage_sink: dict | None = None,
+                    fit_meta: dict | None = None) -> Iterator[str]:
+        messages = self._messages(question, retrieved, fit_meta)
         payload = {"model": self.model, "messages": messages, "stream": True,
                    "temperature": 0.3,
                    # 不开这个，流式响应**不会**返回 usage，缓存命中率永远是未知

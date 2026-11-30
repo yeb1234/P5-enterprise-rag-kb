@@ -1150,9 +1150,13 @@ def stream_answer(question: str, retrieved: list[dict], resume_from: int = 0, st
     # 用量出参：同一个 dict 直接挂进 state，provider 边流边写，
     # 结束后 state["usage"] 里就是这次调用的真实 token 与缓存命中，不用额外回传。
     usage_sink = state.setdefault("usage", {})
+    # 参考内容预算的出参：同理会把「这次实际给模型看了多少字符、裁了几条」写回 state
+    fit_meta = state.setdefault("context_fit", {})
     emitted = 0
     try:
-        for i, tok in enumerate(provider.stream(question, retrieved, usage_sink=usage_sink)):
+        for i, tok in enumerate(provider.stream(question, retrieved,
+                                                usage_sink=usage_sink,
+                                                fit_meta=fit_meta)):
             if i < resume_from:
                 continue
             emitted += 1

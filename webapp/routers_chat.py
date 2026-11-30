@@ -177,6 +177,8 @@ async def chat_stream(
             # 供应商回传的真实用量（含缓存命中）；离线兜底时为空字典。
             # 只透出计数，不含正文。
             usage = dict(state.get("usage") or {})
+            # 参考内容预算的实况：这次真正给模型看了多少字符、裁了几条。
+            context_fit = dict(state.get("context_fit") or {})
             yield _sse(
                 "done",
                 {
@@ -189,6 +191,7 @@ async def chat_stream(
                     "sources": sources,
                     "safety": sr.summary(),
                     "usage": usage,
+                    "context_fit": context_fit,
                 },
             )
             # 流正常收尾才落库；断线续传也会走到这里，靠 conv_id 去重避免重复写

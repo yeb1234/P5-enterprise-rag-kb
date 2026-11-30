@@ -188,6 +188,14 @@ PostgreSQL 的 `app_settings`，即时生效、无需重启**，不动检索 / �
   **实测**：同问题重复 99.3%（1472/1482，延迟 678 → 26ms）；新问题短 prompt 60–65%；
   3535 token 的长 prompt 仅 7.2%（命中量恒为 system 的 256，被检索片段稀释）。
   机制、对照实验与复现步骤见 `docs/prompt-caching.md`。
+- **参考内容上下文预算**：检索回来的是完整 chunk（表格块在入库时放宽到 4×`CHUNK_SIZE`，
+  单条可达 3000+ 字符），全量塞进 prompt 会把命中率稀释掉。`fit_context()` 按
+  **总 3000 / 单条 1200 / 最低 160 字符** 三层裁剪：按分数顺序累计，预算用尽即停，
+  截断切在行边界并补「…（片段过长已截断）」，低于下限的碎片直接丢弃而不是给半句话。
+  三个阈值可用 `WEBAPP_CTX_TOTAL_CHARS` / `WEBAPP_CTX_ITEM_CHARS` / `WEBAPP_CTX_MIN_CHARS` 覆盖。
+  **只在超限时生效**：实测 3535 → 1946 token（−45%），同问题命中率 7.2% → 98.7%；
+  1803、1985 字符的问答一条都没裁。裁剪不影响检索结果与前端引用卡片，只决定给模型看多少；
+  实况（kept / trimmed / dropped）随 `done` 事件的 `context_fit` 返回。
 - **模型报错优雅降级**：5xx / 超时，提供者内部退避重试 3 次；仍失败则
   `rag.stream_answer` 捕获异常，不改 SSE 流、不丢本次问答，回退「本地拼接回答」并标记
   `degraded=model_error`。**已经吐出正文后才中断**的情形单独标 `stream_interrupted`，

@@ -231,6 +231,7 @@ done
 | v1.3.3 | 查询向量缓存（LRU 512 / TTL 1800s） | 同一问省 **325ms**，检索 p50 855 → 529ms |
 | v1.3.4 | 自适应重排（`s1−s2 ≥ 0.05` 跳过 rerank） | 检索 mean **814 → 701ms（−14%）**，R@5 −0.75~−1.0pt；p95 本轮复跑未见稳定下降 |
 | v1.3.5 | 提示词缓存修复（system 固化 + 参考前置 + usage 采集） | 同问题命中 **0 → 99.3%**，重复问 678 → 26ms；新问题 60–65%（长 prompt 7.2%） |
+| v1.3.6 | 参考内容上下文预算（3 层：3000/1200/160 字符） | 超长问答 prompt **3535 → 1946（−45%）**，命中率 7.2% → 98.7%；未超限问答零裁剪 |
 
 参数收敛结论：公开集采纳 `temperature=0.2`（A 组）；重排深度 20 仍最优。2026-11-27 的 482 项全量测试、3000/12000 双池复核与公开基准复跑见 `docs/retrieval-param-review-2026-11-27.md`；历史方法与逐项推导见 `docs/retrieval-param-convergence.md`、`docs/cmrc-chain-evaluation.md`、`docs/cmedqa-retrieval-evaluation.md`。
 
