@@ -54,6 +54,8 @@ DEFAULTS: dict[str, str] = {
     "rag_graph_cypher": os.environ.get("WEBAPP_RAG_GRAPH_CYPHER", "template"),
     # 建图时怎么抽实体：offline 词法共现（术语 + 共现边）| llm 带类型的语义关系（每批一次模型调用）
     "rag_graph_extractor": os.environ.get("WEBAPP_RAG_GRAPH_EXTRACTOR", "offline"),
+    # 建图时交给模型的分块上限：0 = 不限（全量），默认 80 控制演示成本。
+    "rag_graph_cap": os.environ.get("WEBAPP_RAG_GRAPH_CAP", "80"),
     # LLM Wiki 的门禁参数。业务场景为空 = 场景未确定 = Wiki 不启动。
     "wiki_scenario": os.environ.get("WEBAPP_WIKI_SCENARIO", ""),
     "wiki_stale_ratio_max": os.environ.get("WEBAPP_WIKI_STALE_RATIO_MAX", "0.1"),
@@ -75,6 +77,7 @@ ENUMS: dict[str, set[str]] = {
 # 数值型配置的合法区间：(下界, 上界)，闭区间。
 RANGES: dict[str, tuple[float, float]] = {
     "wiki_stale_ratio_max": (0.0, 1.0),
+    "rag_graph_cap": (0, 1000),
 }
 # 自由文本配置的最大长度：这些值会进提示词、进页面，不能无限长。
 TEXT_MAX: dict[str, int] = {

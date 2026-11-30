@@ -17,19 +17,71 @@ from kgraph import cypher
 from kgraph.contracts import HOP_SCORE, GraphCandidate
 
 
-def match_entities(question: str, names: list[str], *, limit: int = 3) -> list[str]:
-    """问题里命中的实体名：最长匹配，再按「长词优先」取前 limit 个。
+# 问句切片时要跳过的疑问词/虚词：它们在任何实体名里出现都不代表语义相关。
+_STOP_GRAMS = frozenset({
+    "什么", "怎么", "如何", "哪些", "多少", "可以", "需要", "应该", "是否",
+    "今天", "明天", "几点", "时候", "这个", "那个", "我们", "你们", "他们",
+    "为什", "么样", "是不", "不是", "有没", "没有", "处置", "处理", "运转",
+})
+# 虚词/助词/方位词：片段以它们打头或收尾时基本是跨词切出来的碎片（「是代码」「代码里」），
+# 汉语没有分词器时靠这一条过滤掉大部分噪声。
+_BOUNDARY = set("的了是在和与或吗呢吧啊把被从对给就都也还又但而所以里上中下过到")
 
-    limit 默认 3：问句里堆七八个短词时，每个都会沿图扩一大圈，结果被噪声淹没。
-    长词更具体（「多租户」比「租户」带的信息多），所以先留长的。
+
+def _question_grams(q: str, lo: int = 2, hi: int = 4) -> set[str]:
+    """把问句切成 2~4 字的连续片段，作为反查实体名的候选。"""
+    out: set[str] = set()
+    for n in range(lo, hi + 1):
+        for i in range(len(q) - n + 1):
+            g = q[i:i + n]
+            if g in _STOP_GRAMS:
+                continue
+            if g[0] in _BOUNDARY or g[-1] in _BOUNDARY:
+                continue
+            out.add(g)
+    return out
+
+
+def match_entities(question: str, names: list[str], *, limit: int = 5) -> list[str]:
+    """问题里命中的实体名。两条路都走：
+
+    - **正向**：实体名整体出现在问句里——问「激光切割机」命中同名实体，最强，记 1.0；
+    - **反向**：问句里的片段是实体名的一部分——图里只有「主轴径向跳动」这种抽取出来的
+      长实体时，问「主轴」也能顺着它找到分块。词法抽取器切出来的全是长短语，只靠正向
+      匹配会让图这一路对短问题长期 0 命中。
+
+    排序按「命中片段占实体名的比例」降序：整词命中优先，零碎片段垫底；同一谱系
+    （互相包含）只留一支，避免「覆盖主轴」「主轴径向」占满名额。默认留 5 个：
+    问句里常同时出现设备名 + 部件名 + 动作名，各沿图扩一圈才是正常的取证方式。
     """
     q = (question or "").lower()
-    hit = [n for n in names if n.lower() in q]
-    hit.sort(key=len, reverse=True)
-    out: list[str] = []
-    for n in hit:
+    if not q or not names:
+        return []
+
+    scores: dict[str, float] = {}
+    for n in names:
         ln = n.lower()
-        if any(ln in o.lower() for o in out):
+        if ln and ln in q:
+            scores[n] = 1.0
+    # 两条路必须都跑：正向偶尔只捞到一个虚词类实体（如「处置」），
+    # 若因此跳过反向，「主轴」这种问句关键词就再也进不来。
+    for g in _question_grams(q):
+        for n in names:
+            ln = n.lower()
+            if len(ln) < 2 or g not in ln:
+                continue
+            # 抽取器留下的是碎片时会带虚词边（「是代码」「代码里」），这类实体不给反向名额。
+            # 正向命中不设此限：问句里真提到了完整词，就说明这条实体确实相关。
+            if ln[0] in _BOUNDARY or ln[-1] in _BOUNDARY:
+                continue
+            ratio = min(0.9, len(g) / len(ln))   # 反向最高 0.9，不压过整词命中
+            if scores.get(n, 0.0) < ratio:
+                scores[n] = ratio
+
+    ranked = sorted(scores.items(), key=lambda kv: (-kv[1], -len(kv[0])))
+    out: list[str] = []
+    for n, _ in ranked:
+        if any(n.lower() in o.lower() or o.lower() in n.lower() for o in out):
             continue
         out.append(n)
     return out[:limit]

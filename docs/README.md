@@ -59,6 +59,7 @@
 | [`kb-routes/04-namespace-isolation.md`](kb-routes/04-namespace-isolation.md) | 图谱检索跨项目隔离：属性命名空间 + 查询层强制 |
 | [`kb-routes/05-mcp-integration.md`](kb-routes/05-mcp-integration.md) | 三路取证的 MCP 风格工具端点与传输边界 |
 | [`vector-backend.md`](vector-backend.md) | 向量后端适配层：pgvector / python / Milvus 三实现、接入清单、三级降级留痕 |
+| [`retrieval-routes-verification.md`](retrieval-routes-verification.md) | 四路检索实测：自造制造业语料走完上传→建图→建 Wiki→四路，17/24 与两条弱路的归因 |
 
 ### 3.2 知识治理
 

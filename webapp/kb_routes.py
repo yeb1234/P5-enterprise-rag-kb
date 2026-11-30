@@ -498,7 +498,9 @@ def graph_sync(doc_ids: list[str] | None = None) -> dict:
     llm_extra = None
     if cfg.get("rag_graph_extractor") == "llm":
         target = chunks if not doc_ids else [c for c in chunks if c["doc_id"] in set(doc_ids)]
-        llm_extra = extract_llm.extract_llm(target, _llm_or_none(cfg))
+        # cap=0 表示不限：演示默认 80 控制模型调用次数，全量建图可从设置里放开。
+        llm_extra = extract_llm.extract_llm(target, _llm_or_none(cfg),
+                                           cap=int(cfg.get("rag_graph_cap") or 0))
     # plan 永远看全量：共现权重是跨文档的全局量；apply 才按 doc_ids 限定要重写的节点
     plan = graph_builder.plan(
         chunks, [{"doc_id": d["doc_id"], "title": d.get("title") or ""} for d in docs],

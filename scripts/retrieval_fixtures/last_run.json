@@ -1,0 +1,347 @@
+{
+  "ts": "2026-11-30T17:27:31",
+  "wiki_ok": false,
+  "results": [
+    {
+      "label": "Q1 原文事实",
+      "question": "主轴过载报警 A.031 怎么处置",
+      "expect_top1": "数控加工中心维护手册",
+      "must_hit": [
+        "数控加工中心维护手册"
+      ],
+      "negative": false,
+      "routes": {
+        "vector_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 255,
+          "mode": "hybrid: lexical_gate + pgvector(BAAI/bge-m3)",
+          "hits": 5,
+          "titles": [
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 03-备件管理流程.txt",
+            "[R4] 02-设备点检标准.txt"
+          ]
+        },
+        "graph_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 331,
+          "mode": "fusion(graph)",
+          "hits": 5,
+          "titles": [
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 04-激光切割机操作规范.txt",
+            "[R4] 03-备件管理流程.txt"
+          ]
+        },
+        "wiki_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 258,
+          "mode": "fusion(wiki)",
+          "hits": 3,
+          "titles": [
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 03-备件管理流程.txt",
+            "[R4] 02-设备点检标准.txt"
+          ]
+        },
+        "fusion_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 73,
+          "mode": "fusion(vector+graph+wiki)",
+          "hits": 5,
+          "titles": [
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 02-设备点检标准.txt",
+            "[R4] 03-备件管理流程.txt"
+          ]
+        }
+      }
+    },
+    {
+      "label": "Q2 跨文档关联",
+      "question": "主轴相关的点检要求和备件要求分别是什么",
+      "expect_top1": null,
+      "must_hit": [
+        "设备点检标准",
+        "备件管理流程"
+      ],
+      "negative": false,
+      "routes": {
+        "vector_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 255,
+          "mode": "hybrid: lexical_gate + pgvector(BAAI/bge-m3)",
+          "hits": 5,
+          "titles": [
+            "[R4] 03-备件管理流程.txt",
+            "[R4] 02-设备点检标准.txt",
+            "[R4] 01-数控加工中心维护手册.txt"
+          ]
+        },
+        "graph_search": {
+          "ok": false,
+          "why": "缺 ['设备点检标准']",
+          "ms": 334,
+          "mode": "fusion(graph)",
+          "hits": 5,
+          "titles": [
+            "[R4] 03-备件管理流程.txt",
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 04-激光切割机操作规范.txt"
+          ]
+        },
+        "wiki_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 241,
+          "mode": "fusion(wiki)",
+          "hits": 4,
+          "titles": [
+            "[R4] 02-设备点检标准.txt",
+            "[R4] 03-备件管理流程.txt",
+            "[R4] 01-数控加工中心维护手册.txt"
+          ]
+        },
+        "fusion_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 70,
+          "mode": "fusion(vector+graph+wiki)",
+          "hits": 5,
+          "titles": [
+            "[R4] 03-备件管理流程.txt",
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 02-设备点检标准.txt"
+          ]
+        }
+      }
+    },
+    {
+      "label": "Q3 流程运转",
+      "question": "设备点检这项业务怎么运转",
+      "expect_top1": "设备点检标准",
+      "must_hit": [
+        "设备点检标准"
+      ],
+      "negative": false,
+      "routes": {
+        "vector_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 332,
+          "mode": "hybrid: lexical_gate + pgvector(BAAI/bge-m3)",
+          "hits": 5,
+          "titles": [
+            "[R4] 02-设备点检标准.txt",
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 03-备件管理流程.txt"
+          ]
+        },
+        "graph_search": {
+          "ok": false,
+          "why": "缺 ['设备点检标准']",
+          "ms": 228,
+          "mode": "fusion(graph)",
+          "hits": 2,
+          "titles": [
+            "batch-a.txt",
+            "pro-wireless.pdf"
+          ]
+        },
+        "wiki_search": {
+          "ok": false,
+          "why": "top1 是「[R4] 01-数控加工中心维护手册」",
+          "ms": 242,
+          "mode": "fusion(wiki)",
+          "hits": 3,
+          "titles": [
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 02-设备点检标准.txt",
+            "[R4] 03-备件管理流程.txt"
+          ]
+        },
+        "fusion_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 66,
+          "mode": "fusion(vector+graph+wiki)",
+          "hits": 5,
+          "titles": [
+            "[R4] 02-设备点检标准.txt",
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 03-备件管理流程.txt"
+          ]
+        }
+      }
+    },
+    {
+      "label": "Q4 近义干扰",
+      "question": "激光切割机报警代码 L.101 是什么",
+      "expect_top1": "激光切割机操作规范",
+      "must_hit": [
+        "激光切割机操作规范"
+      ],
+      "negative": false,
+      "routes": {
+        "vector_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 238,
+          "mode": "hybrid: lexical_gate + pgvector(BAAI/bge-m3)",
+          "hits": 5,
+          "titles": [
+            "[R4] 04-激光切割机操作规范.txt",
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 02-设备点检标准.txt"
+          ]
+        },
+        "graph_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 366,
+          "mode": "fusion(graph)",
+          "hits": 5,
+          "titles": [
+            "[R4] 04-激光切割机操作规范.txt",
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 02-设备点检标准.txt"
+          ]
+        },
+        "wiki_search": {
+          "ok": false,
+          "why": "缺 ['激光切割机操作规范']",
+          "ms": 15,
+          "mode": "fusion(wiki)",
+          "hits": 1,
+          "titles": [
+            "[R4] 01-数控加工中心维护手册.txt"
+          ]
+        },
+        "fusion_search": {
+          "ok": false,
+          "why": "top1 是「[R4] 01-数控加工中心维护手册」",
+          "ms": 70,
+          "mode": "fusion(vector+graph+wiki)",
+          "hits": 5,
+          "titles": [
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 04-激光切割机操作规范.txt",
+            "[R4] 02-设备点检标准.txt"
+          ]
+        }
+      }
+    },
+    {
+      "label": "Q5 域内非设备类",
+      "question": "今天食堂几点开饭",
+      "expect_top1": "员工餐厅管理规定",
+      "must_hit": [
+        "员工餐厅管理规定"
+      ],
+      "negative": false,
+      "routes": {
+        "vector_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 252,
+          "mode": "hybrid: lexical_gate + pgvector(BAAI/bge-m3)",
+          "hits": 5,
+          "titles": [
+            "[R4] 05-员工餐厅管理规定.txt",
+            "中小企业知识库项目 · 全景设计、本周排期与交付档次.md",
+            "batch-a.txt"
+          ]
+        },
+        "graph_search": {
+          "ok": false,
+          "why": "返回空",
+          "ms": 50,
+          "mode": "fusion(graph)",
+          "hits": 0,
+          "titles": []
+        },
+        "wiki_search": {
+          "ok": false,
+          "why": "返回空",
+          "ms": 14,
+          "mode": "fusion(wiki)",
+          "hits": 0,
+          "titles": []
+        },
+        "fusion_search": {
+          "ok": true,
+          "why": "ok",
+          "ms": 61,
+          "mode": "fusion(vector+graph+wiki)",
+          "hits": 5,
+          "titles": [
+            "[R4] 05-员工餐厅管理规定.txt",
+            "中小企业知识库项目 · 全景设计、本周排期与交付档次.md",
+            "batch-a.txt"
+          ]
+        }
+      }
+    },
+    {
+      "label": "Q6 真空负例",
+      "question": "液压泵站油温过高怎么处理",
+      "expect_top1": null,
+      "must_hit": [],
+      "negative": true,
+      "routes": {
+        "vector_search": {
+          "ok": true,
+          "why": "返回 5 条（无阈值，属预期）",
+          "ms": 748,
+          "mode": "hybrid: lexical_gate + pgvector(BAAI/bge-m3)",
+          "hits": 5,
+          "titles": [
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 02-设备点检标准.txt",
+            "[R4] 03-备件管理流程.txt"
+          ]
+        },
+        "graph_search": {
+          "ok": true,
+          "why": "返回 3 条（无阈值，属预期）",
+          "ms": 272,
+          "mode": "fusion(graph)",
+          "hits": 3,
+          "titles": [
+            "中小企业知识库项目 · 全景设计、本周排期与交付档次.md",
+            "中小企业知识库项目 · 全景设计、本周排期与交付档次.md",
+            "电商客服 Agent · 中小企业加固版设计.md"
+          ]
+        },
+        "wiki_search": {
+          "ok": true,
+          "why": "返回 2 条（无阈值，属预期）",
+          "ms": 265,
+          "mode": "fusion(wiki)",
+          "hits": 2,
+          "titles": [
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 01-数控加工中心维护手册.txt"
+          ]
+        },
+        "fusion_search": {
+          "ok": true,
+          "why": "返回 5 条（无阈值，属预期）",
+          "ms": 521,
+          "mode": "fusion(vector+graph+wiki)",
+          "hits": 5,
+          "titles": [
+            "[R4] 01-数控加工中心维护手册.txt",
+            "[R4] 02-设备点检标准.txt",
+            "[R4] 03-备件管理流程.txt"
+          ]
+        }
+      }
+    }
+  ]
+}

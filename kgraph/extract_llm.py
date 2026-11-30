@@ -75,7 +75,9 @@ def extract_llm(chunks: list[dict], llm, *, batch_size: int = 8, cap: int = 80) 
         if key and key not in seen:
             seen.add(key)
             uniq.append(c)
-    selected, out["stats"]["chunks_skipped"] = uniq[:cap], max(0, len(uniq) - cap)
+    cap_n = int(cap) if cap else 0
+    selected = uniq[:cap_n] if cap_n > 0 else uniq
+    out["stats"]["chunks_skipped"] = max(0, len(uniq) - len(selected))
     out["stats"]["chunks_sent"] = len(selected)
     out["stats"]["chunks_deduped"] = len(chunks) - len(uniq)
 
