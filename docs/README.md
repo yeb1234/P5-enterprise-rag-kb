@@ -38,6 +38,7 @@
 | [`org-model-change-plan.md`](org-model-change-plan.md) | 多租户 → 多用户多部门的改造方案与未来路线 |
 | [`multi-user-hardening.md`](multi-user-hardening.md) | 多用户加固与网关限流的四层分工 |
 | [`queue-observability.md`](queue-observability.md) | 全局队列可观测性与权限边界 |
+| [`celery-queue.md`](celery-queue.md) | 解析队列换 Celery + Redis：三种后端与显式降级、ZSET 状态、幂等锁、重试边界、worker 部署 |
 | [`shared-infra/01-design.md`](shared-infra/01-design.md) | 接入共享基础设施的设计与边界 |
 | [`HARNESS.md`](HARNESS.md) | YEBSPEC 通用 Harness 开发规约 |
 | [`git-conventions.md`](git-conventions.md) | 分支、提交信息与版本管理规范 |

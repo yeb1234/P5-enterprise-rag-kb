@@ -92,5 +92,45 @@ services:
       SHOWCASE_MAIN_SITE_URL: http://127.0.0.1:8765
     restart: unless-stopped
 
+  # 解析 worker：与 webapp 共用镜像与 kb-webapp-data 卷（必须读到同一份上传文件）。
+  #
+  # 为什么单独起进程而不是在 webapp 里开线程：
+  # 解析是分钟级 CPU 密集任务，和 HTTP 进程抢 GIL 会直接拖慢问答首字延迟；
+  # 分开之后，webapp 扩副本不影响解析并发，解析扩 worker 也不影响接口。
+  #
+  # 并发参数：-c 4（4 个子进程）× --max-tasks-per-child=50（跑满 50 个换进程）。
+  # 后者是为解析这类「吃内存且不一定还回来」的任务准备的经验值，
+  # 不加的话长期跑下来 RSS 只涨不降。
+  worker:
+    build:
+      context: .
+      dockerfile: webapp/Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:-docker.m.daocloud.io/library/python:3.11-slim}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+    image: kb-webapp:dev
+    container_name: kb-worker
+    command: celery -A webapp.celery_app worker -Q ingest -c 4 -l info --max-tasks-per-child=50
+    environment:
+      # 必须显式 celery：worker 自己不需要探测，探测逻辑是给 webapp 用的
+      WEBAPP_QUEUE_BACKEND: celery
+      WEBAPP_REDIS_URL: redis://p5-kb-infra-redis-1:6379/0
+      WEBAPP_DATABASE_URL: postgresql://kb:kb_demo_only@kb-pg:5432/kb
+      PARSING_OFFLINE: "1"
+      WEBAPP_MINERU_URL: http://host.docker.internal:12800
+      WEBAPP_MINERU_TIMEOUT: ${WEBAPP_MINERU_TIMEOUT:-180}
+      # 解析链路本身不调 LLM，但 rag 模块 import 时会读 provider 配置；
+      # 给 offline 避免 worker 启动阶段去探测网关、拖慢 ready。
+      WEBAPP_LLM_PROVIDER: offline
+      WEBAPP_EMBEDDING_PROVIDER: offline
+      WEBAPP_RERANK_PROVIDER: "off"
+      LANGFUSE_TRACING: "0"
+    volumes:
+      - kb-webapp-data:/app/.data
+    networks:
+      - default
+      - kb-infra
+    restart: unless-stopped
+
 volumes:
   kb-webapp-data:

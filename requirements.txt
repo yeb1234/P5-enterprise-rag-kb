@@ -18,6 +18,11 @@ psycopg[binary]>=3.1
 SQLAlchemy>=2.0,<2.1
 neo4j>=6.3,<7
 redis>=5.0
+# 文档解析队列：broker 复用上面的 redis，不用 result backend（真值在 PG）
+# **锁在 <5.6**：Celery 5.6+ 的 kombu 要求 redis-py >= 6.1，而本项目用的是 redis 5.x
+# （ratelimit_dist 等模块按 5.x 的 API 写的）。升 redis-py 是独立的一件事，
+# 不该被「加个队列」顺带拖进去。
+celery>=5.4,<5.6
 langfuse>=5.2,<6
 
 # —— 测试 ——

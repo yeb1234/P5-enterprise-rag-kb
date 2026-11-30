@@ -6,8 +6,8 @@
 
 **面向企业内部多部门的知识库系统：文档接入 → 解析分块 → 检索重排 → 带引用生成，一条链路跑通，权限、审计、降级与评测都在主链路里。**
 
-![version](https://img.shields.io/badge/version-v1.6.0-2563EB?style=flat-square)
-![tests](https://img.shields.io/badge/tests-601%20passed-16A34A?style=flat-square)
+![version](https://img.shields.io/badge/version-v1.7.0-2563EB?style=flat-square)
+![tests](https://img.shields.io/badge/tests-610%20passed-16A34A?style=flat-square)
 ![python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)

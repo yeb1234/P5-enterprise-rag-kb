@@ -16,6 +16,31 @@
 
 ---
 
+## v1.7.0 · 2026-11-30 · 解析队列换 Celery + Redis（多副本下的状态正确性）
+
+> 一句话：把 `webapp/queue.py` 的「线程 + Semaphore」演示替身换成 Celery worker 消费 Redis，
+> 前提是「一个公司多人大量使用」。`documents` 仍是唯一事实源，`/api/system/busy` 字段一个没改。
+
+| 项 | 改动 | 影响范围 | 备注 |
+|---|---|---|---|
+| `webapp/celery_app.py` | **新增**：Celery 实例，broker=Redis，无 result backend | 队列 | `imports=("webapp.tasks",)` 必须显式声明，否则 worker 启动后 `[tasks]` 为空、任务被判 NotRegistered **直接丢弃** |
+| `webapp/tasks.py` | **新增**：`kb.ingest_document`，3 次指数退避，耗尽后标 error | 队列 | 业务失败在 `analyze_document` 里已落 error，不会进重试分支 |
+| `webapp/queue.py` | **重写**：`auto/celery/inline` 三后端；Redis ZSET 登记活跃与排队；`SET NX EX` 幂等锁；投递失败当场降级 | 队列 | `get_busy_state()` 原 6 字段不动，新增 `backend` |
+| `docker-compose.showcase.yml` | 新增 `worker` 服务（`-c 4 --max-tasks-per-child=50`），共用 `kb-webapp-data` 卷 | 部署 | 必须共用卷，否则 worker 读不到上传文件 |
+| `requirements.txt` / `webapp/Dockerfile` | 加 `celery>=5.4,<5.6` | 依赖 | 锁 `<5.6`：5.6+ 的 kombu 要求 redis-py ≥ 6.1，本项目是 5.3.1 |
+| `webapp/tests/conftest.py` | 钉 `WEBAPP_QUEUE_BACKEND=inline` | 测试 | 不钉的话，本机有 Redis 时单测会真投 Celery，行为随机器变化 |
+| `webapp/tests/test_queue_backend.py` | **新增** 9 用例 | 测试 | 后端切换 / 契约 / 幂等 / 失败兜底 / Redis 状态（有则跑） |
+| `docs/celery-queue.md` | **新增** | 文档 | 三后端、ZSET 结构、幂等三重保障、重试边界、部署要点 |
+
+**实测**（Windows + 隔离 Redis 库 + `--pool=solo -c 1`）：单任务 2.07s / 1.81s（与 `ANALYZE_SIM_SECONDS=1.8` 吻合）；
+4 任务连投，0.6s 后 `active=1 / queued=3`（active 是第一个、排队依次是后三个），10s 后全部归零。
+
+**测试**：全仓 **359 passed**（webapp+guardrails+agentflow，含新增 9 条）。
+
+**没做**：Flower 图形化监控、result backend（会制造第二个事实源）、队列优先级、worker 自动扩缩。
+
+---
+
 ## v1.6.0 · 2026-11-30 · 业务工具层（MCP 从「检索出口」扩成「能查也能做」）
 
 > 一句话：把硬编码的 4 个检索工具改成注册表，补齐权限 / 超时 / 副作用 / 审计四件事，
