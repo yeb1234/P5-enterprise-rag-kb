@@ -1,0 +1,5 @@
+# 沙盒服务自己的依赖，刻意保持极小：越少人碰 docker.sock 越少风险。
+# 不引入 webapp 的任何包，也不引入 requests/httpx 之外的东西。
+fastapi>=0.110
+uvicorn>=0.29
+docker>=7.0

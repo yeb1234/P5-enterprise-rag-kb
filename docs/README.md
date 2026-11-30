@@ -163,6 +163,7 @@
 | [`mineru-local.md`](mineru-local.md) | 本地 MinerU 解析：3070 Ti 三档实测、常驻服务的必要性、降级链与调优清单 |
 | [`troubleshooting.md`](troubleshooting.md) | 调试记录：埋点接了却看不见、端口错配、限流写脏数据、评测集解析 bug、缓存命中恒零、Langfuse v4 迁移四坑等 26 个坑的根因与修法 |
 | [`rate-limit-and-security-review.md`](rate-limit-and-security-review.md) | 限流设计与多部门权限安全复核 |
+| [`security-hardening.md`](security-hardening.md) | 安全加固落地：代码执行沙盒的四道隔离与实测、容器资源闸、Agent 步数与循环闸、密钥与数据库最小权限 |
 | [`frontend-audit.md`](frontend-audit.md) | 两套前端全面检查报告 |
 
 ## 六、变更记录与 PR

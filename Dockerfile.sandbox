@@ -1,0 +1,32 @@
+# 沙盒执行服务镜像。
+#
+# 这个容器是整栈里唯一挂 /var/run/docker.sock 的组件，等价于握着宿主 root。
+# 所以镜像只装三样东西：FastAPI、uvicorn、docker SDK，不装编译器、不装 git、
+# 不装 curl —— 它不需要，装了只会扩大攻击面。
+#
+# 它自己**不跑**用户代码。用户代码由它调 docker run 另起一次性容器执行。
+ARG BASE_IMAGE=docker.m.daocloud.io/library/python:3.12-slim
+FROM ${BASE_IMAGE}
+
+# 无缓冲输出，日志能即时进 docker logs
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /app
+
+COPY sandbox/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt \
+ && rm -f /app/requirements.txt
+
+COPY sandbox/server.py /app/server.py
+
+# 刻意**不降权**：这个容器必须读写 /var/run/docker.sock，而 Docker Desktop 在
+# Windows 上把 socket 建成 root:root 0660，非 root 用户组怎么配都进不去。
+# 它的安全性不靠自身 uid，靠三件事：进程里没有用户代码、镜像只有 3 个依赖、
+# 只监听容器网络。真正的隔离边界是它启动的那些沙盒容器。
+EXPOSE 8899
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8899/health',timeout=3).status==200 else 1)"
+
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8899", "--log-level", "info"]

@@ -57,6 +57,11 @@ DEFAULTS: dict[str, str] = {
     # LLM Wiki 的门禁参数。业务场景为空 = 场景未确定 = Wiki 不启动。
     "wiki_scenario": os.environ.get("WEBAPP_WIKI_SCENARIO", ""),
     "wiki_stale_ratio_max": os.environ.get("WEBAPP_WIKI_STALE_RATIO_MAX", "0.1"),
+    # 代码执行沙盒。默认关：不默认给 Agent 任意代码执行能力，
+    # 要开得显式把 sandbox_enabled 设成 on，并把 sandbox_url 指向隔离服务。
+    "sandbox_enabled": os.environ.get("WEBAPP_SANDBOX_ENABLED", "off"),
+    "sandbox_url": os.environ.get("WEBAPP_SANDBOX_URL", "http://kb-sandbox:8899"),
+    "sandbox_timeout_s": os.environ.get("WEBAPP_SANDBOX_TIMEOUT_S", "10"),
 }
 
 ALLOWED = set(DEFAULTS)
@@ -71,11 +76,13 @@ ENUMS: dict[str, set[str]] = {
     "rag_graph_hops": {"1", "2", "3"},
     "rag_graph_cypher": {"template", "llm"},
     "rag_graph_extractor": {"offline", "llm"},
+    "sandbox_enabled": {"off", "on"},
 }
 # 数值型配置的合法区间：(下界, 上界)，闭区间。
 RANGES: dict[str, tuple[float, float]] = {
     "wiki_stale_ratio_max": (0.0, 1.0),
     "rag_graph_cap": (0, 1000),
+    "sandbox_timeout_s": (1, 30),
 }
 # 自由文本配置的最大长度：这些值会进提示词、进页面，不能无限长。
 TEXT_MAX: dict[str, int] = {
@@ -131,6 +138,13 @@ META: dict[str, dict] = {
                       "desc": "业务场景。**同时是硬过滤条件**：换语料必须同时换场景，否则会建出正确但无关的页面。空 = 未确定 = Wiki 不启动"},
     "wiki_stale_ratio_max": {"group": "Wiki", "type": "float",
                              "desc": "门禁阈值：过期分块占比超过这个值就拦下 Wiki 检索"},
+    # ---- 沙盒 ----
+    "sandbox_enabled": {"group": "沙盒", "type": "enum",
+                        "desc": "代码执行沙盒开关：off 默认关闭 / on 启用 python_interpreter（需 sandbox 服务在线）"},
+    "sandbox_url": {"group": "沙盒", "type": "text",
+                    "desc": "沙盒服务地址。该服务是唯一挂 docker socket 的组件，webapp 只通过 HTTP 调它"},
+    "sandbox_timeout_s": {"group": "沙盒", "type": "int",
+                          "desc": "单次代码执行硬超时（秒），超时由宿主侧强杀容器。范围 1–30"},
 }
 
 

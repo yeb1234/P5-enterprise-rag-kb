@@ -24,12 +24,14 @@ from __future__ import annotations
 import time
 import uuid
 
-from webapp import db
+from webapp import db, sandbox_client
 from webapp.toolregistry import (
+    CAP_CODE_EXEC,
     CAP_KB_REPARSE,
     CAP_TICKET_READ,
     CAP_TICKET_WRITE,
     SIDE_EFFECT_ASYNC,
+    SIDE_EFFECT_DESTRUCTIVE,
     SIDE_EFFECT_NONE,
     SIDE_EFFECT_WRITE,
     ToolError,
@@ -194,4 +196,52 @@ register(ToolSpec(
     requires_approval=False,
     handler=_trigger_reparse,
     tags=("business", "write", "admin"),
+))
+
+
+# ---------------------------------------------------------------- 沙盒代码执行
+
+def _python_interpreter(args: dict, user: dict) -> dict:
+    """在受限容器里跑一段 Python，结果原样交给调用方，不做二次解读。"""
+    code = (args or {}).get("code") or ""
+    if not code.strip():
+        raise ToolError("invalid_argument", "code 不能为空")
+
+    try:
+        r = sandbox_client.run_python(code, timeout_s=args.get("timeout_s"))
+    except sandbox_client.SandboxUnavailable as e:
+        # 沙盒不可用属于环境问题。**绝不降级到本地 exec** ——
+        # 那等于把隔离整个绕过去，比不提供这个工具危险得多。
+        raise ToolError("sandbox_unavailable", str(e)) from e
+
+    db.log_action(
+        user["username"], user["role"], "tool", "python_interpreter",
+        f"chars={len(code)} ok={r.ok} exit={r.exit_code} "
+        f"timeout={r.meta.get('timeout_s')} timed_out={r.timed_out} oom={r.oom_killed}",
+    )
+    return r.as_dict()
+
+
+register(ToolSpec(
+    name="python_interpreter",
+    description="在无网络、只读根文件系统、非 root、限 CPU/内存/时长的容器里执行 Python，"
+                "返回 stdout / stderr / 退出码。适合算数、处理文本、验证逻辑；"
+                "不能联网、不能读写宿主文件、不能装包、不保留任何状态。",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "code": {"type": "string", "minLength": 1, "maxLength": 20000},
+            "timeout_s": {"type": "integer", "minimum": 1, "maximum": 30},
+        },
+        "required": ["code"],
+    },
+    required_capability=frozenset({CAP_CODE_EXEC}),
+    # 外层给 40s：沙盒内部硬超时更短（默认 10s），这层只是别让线程池先放弃
+    timeout_s=40.0,
+    # 任意代码执行按最严的级别处理：可能删数据、可能对外发请求（虽然网络已断），
+    # 一律要人工审批，不给 Agent 单方面决定的空间。
+    side_effect=SIDE_EFFECT_DESTRUCTIVE,
+    requires_approval=True,
+    handler=_python_interpreter,
+    tags=("code", "sandbox", "admin"),
 ))

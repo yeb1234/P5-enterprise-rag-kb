@@ -57,9 +57,13 @@ CAP_TICKET_READ = "ticket:read"
 CAP_TICKET_WRITE = "ticket:write"
 CAP_KB_REPARSE = "kb:reparse"
 CAP_TOOL_ADMIN = "tool:admin"
+# 执行用户/模型给的代码。单独一个能力位而不是塞进 admin，
+# 是因为「能管工具」和「能在沙盒里跑代码」是两个不同风险面：
+# 前者改配置，后者是任意代码执行——哪怕有隔离，也该能单独关掉。
+CAP_CODE_EXEC = "code:exec"
 
 ALL_CAPABILITIES = frozenset({CAP_KB_READ, CAP_TICKET_READ, CAP_TICKET_WRITE,
-                              CAP_KB_REPARSE, CAP_TOOL_ADMIN})
+                              CAP_KB_REPARSE, CAP_TOOL_ADMIN, CAP_CODE_EXEC})
 
 # 与 `webapp/deps.py` 的 user / admin 口径一致。viewer / ops 是为能力模型预留的——
 # 当前 users 表里不会出现这两个角色，但映射先写全，将来加角色不用回头改工具声明。

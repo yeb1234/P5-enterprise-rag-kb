@@ -63,7 +63,7 @@ services:
       WEBAPP_SHOWCASE_URL: http://127.0.0.1:8767
       # SQLite 已移除：必须连真 PostgreSQL（kb-infra 里的 kb-pg）。
       # 不能沿用 .env 里的 127.0.0.1 —— 容器里那个地址指向它自己。
-      WEBAPP_DATABASE_URL: postgresql://kb:kb_demo_only@kb-pg:5432/kb
+      WEBAPP_DATABASE_URL: ${WEBAPP_DATABASE_URL_INTERNAL:-postgresql://kb_app:change_me@kb-pg:5432/kb}
       # 解析队列：broker 与 worker 共用同一个 Redis 库。
       # 这行同时把限流后端从「进程内内存」切到「Redis 共享」——多副本下计数值才一致。
       # 不配的话 `auto` 探测不到 Redis，会静默回落 inline：任务只在当前进程里跑，
@@ -80,11 +80,23 @@ services:
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
       LANGFUSE_PAYLOADS: "0"
+      # 代码执行沙盒。默认 off：不默认给 Agent 任意代码执行能力。
+      # 开关在设置页也能改（sandbox_enabled），这里是部署期的默认值。
+      WEBAPP_SANDBOX_ENABLED: ${WEBAPP_SANDBOX_ENABLED:-off}
+      # 容器内 DNS，指向同 compose 的 sandbox 服务，不是宿主 127.0.0.1
+      WEBAPP_SANDBOX_URL: http://kb-sandbox:8899
+      WEBAPP_SANDBOX_TIMEOUT_S: ${WEBAPP_SANDBOX_TIMEOUT_S:-10}
     volumes:
       - kb-webapp-data:/app/.data
     networks:
       - default
       - kb-infra
+    # 资源闸：一份容器跑飞不该拖垮整台机器。三个值是经验上限，不是压测结论。
+    # 解析是分钟级任务，内存给宽一点；cpus 不用整数核，留出调度余量。
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 2.0
+    pids_limit: 512
     restart: unless-stopped
 
   showcase:
@@ -133,7 +145,7 @@ services:
       # 必须显式 celery：worker 自己不需要探测，探测逻辑是给 webapp 用的
       WEBAPP_QUEUE_BACKEND: celery
       WEBAPP_REDIS_URL: redis://p5-kb-infra-redis-1:6379/0
-      WEBAPP_DATABASE_URL: postgresql://kb:kb_demo_only@kb-pg:5432/kb
+      WEBAPP_DATABASE_URL: ${WEBAPP_DATABASE_URL_INTERNAL:-postgresql://kb_app:change_me@kb-pg:5432/kb}
       PARSING_OFFLINE: "1"
       WEBAPP_MINERU_URL: http://host.docker.internal:12800
       WEBAPP_MINERU_TIMEOUT: ${WEBAPP_MINERU_TIMEOUT:-180}
@@ -151,6 +163,12 @@ services:
       LANGFUSE_PAYLOADS: "0"
     volumes:
       - kb-webapp-data:/app/.data
+    # 解析 worker 的资源闸。比 webapp 给得多：-c 4 四个子进程同时啃大文件。
+    # 超限时内核 kill 掉的是这个 worker，webapp 还能正常应答，任务可重投。
+    mem_limit: 3g
+    memswap_limit: 3g
+    cpus: 2.0
+    pids_limit: 1024
     # 镜像自带的 HEALTHCHECK 探的是 8765（webapp 的端口），worker 不起 HTTP，
     # 不覆盖就会永远 unhealthy。这里改成 Celery 自己的探针：能 ping 通 worker 才算活。
     healthcheck:
@@ -162,6 +180,39 @@ services:
     networks:
       - default
       - kb-infra
+    restart: unless-stopped
+
+  # 沙盒执行服务。整栈里**唯一**挂 docker socket 的组件。
+  #
+  # 为什么不让 webapp 直接挂 socket：那等于把宿主 root 交给应用进程，
+  # 一个模板注入就能逃逸到整台机器。这里把它拆成独立进程，
+  # webapp 只能通过 HTTP 递一段代码进来，且它自己不能改镜像、不能改资源上限。
+  #
+  # 只绑 127.0.0.1：它没有鉴权，暴露到局域网等于给任何人开一个远程执行口子。
+  sandbox:
+    build:
+      context: .
+      dockerfile: Dockerfile.sandbox
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:-docker.m.daocloud.io/library/python:3.12-slim}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+    image: kb-sandbox:dev
+    container_name: kb-sandbox
+    ports:
+      - "127.0.0.1:8899:8899"
+    environment:
+      # docker SDK 默认读这个，写明是为了让读代码的人一眼看到信任边界在哪
+      DOCKER_HOST: unix:///var/run/docker.sock
+    volumes:
+      # 唯一的特权：能指挥宿主的 docker daemon 起容器
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - default
+    # 它本体很轻：只做 HTTP 转发 + docker API 调用
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
     restart: unless-stopped
 
 volumes:

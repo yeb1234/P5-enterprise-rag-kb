@@ -11,13 +11,39 @@ from __future__ import annotations
 
 import os
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Callable
+
+from langgraph.errors import GraphRecursionError
 
 from agentflow.graph import build_graph
 from agentflow.nodes import Deps
 from agentflow.state import new_state
 from agentflow.tracing import Tracer, build_trace
+
+# ---- 跑飞的闸 -------------------------------------------------------------
+# 两道，都在「烧完之前」拦：
+#   1. recursion_limit：LangGraph 自带的硬闸，按节点执行步数计。超了抛异常，不是静默继续。
+#   2. 节点重复检测：同一个节点在 steps 里出现超过 LOOP_REPEAT_MAX 次，判为循环。
+#
+# 为什么两个都要：recursion_limit 只数总步数，挡不住「A→B→A→B」这种短循环
+# 一路走到上限才停；重复检测能更早认出「同一个节点在打转」。
+#
+# 默认 12 是照当前图形状算的：正常路径 7 步（plan/retrieve/grade/answer/
+# guard/review_gate/finalize），加一次改写 9 步，留 3 步余量。
+# 以后加节点要同步调这个值，否则正常流程会被自己的闸拦住。
+MAX_STEPS_DEFAULT = 12
+LOOP_REPEAT_MAX = 3
+
+
+def _max_steps() -> int:
+    raw = os.environ.get("AGENTFLOW_MAX_STEPS", "")
+    try:
+        return max(1, int(raw)) if raw else MAX_STEPS_DEFAULT
+    except ValueError:
+        return MAX_STEPS_DEFAULT
+
 
 
 # ---- 真实依赖 -------------------------------------------------------------
@@ -176,7 +202,9 @@ class Runner:
         return self._cp_desc
 
     def _cfg(self, thread_id: str, tracer: Tracer | None = None) -> dict:
-        cfg: dict = {"configurable": {"thread_id": thread_id}}
+        cfg: dict = {"configurable": {"thread_id": thread_id},
+                     # 硬闸：LangGraph 数到这一步就抛 GraphRecursionError
+                     "recursion_limit": _max_steps()}
         if tracer and tracer.callbacks:
             cfg["callbacks"] = tracer.callbacks
         return cfg
@@ -190,7 +218,11 @@ class Runner:
         # 用本次运行的 tracer 覆盖 deps 里的（deps 只在首次构建时定型）
         self._deps.tracer = bundle.tracer
         init = new_state(question, actor=actor, role=role, thread_id=tid)
-        out = self._graph.invoke(init, self._cfg(tid, bundle.tracer))
+        try:
+            out = self._graph.invoke(init, self._cfg(tid, bundle.tracer))
+        except GraphRecursionError:
+            return self._aborted(tid, bundle.tracer.trace_id,
+                                 f"步数超过上限 {_max_steps()}，已中止")
         return self._to_result(tid, out, bundle.tracer.trace_id)
 
     def resume(self, thread_id: str, *, decision: str = "approve",
@@ -200,9 +232,41 @@ class Runner:
         from langgraph.types import Command
         bundle = build_trace(thread_id=thread_id, override=self._trace_backend)
         self._deps.tracer = bundle.tracer
-        out = self._graph.invoke(Command(resume={"decision": decision, "note": note}),
-                                 self._cfg(thread_id, bundle.tracer))
+        try:
+            out = self._graph.invoke(Command(resume={"decision": decision, "note": note}),
+                                     self._cfg(thread_id, bundle.tracer))
+        except GraphRecursionError:
+            return self._aborted(thread_id, bundle.tracer.trace_id,
+                                 f"步数超过上限 {_max_steps()}，已中止")
         return self._to_result(thread_id, out, bundle.tracer.trace_id)
+
+    def _aborted(self, thread_id: str, trace_id: str, reason: str) -> AskResult:
+        """被闸拦下时的统一出口：不抛异常，返回一个可读的失败结果。
+
+        抛异常会让调用方各自 try/except，最后总有一处忘了接而成 500；
+        返回结构化结果，前端能直接显示「为什么没答」。
+        """
+        return AskResult(
+            thread_id=thread_id,
+            status="failed",
+            answer="",
+            citations=[],
+            interrupted=False,
+            review_payload=None,
+            trace_id=trace_id,
+            state={"status": "failed", "error": reason, "steps": []},
+        )
+
+    def _guard_steps(self, out: dict) -> str | None:
+        """跑完之后再看一眼：步数有没有超，有没有节点在原地打转。"""
+        steps = out.get("steps") or []
+        if len(steps) > _max_steps():
+            return f"步数 {len(steps)} 超过上限 {_max_steps()}"
+        counts = Counter(s.get("node") for s in steps if isinstance(s, dict))
+        for node, n in counts.items():
+            if node and n > LOOP_REPEAT_MAX:
+                return f"节点 {node} 重复 {n} 次，判定为循环"
+        return None
 
     def _to_result(self, thread_id: str, out: dict, trace_id: str) -> AskResult:
         intr = out.get("__interrupt__") or []
@@ -210,15 +274,30 @@ class Runner:
         if intr:
             first = intr[0]
             payload = getattr(first, "value", None) or (first if isinstance(first, dict) else None)
+
+        # 后置守卫：图跑完了也要复核一遍，异常路径（比如节点自己吞了异常继续往下走）
+        # 可能绕过 recursion_limit 却仍然留下超量 steps。
+        violation = self._guard_steps(out)
+        status = out.get("status") or "unknown"
+        error = out.get("error")
+        if violation and status not in {"failed", "rejected"}:
+            status = "failed"
+            error = violation
+
+        state = {k: v for k, v in out.items() if k != "__interrupt__"}
+        if error:
+            state["error"] = error
+            state["status"] = status
+
         return AskResult(
             thread_id=thread_id,
-            status=out.get("status") or "unknown",
+            status=status,
             answer=out.get("answer") or "",
             citations=out.get("citations") or [],
             interrupted=bool(intr),
             review_payload=payload,
             trace_id=trace_id,
-            state={k: v for k, v in out.items() if k != "__interrupt__"},
+            state=state,
         )
 
     # 只读查询，给运维面板 / 前端轮询用
