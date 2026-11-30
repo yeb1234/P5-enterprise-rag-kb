@@ -128,7 +128,128 @@ function renderDocaiResult(d) {
     </div>`;
   const stages = (d.stages || []).map((s, i) =>
     renderDocaiStage(s, i === (d.stages || []).length - 1)).join('');
-  $('docai-result').innerHTML = head + `<div class="docai-timeline">${stages}</div>`;
+  $('docai-result').innerHTML = head + docaiOverlayBlock(d.overlay)
+    + `<div class="docai-timeline">${stages}</div>`;
+  docaiBindOverlay();
+}
+
+/* ---------------- 版面坐标：左原图 / 右标注 ---------------- */
+const DOCAI_BOX_COLOR = {
+  paragraph: 'p', table: 't', title: 'h', list: 'l',
+  image: 'g', formula: 'f', header: 'm', footer: 'm', '整图': 'g',
+};
+const DOCAI_BOX_LABEL = {
+  paragraph: '正文', table: '表格', title: '标题', list: '列表',
+  image: '图', formula: '公式', header: '页眉页脚', footer: '页眉页脚', '整图': '整图',
+};
+
+function docaiOverlayBlock(o) {
+  if (!o || !o.image) return '';
+  const boxes = o.blocks || [];
+  const pct = v => (Math.max(0, Math.min(1, Number(v) || 0)) * 100).toFixed(2) + '%';
+
+  const head = `
+      <div class="docai-overlay-h">
+        <b>版面坐标总览</b>
+        <span class="muted small">第 ${o.page_no} / ${o.page_count} 页 · ${boxes.length ? boxes.length + ' 个版面块' : '无版面块'}${o.width ? ` · 渲染 ${o.width}×${o.height}` : ''}</span>
+      </div>`;
+  const note = o.note ? `<div class="docai-note">${docaiEsc(o.note)}</div>` : '';
+
+  // 没有坐标就只放原图，不硬凑一个贴边的整图框
+  if (!boxes.length) {
+    return `
+    <div class="card padded docai-overlay">${head}
+      <div class="docai-overlay-grid solo">
+        <figure class="docai-pane">
+          <figcaption>原始页面</figcaption>
+          <div class="docai-canvas" data-pane="0"><div class="docai-canvas-in">
+            <img src="${o.image}" alt="原图" loading="lazy">
+          </div></div>
+        </figure>
+      </div>
+      ${note}
+    </div>`;
+  }
+
+  const rects = boxes.map(b => {
+    const [x0, y0, x1, y1] = b.bbox || [0, 0, 0, 0];
+    const cls = DOCAI_BOX_COLOR[b.type] || 'p';
+    return `<rect class="docai-bx docai-bx-${cls}"
+      x="${pct(x0)}" y="${pct(y0)}"
+      width="${pct(Math.max(0, x1 - x0))}" height="${pct(Math.max(0, y1 - y0))}"
+      data-i="${b.i}" data-type="${docaiEsc(DOCAI_BOX_LABEL[b.type] || b.type)}"
+      data-text="${docaiEsc(b.text)}" data-chars="${b.chars || 0}"></rect>`;
+  }).join('');
+
+  const kinds = {};
+  boxes.forEach(b => { kinds[b.type] = (kinds[b.type] || 0) + 1; });
+  const legend = Object.entries(kinds).map(([k, n]) => {
+    const cls = DOCAI_BOX_COLOR[k] || 'p';
+    return `<span class="docai-lg"><i class="docai-lg-dot docai-lg-${cls}"></i>${docaiEsc(DOCAI_BOX_LABEL[k] || k)} × ${n}</span>`;
+  }).join('');
+
+  return `
+    <div class="card padded docai-overlay">${head}
+      <div class="docai-overlay-grid">
+        <figure class="docai-pane">
+          <figcaption>原始页面</figcaption>
+          <div class="docai-canvas" data-pane="0"><div class="docai-canvas-in">
+            <img src="${o.image}" alt="原页面" loading="lazy">
+          </div></div>
+        </figure>
+        <figure class="docai-pane">
+          <figcaption>识别区域<span class="muted small">悬停看块内容</span></figcaption>
+          <div class="docai-canvas" data-pane="1"><div class="docai-canvas-in">
+            <img src="${o.image}" alt="标注页面" loading="lazy">
+            <svg class="docai-svg" xmlns="http://www.w3.org/2000/svg">${rects}</svg>
+            <div class="docai-tip" id="docai-tip"></div>
+          </div></div>
+        </figure>
+      </div>
+      ${legend ? `<div class="docai-legend">${legend}</div>` : ''}
+      ${note}
+    </div>`;
+}
+
+function docaiBindOverlay() {
+  const tip = $('docai-tip');
+  if (!tip) return;
+  document.querySelectorAll('#view-docai .docai-bx').forEach(r => {
+    r.addEventListener('mouseenter', () => {
+      const text = r.dataset.text || '（空）';
+      tip.innerHTML = `<b>${docaiEsc(r.dataset.type)}</b> · ${r.dataset.chars} 字`
+        + `<div>${docaiEsc(text)}${text.length >= 120 ? '…' : ''}</div>`;
+      tip.classList.add('on');
+    });
+    r.addEventListener('mousemove', e => {
+      const cv = r.closest('.docai-canvas-in').getBoundingClientRect();
+      const left = Math.min(e.clientX - cv.left + 12, cv.width - 240);
+      const top = Math.max(8, e.clientY - cv.top - 10);
+      tip.style.left = Math.max(8, left) + 'px';
+      tip.style.top = top + 'px';
+    });
+    r.addEventListener('mouseleave', () => tip.classList.remove('on'));
+  });
+
+  // 两栏同步滚动：只按比例同步、并且锁一下，
+  // 否则 A 的 scroll 事件改了 B、B 又反过来改 A，会互相打架抖成弹簧。
+  const panes = Array.from(document.querySelectorAll('#view-docai .docai-canvas'));
+  if (panes.length < 2) return;
+  let lock = false;
+  panes.forEach(src => {
+    src.addEventListener('scroll', () => {
+      if (lock) return;
+      lock = true;
+      const max = src.scrollHeight - src.clientHeight;
+      const ratio = max > 0 ? src.scrollTop / max : 0;
+      panes.forEach(dst => {
+        if (dst === src) return;
+        const dmax = dst.scrollHeight - dst.clientHeight;
+        if (dmax > 0) dst.scrollTop = ratio * dmax;
+      });
+      requestAnimationFrame(() => { lock = false; });
+    });
+  });
 }
 
 function renderDocaiStage(s, last) {

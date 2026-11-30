@@ -107,9 +107,13 @@ def health(timeout: float = 3.0) -> bool:
 def _block_text(block: dict) -> str:
     """把一个 middle_json block 的正文取出来。
 
-    content 是数组，元素按 type 区分：text / equation / table(html) / image。
-    表格在 middle_json 里通常是 html，直接保留——下游 chunk_text 认得
-    Markdown 表格，html 也会作为整块被保留，不会被拦腰切断。
+    content 是数组，元素按 type 区分：text / equation / table / image，
+    表格还会再细一层成 table_caption / table_body / table_footnote。
+
+    踩过：早期只认 `table` 且要求 `content` 是字符串，于是**表格块整块被当成空块丢掉**
+    （`if not text: continue` 直接跳过）。表现是 markdown 里表格好好的、页面 bbox 里却
+    一个表格框都没有——因为 markdown 来自 MinerU 生成的 .md，不走这个函数，
+    只有 `pages` 的结构走它，两条路的数据源不一样。
     """
     parts = []
     for c in block.get("content") or []:
@@ -126,6 +130,19 @@ def _block_text(block: dict) -> str:
             v = c.get("content")
             if isinstance(v, str) and v.strip():
                 parts.append(v)
+        elif t in ("table_caption", "table_footnote", "table_body",
+                   "image_caption", "image_footnote"):
+            # 这几类 content 可能是字符串，也可能再嵌一层 {'type':'text','content':...}
+            v = c.get("content")
+            if isinstance(v, str) and v.strip():
+                parts.append(v)
+            elif isinstance(v, list):
+                for sub in v:
+                    if not isinstance(sub, dict):
+                        continue
+                    sv = sub.get("content")
+                    if isinstance(sv, str) and sv.strip():
+                        parts.append(sv)
     return "\n".join(p for p in parts if p).strip()
 
 
@@ -136,6 +153,7 @@ _BLOCK_TYPE = {
     "text": "paragraph",
     "list": "paragraph",
     "table": "table",
+    "page_number": "header",
     "image": "image",
     "figure": "image",
     "equation": "equation",

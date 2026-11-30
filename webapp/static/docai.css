@@ -170,6 +170,71 @@
 .docai-kv-row b { font-weight: 600; }
 .docai-kv-row i { font-style: normal; color: var(--muted); margin-left: 3px; font-weight: 400; }
 
+/* ---------- 版面坐标：左原图 / 右标注 ---------- */
+.docai-overlay { margin-bottom: 16px; }
+.docai-overlay-h {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+}
+.docai-overlay-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.docai-overlay-grid.solo { grid-template-columns: minmax(0, 520px); }
+.docai-pane { margin: 0; min-width: 0; }
+.docai-pane figcaption {
+  display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px;
+  font-size: var(--fs-xs); color: var(--text-2);
+}
+.docai-canvas {
+  position: relative; overflow: auto; max-height: 560px; background: #fff;
+  border: 1px solid var(--border); border-radius: var(--radius);
+}
+.docai-canvas-in { position: relative; }
+.docai-canvas img { display: block; width: 100%; height: auto; }
+.docai-svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+
+/* 框线用 non-scaling-stroke：坐标是百分比，线宽不该跟着缩放变粗变细 */
+.docai-bx {
+  fill: rgba(99, 102, 241, .08); stroke: #6366f1;
+  stroke-width: 1.4; vector-effect: non-scaling-stroke; cursor: crosshair;
+  transition: fill var(--tr), stroke-width var(--tr);
+}
+.docai-bx:hover { fill: rgba(99, 102, 241, .26); stroke-width: 2.6; }
+.docai-bx-t { fill: rgba(245, 158, 11, .10); stroke: #f59e0b; stroke-dasharray: 4 3; }
+.docai-bx-t:hover { fill: rgba(245, 158, 11, .30); }
+.docai-bx-h { fill: rgba(16, 185, 129, .10); stroke: #10b981; }
+.docai-bx-h:hover { fill: rgba(16, 185, 129, .30); }
+.docai-bx-l { fill: rgba(6, 182, 212, .10); stroke: #06b6d4; }
+.docai-bx-l:hover { fill: rgba(6, 182, 212, .30); }
+.docai-bx-g { fill: rgba(168, 85, 247, .10); stroke: #a855f7; }
+.docai-bx-g:hover { fill: rgba(168, 85, 247, .30); }
+.docai-bx-f { fill: rgba(236, 72, 153, .10); stroke: #ec4899; }
+.docai-bx-f:hover { fill: rgba(236, 72, 153, .30); }
+.docai-bx-m { fill: rgba(148, 163, 184, .10); stroke: #94a3b8; }
+.docai-bx-m:hover { fill: rgba(148, 163, 184, .30); }
+
+.docai-tip {
+  position: absolute; z-index: 3; max-width: 236px; padding: 7px 9px;
+  background: rgba(17, 24, 39, .94); color: #f8fafc; border-radius: 8px;
+  font-size: 11.5px; line-height: 1.5; pointer-events: none;
+  opacity: 0; transform: translateY(4px);
+  transition: opacity var(--tr), transform var(--tr);
+}
+.docai-tip.on { opacity: 1; transform: translateY(0); }
+.docai-tip b { color: #fbbf24; }
+.docai-tip div { margin-top: 3px; color: #e2e8f0; word-break: break-all; }
+
+.docai-legend {
+  display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px;
+  font-size: var(--fs-xs); color: var(--text-2);
+}
+.docai-lg { display: inline-flex; align-items: center; gap: 5px; }
+.docai-lg-dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.docai-lg-p { background: #6366f1; }
+.docai-lg-t { background: #f59e0b; }
+.docai-lg-h { background: #10b981; }
+.docai-lg-l { background: #06b6d4; }
+.docai-lg-g { background: #a855f7; }
+.docai-lg-f { background: #ec4899; }
+.docai-lg-m { background: #94a3b8; }
+
 @media (max-width: 1180px) {
   .docai-flow-track { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .docai-node::after { display: none; }
@@ -177,6 +242,7 @@
   .docai-head-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  .docai-flow-track, .docai-head-grid, .docai-vendor-grid { grid-template-columns: 1fr; }
+  .docai-flow-track, .docai-head-grid, .docai-vendor-grid,
+  .docai-overlay-grid { grid-template-columns: 1fr; }
   .docai-kv { grid-template-columns: 1fr; }
 }

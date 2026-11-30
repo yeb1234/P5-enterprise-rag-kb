@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import html
+import io
 import json
 import os
 import re
@@ -233,6 +234,111 @@ def extract_tables(md: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------
+# 版面坐标：给「左原图 / 右标注」用的 bbox
+# --------------------------------------------------------------------------
+PAGE_MAX_WIDTH = int(os.getenv("WEBAPP_DOCAI_PAGE_WIDTH") or 1000)
+
+
+def _render_pdf_page(data: bytes, page_no: int = 1, max_width: int = PAGE_MAX_WIDTH):
+    """把 PDF 指定页渲染成 JPEG data URL。
+
+    为什么用 pypdfium2：它是 PDFium 的纯 wheel 绑定，pip 装完就能用，
+    不需要 poppler / ghostscript 这类系统库——容器里少一层依赖就少一类起不来的原因。
+    为什么出 JPEG 不出 PNG：1224×1584 的白纸黑字，PNG 要 600KB，JPEG q82 只 200KB 上下，
+    缩略图放大看字一样清楚。
+    """
+    try:
+        import pypdfium2 as pdfium
+    except Exception as exc:  # 依赖缺失不该让整个接口 500，降级成「只给文本」
+        raise RuntimeError(f"pypdfium2 不可用: {exc}") from exc
+
+    doc = pdfium.PdfDocument(data)
+    total = len(doc)
+    idx = max(0, min(int(page_no) - 1, total - 1))
+    page = doc[idx]
+    w_pt = float((page.get_size() or (0, 0))[0] or 0)
+    scale = min(2.5, (max_width / w_pt) if w_pt else 2.0)
+    pil = page.render(scale=scale).to_pil().convert("RGB")
+    buf = io.BytesIO()
+    pil.save(buf, format="JPEG", quality=82, optimize=True)
+    url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    return url, pil.width, pil.height, total, idx + 1
+
+
+def _overlay_blocks(pages: list[dict], page_no: int) -> list[dict]:
+    """取某一页的版面块坐标。
+
+    MinerU 的 bbox 已经是**归一化 0~1** 的 [x0, y0, x1, y1]（实测
+    `[0.078, 0.061, 0.283, 0.075]` 对应页面左上角的标题），所以前端拿到直接乘 100%
+    就能贴图，不用关心渲染分辨率，换多大的图都对齐。
+    """
+    page = next((p for p in (pages or []) if p.get("page_no") == page_no), None)
+    if not page:
+        return []
+    out: list[dict] = []
+    for b in page.get("blocks") or []:
+        bb = b.get("bbox") or []
+        if len(bb) != 4:
+            continue
+        try:
+            box = [round(float(v), 4) for v in bb]
+        except (TypeError, ValueError):
+            continue
+        text = b.get("text") or ""
+        out.append({
+            "i": len(out) + 1,
+            "type": b.get("block_type") or "paragraph",
+            "raw_type": b.get("raw_type"),
+            "bbox": box,
+            "text": text[:120],
+            "chars": len(text),
+        })
+    return out
+
+
+def _parse_pdf_full(data: bytes, name: str) -> tuple[str, dict, list[dict]]:
+    """解析 PDF，并额外带回页级 bbox。
+
+    与 `rag._pdf_text` **同一口径**（MinerU 优先、pypdf 兜底），区别只是不把 pages 丢掉。
+    刻意在这里重写而不是改 rag 的返回值：`parse_meta` 要落业务库，往里塞 bbox
+    既浪费存储又绑死了解析器；但代价是两处要同步改，改一处必须回头看一眼另一处，
+    否则「页面里看到的」和「真正入库的」会悄悄分叉。
+    """
+    from webapp import mineru
+
+    reason = ""
+    if mineru.enabled():
+        try:
+            got = mineru.parse_pdf(data, name)
+            md = got.get("markdown") or ""
+            pages = got.get("pages") or []
+            if md.strip():
+                return md, {
+                    "parser": "mineru",
+                    "tier": got.get("tier"),
+                    "duration_ms": got.get("duration_ms"),
+                    "pages": len(pages) or 1,
+                    "task_id": got.get("task_id"),
+                }, pages
+            reason = "mineru_empty"
+        except Exception as exc:
+            reason = f"mineru_failed: {str(exc)[:160]}"
+    else:
+        reason = "mineru_disabled"
+
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(io.BytesIO(data))
+        pages_text = [(p.extract_text() or "").strip() for p in reader.pages]
+    except Exception:
+        return "", {"parser": "pypdf", "degraded": "pdf_unreadable",
+                    "reason": reason}, []
+    text = "\n\n".join(t for t in pages_text if t)
+    return text, {"parser": "pypdf", "pages": len(pages_text),
+                  "degraded": "mineru_fallback", "reason": reason}, []
+
+
+# --------------------------------------------------------------------------
 # ② 文字识别
 # --------------------------------------------------------------------------
 MIME_BY_EXT = {
@@ -411,11 +517,9 @@ async def analyze(file: UploadFile = File(...), user: dict = Depends(get_current
     recog_detail: dict = {"input": "pdf" if is_pdf else "image"}
 
     if is_pdf:
-        tmp = db.DATA_DIR / "docai_tmp" / f"docai_{user['id'][:8]}_{int(time.time() * 1000)}.pdf"
+        pdf_pages: list[dict] = []
         try:
-            tmp.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_bytes(data)
-            text, meta = rag.extract_text_with_meta(tmp)
+            text, meta, pdf_pages = _parse_pdf_full(data, name)
             markdown = text or ""
             engine = meta.get("parser", "unknown")
             recog_detail.update({
@@ -424,12 +528,11 @@ async def analyze(file: UploadFile = File(...), user: dict = Depends(get_current
                 "reason": meta.get("reason"),
                 "pages": meta.get("pages") or 1,
                 "chars": len(markdown),
+                "bbox_blocks": sum(len(p.get("blocks") or []) for p in pdf_pages),
             })
         except Exception as exc:
             recog_detail.update({"engine": "failed", "degraded": True,
                                  "reason": f"{type(exc).__name__}: {exc}", "chars": 0})
-        finally:
-            tmp.unlink(missing_ok=True)
     else:
         try:
             b64 = base64.b64encode(data).decode()
@@ -495,12 +598,47 @@ async def analyze(file: UploadFile = File(...), user: dict = Depends(get_current
 
     stages.sort(key=lambda s: s["step"])
 
+    # ---- 版面坐标总览：左原图 / 右标注 ----
+    overlay: dict = {"mode": "pdf" if is_pdf else "image", "page_no": 1,
+                     "page_count": 1, "image": "", "width": 0, "height": 0,
+                     "blocks": [], "note": ""}
+    if is_pdf:
+        try:
+            url, w, h, total, real = _render_pdf_page(data, 1)
+            boxes = _overlay_blocks(pdf_pages, real)
+            overlay.update({"image": url, "width": w, "height": h,
+                            "page_count": total, "page_no": real, "blocks": boxes})
+            overlay["note"] = (
+                f"坐标来自 MinerU 的版面检测（DocLayout-YOLO），共 {len(boxes)} 个块，"
+                "已归一化到 0~1，换渲染分辨率也不偏。"
+                "表格框画的是虚线：无边框表格的检测框常常只包住它认出的那几列，"
+                "框偏窄不代表漏识别——完整的行列数看下方「结构还原」"
+                if boxes else
+                "MinerU 没有返回版面块（可能是纯文本层 PDF），这里只给整页图，不画框"
+            )
+        except Exception as exc:
+            overlay["note"] = f"页面渲染失败（{type(exc).__name__}），只保留文本产物"
+    else:
+        try:
+            overlay["image"] = ("data:" + _vision_mime(ext, mime) + ";base64,"
+                                + base64.b64encode(data).decode())
+            # 图片不画框：产品照片这类图没有文档版面，贴边一个 [0,0,1,1] 的框等于没信息量。
+            # 想给图片细粒度坐标，得先跑一次版面检测（MinerU 对文档截图可用、对照片返回 0 块），
+            # 那要额外 10s，而图片链路本身已经 50s+，这里不做。
+            overlay["blocks"] = []
+            overlay["note"] = ("图片没有文本层，也没有可检测的版面：整张图直接作为视觉模型的输入，"
+                               "所以这里不给框——硬画一个贴边的整图框等于没标。"
+                               "需要逐区域坐标时，把图当文档过一遍版面检测（MinerU）再标")
+        except Exception as exc:
+            overlay["note"] = f"图片回显失败（{type(exc).__name__}）"
+
     report = {
         "file": {"name": name, "bytes": len(data),
                  "kind": "pdf" if is_pdf else "image", "mime": mime},
         "engine": engine,
         "total_ms": sum(s["ms"] for s in stages),
         "stages": stages,
+        "overlay": overlay,
         "markdown": markdown[:12000],
     }
 

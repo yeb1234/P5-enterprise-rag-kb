@@ -25,6 +25,7 @@ RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} \
       "python-multipart>=0.0.9" \
       "pypdf>=4.0" \
       "Pillow>=10.0" \
+      "pypdfium2>=4.0" \
       "psycopg[binary]>=3.1" \
       "SQLAlchemy>=2.0,<2.1" \
       "neo4j>=6.3,<7" \
