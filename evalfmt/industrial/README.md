@@ -22,6 +22,11 @@ python evalfmt/industrial/rerank_eval.py          # bge-reranker 精排
 # 端到端答题（要 LLM key；不传 --llm-* 就用 .env 里的项目配置）
 python evalfmt/industrial/mcqa_eval.py            # 带 RAG
 python evalfmt/industrial/mcqa_eval.py --no-context --out mcqa_results_norag.jsonl
+
+# 图片资产与图片检索（deepseek-flash 原生支持读图）
+python evalfmt/industrial/extract_images.py       # 解码内联 base64 → assets/
+python evalfmt/industrial/build_image_qa.py --n 150   # 双模型交叉验证造图依赖题
+python evalfmt/industrial/eval_image_qa.py        # 描述索引 vs 文本索引 + 多模态直读
 ```
 
 ## 每个脚本负责什么
@@ -37,6 +42,20 @@ python evalfmt/industrial/mcqa_eval.py --no-context --out mcqa_results_norag.jso
 | `rrf_weights.py` | 权重扫描 | 1 分钟 |
 | `rerank_eval.py` | 重排前后对照 | ~7 分钟（1,000 次 API） |
 | `mcqa_eval.py` | 端到端 Set-Match / F1 / Jaccard | ~7 分钟（877 次 LLM 调用） |
+| `extract_images.py` | 9,143 张 PNG + `image_manifest.jsonl` | ~5 分钟，732MB |
+| `build_image_qa.py` | 图依赖题 `image_qa.jsonl` | ~15 分钟（150 张 × 2 模型） |
+| `eval_image_qa.py` | 描述索引/文本索引检索 + 多模态直读 | ~10 分钟 |
+
+## 图片这条线的两个坑
+
+- **别再把图整段删掉**。`prepare_corpus.py` 早期把 `![alt](data:image/...)` 连图带 alt
+  一起换成空串，而 alt 在这批数据里 100% 是空串，等于图片连一点文本残渣都没留。
+  要做图片检索，用 `extract_images.py` 先把图落成文件；`corpus_pages_imganchored.jsonl`
+  里保留 `![图N](asset:...)` 占位符，至少有锚点可追溯。
+- **读图必须显式关思考**。`deepseek-flash` 默认思考模式下，`max_tokens` 会被
+  `reasoning_content` 吃光，返回 `finish_reason="length"` 且 `content` 为空——
+  看起来像"模型不会看图"，实际是正文还没轮到生成。`build_image_qa.py` 与
+  `eval_image_qa.py` 的 `call_vision` 都已写死 `thinking={"type":"disabled"}`。
 
 ## 注意
 
