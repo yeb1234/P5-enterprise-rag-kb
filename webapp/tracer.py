@@ -1,0 +1,208 @@
+"""可观测埋点层：Langfuse 自托管，数据不出厂。
+
+为什么从 LangSmith 换成 Langfuse（本地 Docker）：
+- LangSmith 是 SaaS，trace 里天然带检索片段、问题原文、模型输出。企业知识库把这些
+  发到第三方机房，等于数据出厂，和项目「私有语料不出厂」的前提冲突。
+- Langfuse 自托管把这套东西关在本机（PG + ClickHouse + MinIO），代价是要自己管组件，
+  换来的是一条 trace 都不出网。
+
+设计要点：
+1. **没配 key 时完全无副作用**：单测、离线演示、评测脚本都不该因为多一个装饰器而变慢或报错；
+2. **默认不记正文**：`payloads_enabled()` 为假时只记数量、文档名、分数、耗时。
+   即使自托管，也没必要把整篇文档塞进 ClickHouse；
+3. **父子关系靠 contextvar**：`span()` 里的 `@traced` 调用自动成为子 observation，
+   不需要手动传 parent；
+4. **流式流程用 `span()` 手动包**：SSE 的 observation 跨整个生成过程，
+   装饰器管不到「客户端断线提前 break」。
+"""
+from __future__ import annotations
+
+import functools
+import inspect
+import os
+from contextlib import nullcontext
+from typing import Any
+
+
+def enabled() -> bool:
+    """有 host + 双 key，且没有被显式关掉。"""
+    host = os.environ.get("LANGFUSE_HOST") or os.environ.get("LANGFUSE_BASE_URL")
+    pub = os.environ.get("LANGFUSE_PUBLIC_KEY")
+    sec = os.environ.get("LANGFUSE_SECRET_KEY")
+    off = os.environ.get("LANGFUSE_TRACING", "").strip().lower()
+    return bool(host and pub and sec) and off not in ("0", "false", "off", "no")
+
+
+def payloads_enabled() -> bool:
+    """是否记录正文（问题原文、检索片段、模型输出）。
+
+    默认关：ClickHouse 里只留计数与标识，正文要看时显式设 `LANGFUSE_PAYLOADS=1`。
+    """
+    return os.environ.get("LANGFUSE_PAYLOADS", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def brief(text: Any, limit: int = 160) -> str:
+    """把长文本压成可安全落库的摘要。"""
+    s = str(text or "").replace("\n", " ")
+    if payloads_enabled():
+        return s
+    return s[:limit] + ("…" if len(s) > limit else "")
+
+
+class _NullObs:
+    """空 observation：`.update()` / `.id` 都可调用，调用方不必到处判空。"""
+
+    id = ""
+
+    def update(self, *a: Any, **kw: Any) -> None:
+        return None
+
+    def end(self, *a: Any, **kw: Any) -> None:
+        return None
+
+
+def span(name: str, as_type: str = "span", *, input: Any = None,
+         metadata: dict | None = None, model: str | None = None):
+    """手动 span，用于包装流式生成等跨 yield 的流程。
+
+        with tracer.span("chat.stream", "chain", input={...}) as obs:
+            ...
+            obs.update(output={...})
+    """
+    if not enabled():
+        return nullcontext(_NullObs())
+    try:
+        from langfuse import get_client
+        return get_client().start_as_current_observation(
+            name=name, as_type=as_type, input=input, metadata=metadata, model=model)
+    except Exception:              # noqa: BLE001 - 埋点不能拖垮业务
+        return nullcontext(_NullObs())
+
+
+def traced(as_type: str, name: str, *, inputs=None, outputs=None, model=None):
+    """函数级埋点。未启用时返回原函数，零开销。
+
+    `inputs` / `outputs` 是**裁剪函数**：只把可外发的字段算出来再交给 Langfuse。
+    不传则记空字典（默认保守，宁可少记也不误记原文）。
+    `model` 可传字符串或「从入参算模型名」的函数——generation 类型不带 model，
+    Langfuse 的模型维度统计就退化成一个 Other。
+    """
+    def deco(fn):
+        if not enabled():
+            return fn
+        if inspect.iscoroutinefunction(fn):
+            @functools.wraps(fn)
+            async def awrapper(*a, **kw):
+                data = inputs(*a, **kw) if inputs else {}
+                mdl = model(*a, **kw) if callable(model) else model
+                with span(name, as_type, input=data, model=mdl) as obs:
+                    result = await fn(*a, **kw)
+                    if outputs:
+                        try:
+                            obs.update(output=outputs(result))
+                        except Exception:      # noqa: BLE001
+                            pass
+                    return result
+            return awrapper
+
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            data = inputs(*a, **kw) if inputs else {}
+            mdl = model(*a, **kw) if callable(model) else model
+            with span(name, as_type, input=data, model=mdl) as obs:
+                result = fn(*a, **kw)
+                if outputs:
+                    try:
+                        obs.update(output=outputs(result))
+                    except Exception:          # noqa: BLE001
+                        pass
+                return result
+        return wrapper
+    return deco
+
+
+def traced_gen(as_type: str, name: str, *, inputs=None, outputs=None, model=None):
+    """生成器专用埋点：进入即开、迭代结束/被 close 时收尾。
+
+    为什么不用 `traced`：普通装饰器会在函数**返回生成器对象**时就退出 with 块，
+    observation 的耗时为 0、输出为空；而 SSE 的真实耗时在迭代过程里。
+    `finally` 同时覆盖「正常迭代完」与「客户端断线导致 generator.close()」。
+    """
+    def deco(fn):
+        if not enabled():
+            return fn
+
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            mdl = model(*a, **kw) if callable(model) else model
+            obs = begin(name, as_type, inputs(*a, **kw) if inputs else {}, model=mdl)
+            n = 0
+            try:
+                for item in fn(*a, **kw):
+                    n += 1
+                    yield item
+            finally:
+                out = {"items": n}
+                if outputs:
+                    try:
+                        out = outputs(n, a, kw)
+                    except Exception:      # noqa: BLE001
+                        pass
+                end(obs, out)
+        return wrapper
+    return deco
+
+
+def begin(name: str, as_type: str, inputs: dict[str, Any] | None = None,
+          model: str | None = None):
+    """非上下文的手动 observation：开头开、finally 结束。
+
+    用于生成器这类「进入与退出不在同一层」的流程；比装饰器好控制收尾时机。
+    """
+    if not enabled():
+        return None
+    try:
+        from langfuse import get_client
+        return get_client().start_observation(name=name, as_type=as_type,
+                                              input=inputs or {}, model=model)
+    except Exception:              # noqa: BLE001
+        return None
+
+
+def end(obs, outputs: dict[str, Any] | None = None, error: Any = None) -> None:
+    if obs is None:
+        return None
+    try:
+        obs.update(output=outputs or {},
+                   level="ERROR" if error else "DEFAULT",
+                   status_message=str(error)[:500] if error else None)
+        obs.end()
+    except Exception:              # noqa: BLE001
+        return None
+
+
+def flush() -> None:
+    """进程退出 / 长任务结束时强制上报。批量缓冲不 flush 就会丢样本。"""
+    if not enabled():
+        return
+    try:
+        from langfuse import get_client
+        get_client().flush()
+    except Exception:              # noqa: BLE001
+        return None
+
+
+def init() -> bool:
+    """应用启动时探测一次连通性；失败只记日志，不影响主服务。"""
+    if not enabled():
+        return False
+    try:
+        from langfuse import get_client
+        c = get_client()
+        ok = bool(c.auth_check())
+        print(f"[tracer] langfuse {'ready' if ok else 'auth_failed'} "
+              f"host={os.environ.get('LANGFUSE_HOST')}")
+        return ok
+    except Exception as exc:       # noqa: BLE001
+        print(f"[tracer] langfuse init skipped: {type(exc).__name__}: {exc}")
+        return False

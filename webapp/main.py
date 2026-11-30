@@ -345,6 +345,11 @@ async def _apply_guards(request: Request, call_next):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 先把 .env 补进进程环境，再让 tracer 读 key——顺序反了会静默不上报
+    from webapp.envfile import load_env
+    load_env()
+    from webapp import tracer
+    tracer.init()
     db.init_db()  # 幂等建表 + 种入 admin 账号与评估任务
     # 启动自检：缓存表 → 恢复策略 → 孤儿任务重投 → 幽灵向量对账 → 缓存清理
     from webapp import recovery
@@ -354,6 +359,8 @@ async def lifespan(app: FastAPI):
     finally:
         # 优雅关闭标记；SIGKILL 不会走到这里，因此真值层必须先落盘
         recovery.shutdown()
+        # Langfuse 是批量上报，不 flush 最后一批 trace 会丢
+        tracer.flush()
 
 
 async def access_log(request: Request, call_next):

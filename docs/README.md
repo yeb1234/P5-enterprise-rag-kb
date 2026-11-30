@@ -143,7 +143,8 @@
 | [`production/08-vector-store-decision.md`](production/08-vector-store-decision.md) | 向量存储选型：pgvector 还是 Milvus |
 | [`deployment-guide.md`](deployment-guide.md) | 部署与上线指引（开发骨架 / 演示切片） |
 | [`operations.md`](operations.md) | 运维、安全与高可用：设计与边界 |
-| [`troubleshooting.md`](troubleshooting.md) | 调试记录：LangSmith 静默不上报、端口错配、限流写脏数据、评测集解析 bug 等 17 个坑的根因与修法 |
+| [`observability-langfuse.md`](observability-langfuse.md) | 可观测：Langfuse 自托管（数据不出厂）的部署、埋点覆盖范围与 payload 口径 |
+| [`troubleshooting.md`](troubleshooting.md) | 调试记录：埋点接了却看不见、端口错配、限流写脏数据、评测集解析 bug 等 22 个坑的根因与修法 |
 | [`rate-limit-and-security-review.md`](rate-limit-and-security-review.md) | 限流设计与多部门权限安全复核 |
 | [`frontend-audit.md`](frontend-audit.md) | 两套前端全面检查报告 |
 

@@ -1,0 +1,175 @@
+# Langfuse 自托管（数据不出厂）：把 LLM/检索/工具调用全量留在本机
+#
+#   docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml up -d
+#   docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml ps
+#   docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml logs -f langfuse-web
+#
+# 为什么是这套组合：
+# - **Langfuse v3 强制需要 ClickHouse + S3**（事件表存在 CH，trace 的原始 payload 存在
+#   对象存储里，PG 只存元数据）。这不是可选项，少一个起不来。
+# - PG / Redis 复用 p5-kb-infra 里已经在跑的实例，各开独立 database / db index，
+#   对业务库零影响，也少两个容器的内存。
+# - 全部端口只绑 127.0.0.1：观测台不该暴露到局域网。
+#
+# 与 LangSmith 的取舍：LangSmith 是 SaaS，trace 里会带检索片段与问题原文，
+# 等于数据出厂；这套自托管把整条链路关在本机。代价是要自己管四个组件。
+name: p5-langfuse
+
+services:
+  clickhouse:
+    image: ${CLICKHOUSE_IMAGE}
+    restart: unless-stopped
+    # 事件表写入量大，给 CH 上限但别吃满宿主机（本机还有二十多个别的容器）
+    mem_limit: 2g
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB: default
+      # 单机部署关掉集群与默认用户，避免 v3 建表时报 cluster 不存在
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "127.0.0.1:${CLICKHOUSE_HTTP_PORT}:8123"
+    volumes:
+      - chdata:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  minio:
+    image: ${MINIO_IMAGE}
+    restart: unless-stopped
+    mem_limit: 1g
+    command: server /data --console-address ":9001"
+    environment:
+      # 2025 版起用 ROOT_USER/PASSWORD；旧 key 名一并保留以兼容不同镜像
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:${MINIO_PORT}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT}:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "mc ready local || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 建 bucket：Langfuse 不会自己创建，缺 bucket 时事件上传会静默失败（UI 里就是空的）
+  minio-init:
+    image: ${MINIO_IMAGE}
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD} &&
+      mc mb --ignore-existing local/langfuse &&
+      echo bucket-ready
+      "
+    restart: "no"
+
+  langfuse-web:
+    image: ${LANGFUSE_IMAGE}
+    restart: unless-stopped
+    mem_limit: 2g
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment: &langfuse-env
+      DATABASE_URL: ${LANGFUSE_DATABASE_URL}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      REDIS_CONNECTION_STRING: ${LANGFUSE_REDIS_URL}
+      SALT: ${SALT}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+      NEXTAUTH_URL: http://localhost:${LANGFUSE_PORT}
+      # 不向 Langfuse 官方回传使用统计——自托管的目的是不出厂
+      TELEMETRY_ENABLED: "false"
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: "events/"
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://minio:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: "media/"
+      # 首次启动自建 org / project / 账号 / API key（已初始化后这几项被忽略）
+      LANGFUSE_INIT_ORG_ID: ${LANGFUSE_INIT_ORG_ID}
+      LANGFUSE_INIT_ORG_NAME: ${LANGFUSE_INIT_ORG_NAME}
+      LANGFUSE_INIT_PROJECT_ID: ${LANGFUSE_INIT_PROJECT_ID}
+      LANGFUSE_INIT_PROJECT_NAME: ${LANGFUSE_INIT_PROJECT_NAME}
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL}
+      LANGFUSE_INIT_USER_NAME: ${LANGFUSE_INIT_USER_NAME}
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD}
+    ports:
+      # 只绑本机：观测台不进公网
+      - "127.0.0.1:${LANGFUSE_PORT}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/public/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 90s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  langfuse-worker:
+    image: ${LANGFUSE_WORKER_IMAGE}
+    restart: unless-stopped
+    mem_limit: 1g
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      <<: *langfuse-env
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  default:
+    # 复用 p5-kb-infra 的网络：直接按容器名连现有 PG / Redis，不用绕 host.docker.internal
+    name: p5-kb-infra_default
+    external: true
+
+volumes:
+  chdata:
+    name: p5-langfuse-chdata
+  miniodata:
+    name: p5-langfuse-miniodata

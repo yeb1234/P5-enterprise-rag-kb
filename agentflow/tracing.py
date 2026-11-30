@@ -135,11 +135,13 @@ def _pick_backend() -> str:
     explicit = _env("AGENTFLOW_TRACE").lower()
     if explicit in {"local", "langsmith", "langfuse", "off"}:
         return explicit
-    # 未显式指定时按凭证探测，避免「配了 key 却没生效」这种最常见的困惑
-    if _env("LANGSMITH_API_KEY") or _env("LANGCHAIN_API_KEY"):
-        return "langsmith"
+    # 未显式指定时按凭证探测，避免「配了 key 却没生效」这种最常见的困惑。
+    # **先探 Langfuse 再探 LangSmith**：项目前提是数据不出厂，自托管才是默认；
+    # 把 SaaS 放前面会让一台同时配了两套 key 的机器静默把 trace 发上云。
     if _env("LANGFUSE_PUBLIC_KEY") and _env("LANGFUSE_SECRET_KEY"):
         return "langfuse"
+    if _env("LANGSMITH_API_KEY") or _env("LANGCHAIN_API_KEY"):
+        return "langsmith"
     return "local"
 
 

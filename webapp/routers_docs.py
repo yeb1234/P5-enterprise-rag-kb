@@ -5,7 +5,7 @@ import time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
-from webapp import db, queue, rag, security
+from webapp import db, queue, rag, security, tracer
 from webapp.deps import get_current_user
 
 router = APIRouter(prefix="/api", tags=["docs"])
@@ -16,6 +16,11 @@ def _now() -> str:
 
 
 @router.post("/docs/upload")
+# 只记文件名与落库结果；UploadFile 对象本身不可序列化，也带用户内容，不能进 trace
+@tracer.traced("chain", "docs.upload",
+               inputs=lambda file, user=None: {"filename": getattr(file, "filename", None)},
+               outputs=lambda r: {"doc_id": (r or {}).get("id"),
+                                  "status": (r or {}).get("status")})
 def upload(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
     if not file.filename:
         raise HTTPException(status_code=400, detail="文件名缺失")

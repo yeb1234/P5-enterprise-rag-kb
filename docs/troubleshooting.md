@@ -6,7 +6,7 @@
 > 时间范围：2026-11-29 ~ 11-30，`feat/manufacturing-fde` 分支上做
 > LangGraph 编排、LangSmith 接入、Industrial-Instruction 端到端评测时踩到的。
 
-## 一、可观测性：LangSmith 明明接了，控制台却「一点都不动」
+## 一、可观测性：接了却「一点都不动」，以及为什么最终换成自托管
 
 ### 1.1 有 trace，但 Models / Tools 永远是 No model calls
 
@@ -93,6 +93,96 @@ saver = PostgresSaver(conn)
 
 顺带用 `AGENTFLOW_PG_SCHEMA=agentflow` + `SET search_path` 建独立 schema，
 避免 checkpoint 表混进业务库的 `public`。
+
+### 1.5 「接了」和「看得见」是两件事：主链路零埋点
+
+**症状**：控制台有 4 条 trace、节点名也都在，但打开就是「啥都没有」，业务问答一条也看不到。
+
+**根因**：上报机制一直是通的，问题在**覆盖面**。当时只有 `agentflow/` 这条独立并行链路
+埋了点，真正在跑的 `webapp/routers_chat.py`（SSE 对话）、文档上传解析、检索调试
+全部零埋点。再加上一次 `graph.invoke` 只算 1 条 trace（下面挂 N 个节点 run），
+跑过两次就只剩两三条，看起来像「没动」。
+
+**修法**：观测不需要把代码重构成状态图，给函数加埋点就能采集。真正需要 LangGraph 的
+只是「有状态、要中断、要跨进程恢复」的流程。两条线分开处理：
+- 主链路：`chat.stream` 包 SSE 全过程，内部 `rag.retrieve` / `llm.stream_answer` 自动成子节点；
+- 上传解析：`docs.upload` + 后台 `rag.analyze_document` 各自成 trace（队列线程不继承上下文）。
+
+**怎么确认**：跑一次真实对话，`/api/public/traces` 里能查到 `chat.stream`，且其下挂着
+`rag.retrieve`(RETRIEVER) 与 `llm.stream_answer`(GENERATION)。
+
+### 1.6 SaaS 方案与「数据不出厂」直接冲突 → Langfuse 自托管
+
+**症状**：LangSmith 能用，但 trace 里带问题原文、检索片段、模型输出。
+
+**根因**：不是配置问题，是**方向问题**。企业知识库的私有语料发到第三方机房，
+和项目前提冲突。这类问题不该靠"少记点"缓解，应该换存储位置。
+
+**修法**：Langfuse 自托管（PG + ClickHouse + MinIO + web + worker），全部 127.0.0.1。
+硬约束：**v3 强制需要 ClickHouse 和 S3**，事件表在 CH、原始 payload 在对象存储，
+PG 只存元数据，少一个都起不来——这是架构要求，不是性能选项。详见
+`docs/observability-langfuse.md`。
+
+**怎么确认**：`curl http://127.0.0.1:1275/api/public/health` 返回 OK，
+且断网后历史 trace 仍能查。
+
+### 1.7 Langfuse SDK 5.x 的 API 和文档里的不一样
+
+**症状**：`client.api.trace.list(limit=3)` 报 `AttributeError: 'TraceClient' object has no attribute 'list'`。
+
+**根因**：v3/v4 之后 SDK 走 OTEL，老的 `api.trace.*` 风格方法大量移除，
+方法名是 `start_as_current_observation` / `start_observation` / `update_current_span`，
+`observe` 装饰器的参数是 `as_type`（`generation|retriever|tool|chain|guardrail|...`）
+而不是 LangSmith 的 `run_type`。
+
+**修法**：先 `inspect.signature` 探真实接口再写代码，不要凭记忆。
+查历史 trace 直接走 HTTP：`GET /api/public/traces?limit=N`，Basic Auth 用
+`public_key:secret_key`。
+
+**怎么确认**：`auth_check()` 返回 True，且 `GET /api/public/traces` 能列出刚发的 trace。
+
+### 1.8 生成器被普通装饰器包住，耗时为 0、输出为空
+
+**症状**：SSE 的生成段在控制台里耗时 0ms、没有 output，像没执行。
+
+**根因**：普通装饰器的 `with span(...)` 在函数**返回生成器对象**时就退出了，
+而真正的执行发生在之后迭代时。
+
+**修法**：生成器用专门的 `traced_gen`——开头 `begin()`、`finally` 里 `end()`，
+既覆盖正常迭代完，也覆盖「客户端断线导致 generator.close()」。
+
+**怎么确认**：流式 observation 的耗时与 SSE 实际时长同量级，且 output 里有 token 数。
+
+### 1.9 装饰器会把参数原样记走（含 UploadFile 与凭证）
+
+**症状**：接了埋点后，trace 里出现整个上传文件对象、或者 `settings.get_all()` 里的 API key。
+
+**根因**：`traceable` / `observe` 默认记录函数入参，它不知道哪些字段敏感。
+
+**修法**：所有埋点函数都传裁剪函数，只算可外发的字段：
+
+```python
+@tracer.traced("chain", "docs.upload",
+               inputs=lambda file, user=None: {"filename": getattr(file, "filename", None)},
+               outputs=lambda r: {"doc_id": (r or {}).get("id")})
+```
+
+默认 `LANGFUSE_PAYLOADS=0`：问题截断 200 字、检索只记命中数与文档名、
+生成只记 token 数。要全文才显式开，且只在开发环境开。
+
+**怎么确认**：在 UI 里点开任意 observation，inputs/outputs 里没有原文与 key。
+
+### 1.10 同一个函数被包两层，同名 observation 出现两次
+
+**症状**：一条 trace 里 `rag.retrieve` 出现两次，耗时看起来翻倍。
+
+**根因**：`webapp.rag.retrieve` 自己已经埋了 retriever observation，
+`agentflow/runner.py` 的 `_real_retriever` 又在外层包了一次。
+
+**修法**：只在**没有自己埋点的边界**包一层。`rag.retrieve` 有埋点就不再包；
+`llm.chat`、`guardrails.output` 打裸 HTTP / 直接调函数，才需要包。
+
+**怎么确认**：一条 trace 里每个 observation 名只出现一次。
 
 ## 二、数据库与容器
 

@@ -1,5 +1,7 @@
 .env
 .env.local
+# Langfuse 自托管的密钥（SALT / ENCRYPTION_KEY / MinIO 口令）不进仓库
+.env.langfuse
 .data/
 __pycache__/
 *.pyc

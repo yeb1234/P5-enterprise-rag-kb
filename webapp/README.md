@@ -238,7 +238,7 @@ PostgreSQL 的 `app_settings`，即时生效、无需重启**，不动检索 / �
 
 | 插件方案条目 | 本切片状态 |
 |---|---|
-| 可观测（OTel / LangSmith 等价） | **演示级**：繁忙横幅、会话连接状态、降级原因、审计台账（8 类动作）；真实 trace/span 与按 trace_id 回放仍是 P0 设计 |
+| 可观测（OTel / Langfuse 等价） | **已落地**：Langfuse 自托管（`127.0.0.1:1275`），问答 / 检索 / 生成 / 上传 / 解析全链路 trace，父子 observation 可下钻；默认只记元数据不记正文（`LANGFUSE_PAYLOADS=0`）。见 `docs/observability-langfuse.md` |
 | 评测 CI 闸门 | **数据侧落地**：badcase 采集闭环 + 完成度看板；闸门接入 CI 仍未做，占位结果仍 `comparable=false` |
 | 缓存与配额治理 | **演示级**：并发上限（配额）与 department 无关（切片单组织）；缓存跨部门串用的治理仍是 P1 设计 |
 | Embedding | **已落地三档**：`offline` / `local`（LM Studio Bge M3）/ `external`（硅基流动 `BAAI/bge-m3`，当前默认）；1024 维，hybrid 检索排序；向量缓存 `chunk_embeddings` 按 provider + 模型隔离 |

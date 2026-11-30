@@ -16,7 +16,7 @@ import time
 import uuid
 from pathlib import Path
 
-from webapp import db, providers, settings
+from webapp import db, providers, settings, tracer
 
 UPLOAD_DIR = db.DATA_DIR / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -285,6 +285,8 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
     return out
 
 
+@tracer.traced("chain", "rag.analyze_document",
+               inputs=lambda doc_id: {"doc_id": doc_id})
 def analyze_document(doc_id: str) -> None:
     """由 queue 调用：读文件、提取、分块、落库，并更新文档状态（含降级标记）。"""
     time.sleep(ANALYZE_SIM_SECONDS)  # 演示排队体感
@@ -908,6 +910,23 @@ def _multi_route(question: str, cfg: dict, routes: list[str]):
     return candidates, mode, fallback_reason, reports, fusion_meta
 
 
+def _trace_retrieve_in(q, *a, **kw):
+    # 只送问题本身与 top_k；其余参数（含 cfg 这类可能带凭证的 dict）不外发。
+    return {"question": tracer.brief(q, 200), "top_k": kw.get("top_k", TOP_K),
+            "routes": kw.get("routes")}
+
+
+def _trace_retrieve_out(hits):
+    if isinstance(hits, tuple):
+        hits = hits[0]
+    return {"hits": len(hits or []),
+            "docs": [h.get("filename") or h.get("doc_id") for h in (hits or [])[:5]],
+            "top_score": round(float(hits[0].get("score") or 0), 4) if hits else None,
+            "top_text": tracer.brief(hits[0].get("text") if hits else "", 120)}
+
+
+@tracer.traced("retriever", "rag.retrieve",
+               inputs=_trace_retrieve_in, outputs=_trace_retrieve_out)
 def retrieve(question: str, top_k: int = TOP_K, with_meta: bool = False,
              rerank_depth: int | None = RERANK_DEPTH,
              routes: list[str] | None = None):
@@ -1080,6 +1099,17 @@ def _tokenize(text: str) -> list[str]:
     return re.findall(r"[\u4e00-\u9fff]|[A-Za-z0-9]+|\s+|[^\s]", text)
 
 
+@tracer.traced_gen(
+    "generation", "llm.stream_answer",
+    # 只记模型名与送进去的片段数，不记 prompt 正文
+    inputs=lambda q, *a, **kw: {"retrieved": len(a[0]) if a else 0},
+    model=lambda *a, **kw: get_model_label(),
+    outputs=lambda n, a, kw: {
+        "tokens": n,
+        "degraded": ((a[2] if len(a) > 2 else kw.get("state")) or {}).get("degraded"),
+        "degrade_reason": ((a[2] if len(a) > 2 else kw.get("state")) or {}).get("degrade_reason"),
+    },
+)
 def stream_answer(question: str, retrieved: list[dict], resume_from: int = 0, state: dict | None = None):
     """生成器：逐 token 产出，支持断线重放（resume_from 跳过已发 token）。
 

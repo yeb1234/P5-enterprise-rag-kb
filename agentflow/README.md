@@ -76,11 +76,14 @@ GET  /api/agentflow/graph
 默认后端是 **local**：每个节点写一行 JSONL 到 `.data/agentflow/traces/`。
 这与项目「数据不出厂」的部署前提一致——云端上报必须是**显式开启**的选项。
 
+配了 `LANGFUSE_*` 时会自动探测到 `langfuse`（自托管，数据仍在本机）；
+`langsmith` 是 SaaS，只在显式指定时才用。
+
 | `AGENTFLOW_TRACE` | 行为 |
 |---|---|
 | `local`（默认） | 只写本地 JSONL |
-| `langsmith` | 本地留底 + LangChain 自动埋点（需 `LANGSMITH_API_KEY` 或 `LANGCHAIN_API_KEY`） |
-| `langfuse` | 本地留底 + LangFuse CallbackHandler（需 `LANGFUSE_PUBLIC_KEY` + `LANGFUSE_SECRET_KEY`） |
+| `langfuse` | 本地留底 + LangFuse CallbackHandler（需 `LANGFUSE_PUBLIC_KEY` + `LANGFUSE_SECRET_KEY` + `LANGFUSE_HOST`） |
+| `langsmith` | 本地留底 + LangChain 自动埋点（需 `LANGSMITH_API_KEY`）。**SaaS，trace 出网** |
 | `off` | 都不写（单测 / 压测） |
 
 未显式设置时会按凭证自动探测。**探测到 key 但 SDK 不可用时，后端回落到

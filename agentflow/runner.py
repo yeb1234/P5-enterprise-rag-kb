@@ -21,33 +21,36 @@ from agentflow.tracing import Tracer, build_trace
 
 
 # ---- 真实依赖 -------------------------------------------------------------
-# 三个外部调用都套 @traceable：LangGraph 只会把「节点」记成 chain run，
-# 节点内部打裸 HTTP 的模型/检索调用它看不见——那正是 LangSmith 里
-# Models / Retriever 一直是空的原因。包一层后，这些调用才会作为独立 run 出现。
-# 没配 LANGSMITH_API_KEY 时 traceable 是 no-op，不影响本地运行。
-try:
-    from langsmith import traceable
-except Exception:      # noqa: BLE001 - 没装 langsmith 也要能跑
-    def traceable(*_a, **_kw):                      # type: ignore[misc]
-        def _wrap(fn):
-            return fn
-        return _wrap
+# LangGraph 的 CallbackHandler 只能看到「图节点」这一层；节点内部打裸 HTTP 的
+# 检索/模型调用不是 LangChain Runnable，callback 抓不到——那正是控制台里
+# Models / Retriever 维度一直是空的原因。这里用项目统一的 tracer 再包一层，
+# 这些调用才会作为独立 observation 挂到节点下面。
+# 没配 Langfuse 凭证时 tracer 是 no-op，不影响本地运行。
+from webapp import tracer as _tracer
 
 
-@traceable(run_type="retriever", name="rag.retrieve")
+# 注意：这里**不再**包 retriever。`webapp.rag.retrieve` 自己已经埋了 retriever
+# observation，外面再包一层会在同一条 trace 里出现两个同名 RETRIEVER，
+# 看延迟和耗时都会翻倍。generator 与 guard 仍要包——它们直接打裸 HTTP /
+# 调 guardrails，没有自己的埋点。
 def _real_retriever(query: str, top_k: int) -> tuple[list[dict], dict]:
     from webapp import rag
     hits, meta = rag.retrieve(query, top_k=top_k, with_meta=True)
     return hits, (meta or {})
 
 
-@traceable(run_type="llm", name="llm.chat")
+@_tracer.traced("generation", "llm.chat",
+                inputs=lambda question, hits: {"retrieved": len(hits or [])},
+                outputs=lambda s: {"chars": len(s or "")},
+                model=lambda *a, **kw: _model_label())
 def _real_generator(question: str, hits: list[dict]) -> str:
     from webapp import providers
     return providers.get_llm().chat(question, hits)
 
 
-@traceable(run_type="tool", name="guardrails.output")
+@_tracer.traced("guardrail", "guardrails.output",
+                inputs=lambda text: {"chars": len(text or "")},
+                outputs=lambda r: {"findings": len((r[1] or {}).get("findings", []))})
 def _real_guard(text: str) -> tuple[str, dict]:
     from guardrails import default as guard_default
     res = guard_default().output(text)
@@ -59,6 +62,14 @@ def _real_guard(text: str) -> tuple[str, dict]:
             "count": getattr(f, "count", 1),
         })
     return getattr(res, "text", text), {"ok": True, "findings": findings}
+
+
+def _model_label() -> str:
+    try:
+        from webapp import rag
+        return rag.get_model_label()
+    except Exception:              # noqa: BLE001
+        return "unknown"
 
 
 def build_default_deps(tracer: Tracer | None = None) -> Deps:

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from guardrails import RULE_VERSION, default as guard_default
-from webapp import db, rag, security
+from webapp import db, rag, security, tracer
 from webapp.deps import get_current_user
 from webapp.schemas import ChatIn
 
@@ -118,7 +118,11 @@ async def chat_stream(
     # 保证「来源卡片 / chat_sources / 模型输入」读到的是同一份脱敏文本。
     safe_hits = sources
 
-    async def gen():
+    # 埋点用的统计出口：_body 内部产生，gen 收尾时统一写进 observation。
+    # 不放正文（默认 LANGFUSE_PAYLOADS=0），只留计数与降级状态。
+    trace_out: dict = {}
+
+    async def _body():
         yield _sse(
             "meta",
             {
@@ -161,6 +165,7 @@ async def chat_stream(
         tail = sr.flush()
         full.append(tail)
         answer = "".join(full)
+        trace_out["answer_chars"] = len(answer)
         if sr.by_kind:
             db.record_safety_counts("output", sr.by_kind, f"chat:{conv_id[:8]}",
                                     blocked=sr.blocked, action="mask",
@@ -201,6 +206,28 @@ async def chat_stream(
                     estimated=True, detail=f"conv={conv_id[:8]} degraded={final_degraded}")
             except Exception:
                 pass
+
+    async def gen():
+        # 顶层 trace：一次问答 = 一条 trace，下面自动挂上 rag.retrieve 等子 observation。
+        # 用 finally 收尾：客户端断线时生成器会被 close，这里仍要写回已产出的统计。
+        with tracer.span(
+            "chat.stream", "chain",
+            input={"question": tracer.brief(body.question, 200),
+                   "conversation_id": conv_id,
+                   "model": rag.get_model_label()},
+            metadata={"degraded": degraded, "degrade_reason": degrade_reason},
+        ) as obs:
+            try:
+                async for chunk in _body():
+                    yield chunk
+            finally:
+                obs.update(output={
+                    "answer_chars": trace_out.get("answer_chars", 0),
+                    "retrieved": len(retrieved),
+                    "sources": len(sources),
+                    "degraded": state.get("degraded"),
+                    "degrade_reason": state.get("degrade_reason"),
+                })
 
     return StreamingResponse(
         gen(),
