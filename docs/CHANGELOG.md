@@ -303,6 +303,34 @@ $ docker logs kb-webapp | grep e3c0cb9a
 user 消息里的长上下文**基本不参与缓存**。用官方 DeepSeek 对照跑过：769 token 的固定 system 能命中
 635（82.6%），同样的内容放 user 里命中 0。所以「哪些内容该进 system」不是风格问题，是成本问题。
 
+## v1.6.3 · 2026-11-30 · 8765 接回真实链路：DeepSeek 生成 + BGE-M3 向量 + 外部重排
+
+> 动因：`kb-webapp` 的回答一直是「模型服务暂时不可用，已自动降级为本地拼接回答」，
+> 每个 token 都挂 `degraded:true, degrade_reason:"model_error"`。查下来不是模型挂了，
+> 是**密钥从来没进过容器**：`docker-compose.showcase.yml` 只硬编码了
+> `WEBAPP_LLM_PROVIDER=offline` 等四项，`DISCOVERY_API_KEY` 既没走 `env_file` 也没显式传，
+> `get_llm()` 拿到空 key → 请求 401 → 被 `rag.stream_answer` 吞成 `model_error` **静默降级**。
+> 检索侧同理停在 `offline-lexical`（`OfflineEmbeddingProvider` 不产出向量），
+> 即「检索看着有结果，其实只有词法」。
+
+| 日期 | 改进项 | 改动说明 | 影响范围 | 备注 |
+|---|---|---|---|---|
+| 2026-11-30 | **compose 不再硬编码 offline** | provider 改 `${VAR:-discovery}` 形态，密钥用 `${DISCOVERY_API_KEY}` 等显式透传；缺省不再静默降级 | `docker-compose.showcase.yml` | 容器此前是手工 `docker run` 起的、无 compose 标签，重建前必须先 `docker rm -f kb-webapp` |
+| 2026-11-30 | **生成走 DeepSeek V4.1 Flash** | `discovery` 分支指向网关 `deepseek-v4.1-flash-1017`；`WEBAPP_LLM_THINKING=disabled` 关思考（不关则 reasoning 吃光 max_tokens、`content` 为 null） | 同上 | 宿主机直连 200，容器内 401 已修 |
+| 2026-11-30 | **向量回到 BGE-M3** | `WEBAPP_EMBEDDING_PROVIDER=external` + `BAAI/bge-m3`（1024 维），与库内 205 条 `external:BAAI/bge-m3` 向量对齐，不用重算 | 同上 | 之前 offline 档下检索只有 `lexical_gate` |
+| 2026-11-30 | **重排接硅基流动** | `WEBAPP_RERANK_PROVIDER=external` + `BAAI/bge-reranker-v2-m3`，自适应逻辑保留（top1/top2 margin 够大就跳过，不白花调用） | 同上 | 实测 4 个查询 3 个 `applied:external`、1 个 `skipped:margin=0.050` |
+| 2026-11-30 | **容器内地址改服务别名** | `.env` 里的 `127.0.0.1` 在容器里指向容器自己，故 DB / Neo4j / Langfuse 三项在 compose 内显式覆盖为 `kb-pg` / `p5-kb-infra-neo4j-1` / `p5-langfuse-langfuse-web-1` | 同上 | 这也是没有直接 `env_file: .env` 的原因 |
+
+**验证（`/api/search/preview` + `/api/chat/stream`）**
+
+| 项 | 修前 | 修后 |
+|---|---|---|
+| `retrieval_mode` | 纯词法 | `hybrid: lexical_gate + pgvector(BAAI/bge-m3)` |
+| `embedding` | `offline-lexical` | `external:BAAI/bge-m3` |
+| `rerank` | `off` | `applied:external` / `skipped:margin=*` |
+| 问答 token | 每个都 `degraded:true, model_error` | `degraded:false`，真实流式 + `[参考 N]` 标注 |
+| 首包时延 | — | 冷启动 60.7s，稳态 8.6s（检索 4.3s + 首 token 4.3s） |
+
 ## v1.6.2 · 2026-11-30 · Langfuse 自托管从 v3 迁到 v4（4.88.0）
 
 > 动因：服务端是 v3.227.1、Python SDK 是 5.2.0，属官方明确不支持的组合

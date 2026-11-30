@@ -458,6 +458,68 @@ REDIS_SOCKET_TIMEOUT_MS: "0"   # 自托管、Redis 在本机，关掉看门狗
 GET /api/public/v2/observations?limit=50&fields=core,basic,usage,io,model,metrics,trace_context
 ```
 
+### 3.9 8765 的「模型不可用」是假的：密钥没进容器，401 被吞成静默降级
+
+**现象**：`kb-webapp`（8765）照常返回 200、照常有回答，但每个 token 都挂
+`{"degraded": true, "degrade_reason": "model_error"}`，正文是「模型服务暂时不可用，
+已自动降级为本地拼接回答」。日志里一条 error 都没有。
+
+**不是模型挂了。** 容器内直接调 provider 就能拿到真实异常：
+
+```bash
+docker exec -w /app -e PYTHONPATH=/app kb-webapp python -c "
+from webapp import providers
+p = providers.get_llm()
+print(p.base_url)
+print(list(p.stream('hi', [{'content':'x','title':'t'}], usage_sink={}, fit_meta={}))[:5])
+"
+# RuntimeError: LLM HTTP 401: {"error":{"message":"invalid API key", ...}}
+```
+
+根因是 `docker-compose.showcase.yml` 的 `webapp.environment` 里只写了：
+
+```yaml
+WEBAPP_LLM_PROVIDER: offline
+WEBAPP_EMBEDDING_PROVIDER: offline
+WEBAPP_RERANK_PROVIDER: off
+```
+
+**`DISCOVERY_API_KEY` / `WEBAPP_EMBEDDING_API_KEY` 从没进过容器**，
+`os.environ.get("DISCOVERY_API_KEY", "")` 拿到空串 → 请求 401 →
+`rag.stream_answer` 的 `except Exception` 把它转成 `model_error` 降级。
+这个降级是**设计要的**（不中断 SSE），但它把「配置错」和「模型临时抖动」
+混成了同一个信号，排查时会被误导成「网关挂了」。
+
+同时 `offline` 的 embedding 是 `OfflineEmbeddingProvider`——**它不产出任何向量**，
+检索静默退化成 `lexical_gate` 一条腿，`/api/search/preview` 里 `embedding=offline-lexical`。
+
+**修法**（已落 `docker-compose.showcase.yml`）：
+
+1. provider 改 `${VAR:-discovery}`，密钥显式 `${DISCOVERY_API_KEY}` 透传；
+2. **不要图省事加 `env_file: .env`**：`.env` 里的 `WEBAPP_DATABASE_URL` / `LANGFUSE_HOST`
+   都写的是 `127.0.0.1`，在容器里指向容器自己。DB / Neo4j / Langfuse 三项必须在
+   compose 内用服务别名覆盖（`kb-pg` / `p5-kb-infra-neo4j-1` / `p5-langfuse-langfuse-web-1`）；
+3. 容器此前是手工 `docker run` 起的、没有 compose 标签，`up -d` 会报
+   `Conflict. The container name "/kb-webapp" is already in use`，先 `docker rm -f kb-webapp`
+   （数据在 `kb-webapp-data` 卷，删容器不动它）。
+
+**验收要看这五项，而不是「有没有回答」**：
+
+```bash
+GET /api/search/preview?q=性能&top_k=6
+# retrieval_mode = hybrid: lexical_gate + pgvector(BAAI/bge-m3)
+# embedding      = external:BAAI/bge-m3
+# rerank         = applied:external        （margin 大时会 skipped:margin=0.0xx，属正常）
+# generator      = deepseek-v4.1-flash-1017
+# degraded       = false
+```
+
+再跑一次 `/api/chat/stream`，token 上应是 `degraded:false` 且正文带 `[参考 N]`。
+
+**顺带两条口径**：`rerank=skipped:margin=0.050` 不是没生效，是自适应重排判定
+top1 已经领先够多、不必再花一次外部调用；首包 60s 只出现在容器重建后的第一次
+（TLS 握手 + 连接池冷启动），稳态首包 8.6s。
+
 ## 四、评测数据：22% 的题被自己的解析器判了零分
 
 这一段是整轮里最值得记的——**第一次跑出来的 36.2% 是假的**。
