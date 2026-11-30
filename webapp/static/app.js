@@ -15,6 +15,8 @@ const S = {
   busy: false,
   needDocPoll: false,
   streaming: false,
+  stickChat: true,   // 聊天区是否跟随最新输出；用户上滚即暂停，发新消息恢复
+  _userScrollAt: 0,  // 最近一次真实输入事件的时刻，用来区分「用户滚动」和「程序/anchor 夹取」
   evalTab: 'config',
   _modalData: {},   // 弹窗参数注册表：避免把用户输入拼进 onclick 属性
 };
@@ -451,6 +453,58 @@ function updateConvStats() {
   $('conv-conn').textContent = S.offline ? '连接中断' : (S.streaming ? '流式传输中' : '正常');
 }
 
+/* 流式输出的滚动策略：只跟「正文气泡」，不跟它后面的引用来源。
+ *
+ * 为什么不能滚 scrollHeight：DOM 顺序是 .bubble（打字中）→ .sources
+ * （5 条来源，meta 阶段就渲染）。滚到 scrollHeight 等于滚过来源区，
+ * 正文被顶出视口——表现就是「一直在滚，但看不见正在打的字」。
+ *
+ * 另一个约束：用户上滚看历史时不能被强行拉回。所以维护 S.stickChat：
+ * 距底 < 96px 视为「在跟随」，否则视为「在回看」，停止自动滚动；
+ * 发新消息时在 appendMsg 里恢复。
+ */
+let _followRaf = 0;
+function keepBubbleInView(bubble) {
+  if (!bubble || !S.stickChat) return;
+  if (_followRaf) return;          // 同一帧只算一次，避免每个 token 都触发布局
+  _followRaf = requestAnimationFrame(() => {
+    _followRaf = 0;
+    const log = $('chat-log');
+    if (!log || !S.stickChat) return;
+    const lr = log.getBoundingClientRect();
+    const br = bubble.getBoundingClientRect();
+    const overflow = br.bottom - lr.bottom + 24;   // 24px 呼吸位
+    if (overflow > 0) log.scrollTop += overflow;
+  });
+}
+
+(function bindChatStick() {
+  const bind = () => {
+    const log = $('chat-log');
+    if (!log || log.dataset.stickBound) return;
+    log.dataset.stickBound = '1';
+    // 只有真实输入事件才算「用户想滚动」。为什么需要这层：
+    // renderSources 用 innerHTML 替换节点，中间态高度会瞬间塌陷，
+    // 浏览器随即把 scrollTop 夹小——那也会触发 scroll，看起来就像用户上滚。
+    // 不区分的话，每次收尾渲染来源都会把跟随状态误关掉。
+    const markUser = () => { S._userScrollAt = Date.now(); };
+    ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((ev) =>
+      log.addEventListener(ev, markUser, { passive: true }));
+
+    let lastTop = log.scrollTop;
+    log.addEventListener('scroll', () => {
+      const top = log.scrollTop;
+      const gap = log.scrollHeight - top - log.clientHeight;
+      const userRecent = Date.now() - (S._userScrollAt || 0) < 500;
+      if (userRecent && top < lastTop - 2) S.stickChat = false;   // 上滚 = 回看
+      else if (userRecent && gap < 96) S.stickChat = true;        // 滚回底部 = 恢复跟随
+      lastTop = top;
+    }, { passive: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
+})();
+
 function appendMsg(role, text) {
   const wrap = document.createElement('div');
   wrap.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
@@ -460,6 +514,7 @@ function appendMsg(role, text) {
   const bubble = wrap.querySelector('.bubble');
   bubble.textContent = text || '';
   $('chat-log').appendChild(wrap);
+  S.stickChat = true;   // 新消息一律回到最新，覆盖「用户在回看历史」的暂停状态
   $('chat-log').scrollTop = $('chat-log').scrollHeight;
   return { wrap, bubble, body: wrap.querySelector('.msg-body') };
 }
@@ -526,7 +581,7 @@ async function sendChat() {
               chip.className = 'rewrite-chip';
               chip.innerHTML = `<span class="rw-k">按上下文理解为</span> ${esc(obj.rewrite.query)}`;
               userMsg.body.appendChild(chip);
-              $('chat-log').scrollTop = $('chat-log').scrollHeight;
+              keepBubbleInView(userMsg.bubble);
             }
             // 流式过程中先渲染已命中的来源，让用户实时看到回答依据
             if (obj.sources && obj.sources.length) { lastSources = obj.sources; ensureSources(bot); renderSources(bot.sourcesEl, obj.sources); }
@@ -539,13 +594,16 @@ async function sendChat() {
             // done 一定带 sources（可能为空数组，对应检索未命中）
             if (obj.sources) { lastSources = obj.sources; ensureSources(bot); renderSources(bot.sourcesEl, obj.sources); }
             if (obj.degraded) { degrade = true; if (obj.degrade_reason) reason = obj.degrade_reason; }
+            // 收尾再对一次：done 会补 tail、也可能第一次渲染 sources，
+            // 不补这一下最后一段可能停在输入框下面。
+            keepBubbleInView(bot.bubble);
           } else {
             if (received === 0 && bot.bubble.querySelector('.cursor-blink')) bot.bubble.innerHTML = '';
             bot.bubble.insertAdjacentText('beforeend', obj.token);
             lastIndex = obj.index;
             if (obj.degraded) { degrade = true; if (obj.degrade_reason) reason = obj.degrade_reason; }
             received++;
-            $('chat-log').scrollTop = $('chat-log').scrollHeight;
+            keepBubbleInView(bot.bubble);
           }
         }
       }
