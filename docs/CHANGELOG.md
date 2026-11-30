@@ -16,6 +16,21 @@
 
 ---
 
+## v1.5.0 · 2026-11-30 · 文档结构化、多轮指代与型号召回收敛
+
+> 这一轮三件事的共同点是：都不是"加功能"，而是**把已经在做的事做到可核对**。
+> 文档结构化把中间产物摊开给人看；多轮指代把"模型看不见的历史"变成 prompt 里的一块；
+> 型号收敛把判据从"能跑通"换成"搜得到"。
+
+| 日期 | 改进项 | 改动说明 | 影响范围 | 备注 |
+|---|---|---|---|---|
+| 2026-11-30 | **文档结构化四段流水线** | 新增 `/api/docai/analyze` + `/api/docai/methods`，把业界 Document Intelligence 的版面/识别/结构/语义四段摊开，每段带 `status`/`ms`/`detail`；前端双栏对照 + SVG 版面坐标（bbox 原生 0~1，换分辨率不偏） | `webapp/routers_docai.py`、`static/docai.js` + `docai.css` | ①③ 是规则级实现，不跑版面模型；PDF 页面图用 pypdfium2 渲，避开 AGPL 与 poppler |
+| 2026-11-30 | **多轮上下文与指代消解** | 历史进 prompt（最近 3 轮、标注"不是知识依据"）+ 按需问句改写（检索命中 <2 才触发、只有真多捞到才采用）；顺带修 `_persist` 按会话去重导致多轮丢失的幂等 bug | `webapp/conversational.py`、`providers.py`、`rag.py`、`routers_chat.py` | badcase「对，就是那个鼠标」**零额外延迟**答对；改写结果通过 `meta.rewrite` 下发，前端挂提示条，不静默篡改 |
+| 2026-11-30 | **型号召回收敛** | 三份公开厂家手册 + 两份政府采购合同做硬样本，gold 全部人工读图；文本层 0%→100%（加跨行拼接）、MinerU 把 `□` 吞成空导致 10%；落地 `modelstring.py` 与 `models` 字段 | `webapp/modelstring.py`、`evalfmt/industrial/model_recall_eval.py`、`routers_docai.py` | 结论是"两条路互补"而非"选一条"；线上实测 `only_in_layer=18`，全部是带 `□` 的型号 |
+| 2026-11-30 | **补 CI** | 新增 `.github/workflows/ci.yml`（PostgreSQL service + Python 3.13 + pytest）与根 `requirements.txt` | `.github/workflows/`、`requirements.txt` | 仓库此前零 CI，271 条单测只能靠人记得跑；本地复跑 305 passed |
+
+---
+
 ## v1.0.0 · 2026-11-16 · 真基础设施全链路跑通与定版
 
 > **1.0 的含义**：**「开发框架骨架 + 工程实现版」的 1.0**，不是「可上线产品 1.0」。

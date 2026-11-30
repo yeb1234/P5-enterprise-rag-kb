@@ -78,12 +78,19 @@
 | [`cost-metrics-spec.md`](cost-metrics-spec.md) | 成本指标定义与部门维度数据模型 |
 | [`industrial-instruction-benchmark.md`](industrial-instruction-benchmark.md) | 工业语料基准（Panasonic 906 份文档）：检索五组对照与收敛结论 |
 | [`image-retrieval-baseline.md`](image-retrieval-baseline.md) | 图片检索基线：9,143 张图资产重建、双模型交叉造题、读图准确率与题目设计缺陷 |
+| [`model-recall-convergence.md`](model-recall-convergence.md) | 型号召回收敛：制造业硬样本三通道实测（文本层 / MinerU / 拼接）、占位符丢失、两条路互补的判据 |
 
 ### 3.4 对外接口
 
 | 文档 | 内容 |
 |---|---|
 | [`mcp.md`](mcp.md) | 只读 Knowledge MCP 网关（JSON-RPC 2.0） |
+
+### 3.5 对话与上下文
+
+| 文档 | 内容 |
+|---|---|
+| [`conversational-context.md`](conversational-context.md) | 多轮上下文与指代消解：历史注入 + 按需问句改写、"那个鼠标" badcase 的两层修复 |
 
 ## 四、解析、内容安全、缓存与展示
 
@@ -98,6 +105,7 @@
 | [`parsing/05-escalation-and-budget.md`](parsing/05-escalation-and-budget.md) | 质量门禁、确定性升级与预算熔断 |
 | [`parsing/06-department-queue.md`](parsing/06-department-queue.md) | 多文件/大文件异步链路与多部门队列口径 |
 | [`parsing/07-api-contracts.md`](parsing/07-api-contracts.md) | 外部服务契约、实测记录与待补清单 |
+| [`docai-pipeline.md`](docai-pipeline.md) | 文档结构化四段流水线：版面 / 识别 / 结构 / 语义，附版面坐标可视化与实测数据 |
 
 ### 4.2 内容安全
 

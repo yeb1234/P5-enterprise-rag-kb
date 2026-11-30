@@ -12,6 +12,17 @@
 > #18 单文件版已重建校验、§2.4 连接池已接 SQLAlchemy Engine），
 > 编号保持不变以便历史引用；真正没做的仍有 **16 项**。末尾 §11 给出「值得做 / 只值得说」的分档。
 
+> **2026-11-30 复核（v1.5.0，分支 `feat/manufacturing-fde`）——读本文前必看**：
+> 本文编制于 2026-11-16 的 `demo/v1`，仓库之后已推进到 v1.5.0，以下状态变化必须连同本文一起读：
+> - **CI/CD：已补**（本轮）。此前仓库零 CI，`.github/workflows/ci.yml` + 根 `requirements.txt` 补上后，
+>   push / PR 会自动跑 `webapp` + `guardrails` 共 305 条；`backend/tests` 因包名与 `eval`/`evalbench` 的
+>   `tests` 冲突，仍需单独跑（`PYTHONPATH=backend pytest backend/tests`）。
+> - **MCP 业务工具层：已实现**。`webapp/routers_mcp.py`（JSON-RPC 2.0，只读四路取证），文档 `docs/mcp.md`。
+>   注意它**不能**放在本文「待做」里讲。
+> - **测试总量：482 → 583**（2026-11-30 全仓实测，逐目录跑）。增量来自 docai 四段流水线、多轮指代 18 条、
+>   型号字符串处理 30 条。
+> 其余 16 项的「未做 / 只设计 / 半成品」判断仍然有效，没有因为版本推进而自动闭环。
+
 ---
 
 ## 0. 一句话结论

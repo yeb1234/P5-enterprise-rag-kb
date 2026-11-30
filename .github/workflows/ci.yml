@@ -1,0 +1,91 @@
+name: CI
+
+# 这个仓库之前一条 CI 都没有：271 个单测只能靠人记得在本地跑。
+# 补上之后，push 和 PR 都会自动验一遍，避免"改完忘了跑"。
+#
+# 设计上的三个取舍：
+#   1. 只起 PostgreSQL 一个 service —— 单测把 Redis/Neo4j/MinerU 全部显式关掉了
+#      （见 webapp/tests/conftest.py 顶部），多起容器只是慢。
+#   2. 不用 matrix —— 这个项目只承诺一套运行时，铺多个 Python 版本是给自己找红叉。
+#   3. 不跑 lint —— 仓库没有 ruff 配置，硬加规则会把历史代码全标红，
+#      那是另一次重构，不塞进"补 CI"这件事里。
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 单测（Python 3.13 + PostgreSQL 16）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kb
+          POSTGRES_PASSWORD: kb_demo_only
+          POSTGRES_DB: kb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kb -d kb"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+
+    env:
+      # 本地模块（shared_infra / kgraph / guardrails / parsing）都在仓库根，
+      # 靠这一条让 import 找得到；conftest 不会替我们补。
+      PYTHONPATH: ${{ github.workspace }}
+      WEBAPP_DATABASE_URL: postgresql://kb:kb_demo_only@127.0.0.1:5432/kb
+      LANGFUSE_TRACING: '0'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 等 PostgreSQL 就绪
+        run: |
+          python - <<'PY'
+          import os, sys, time
+          import psycopg
+          dsn = os.environ["WEBAPP_DATABASE_URL"]
+          for i in range(30):
+              try:
+                  with psycopg.connect(dsn, connect_timeout=3):
+                      print("PostgreSQL 已就绪")
+                      sys.exit(0)
+              except Exception:
+                  time.sleep(2)
+          print("PostgreSQL 在 60s 内没有就绪", file=sys.stderr)
+          sys.exit(1)
+          PY
+
+      - name: 单元测试
+        run: pytest webapp/tests guardrails/tests -q --no-header
+
+      - name: 失败时留下日志
+        if: failure()
+        run: |
+          echo "### 测试失败" >> $GITHUB_STEP_SUMMARY
+          echo '本地复现：' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo 'WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb pytest webapp/tests guardrails/tests -q' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY

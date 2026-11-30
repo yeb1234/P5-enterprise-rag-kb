@@ -1,0 +1,25 @@
+# webapp 运行时 + 单测依赖
+#
+# 与 webapp/Dockerfile 的 pip 清单保持一致：容器里装什么，CI 里就装什么，
+# 不让"本地能过、CI 挂了"或反过来发生在版本漂移上。
+# 单测额外需要 pytest / httpx（TestClient）。
+#
+# 装完直接跑：
+#   PYTHONPATH=. pytest webapp/tests guardrails/tests -q
+# 需要真 PostgreSQL（conftest 自己建临时 schema，不用预置 SQL）。
+
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+pypdf>=4.0
+Pillow>=10.0
+pypdfium2>=4.0
+psycopg[binary]>=3.1
+SQLAlchemy>=2.0,<2.1
+neo4j>=6.3,<7
+redis>=5.0
+langfuse>=5.2,<6
+
+# —— 测试 ——
+pytest>=8.0
+httpx>=0.27

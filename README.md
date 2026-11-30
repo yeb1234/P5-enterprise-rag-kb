@@ -7,7 +7,7 @@
 **面向企业内部多部门的知识库系统：文档接入 → 解析分块 → 检索重排 → 带引用生成，一条链路跑通，权限、审计、降级与评测都在主链路里。**
 
 ![version](https://img.shields.io/badge/version-v1.4.0-2563EB?style=flat-square)
-![tests](https://img.shields.io/badge/tests-482%20passed-16A34A?style=flat-square)
+![tests](https://img.shields.io/badge/tests-583%20passed-16A34A?style=flat-square)
 ![python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
@@ -187,7 +187,12 @@ for d in webapp/tests backend/tests knowledge/tests cache/tests guardrails/tests
 done
 ```
 
+**2026-11-30 实测：583 passed / 0 failed**（`webapp` 271 + `guardrails` 34 + 其余十套 240 + `backend` 38）。
+⚠️ `backend/tests` 必须单独跑：它的用例是 `from tests.xxx import`，与 `eval/`、`evalbench/` 的 `tests` 包同名，
+混在一个进程里会 `ModuleNotFoundError`。这也是上面用 `for` 逐目录跑、而不是一次传全部目录的原因。
+
 **2026-11-27 实测：482 passed / 0 failed。** `eval/tests` 的对比 run 已存在，原先按设计跳过的 1 条本轮也已跑通。
+（482 → 583 的增量来自三处：docai 四段流水线、多轮指代消解 18 条、型号字符串处理 30 条。）
 
 <details>
 <summary>分套件明细</summary>
