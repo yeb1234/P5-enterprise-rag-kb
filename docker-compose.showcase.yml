@@ -68,6 +68,10 @@ services:
       # 多副本时状态各算各的，正是这次要消掉的问题。
       WEBAPP_REDIS_URL: redis://p5-kb-infra-redis-1:6379/0
       WEBAPP_QUEUE_BACKEND: celery
+      # Wiki 路的前置门禁要求「当前配置的场景 == 构建时用的场景」，不填就是空串，
+      # wiki_gate 直接判 blocked，整条路一个候选都不出（表现为 wiki:gate_blocked/0）。
+      # 这里必须与 wiki_build_meta 里的 scenario 保持一致。
+      WEBAPP_WIKI_SCENARIO: ${WEBAPP_WIKI_SCENARIO:-企业知识库平台交付与上线口径}
       WEBAPP_NEO4J_URI: bolt://p5-kb-infra-neo4j-1:7687
       WEBAPP_NEO4J_AUTH: neo4j/kb_demo_only
       LANGFUSE_HOST: http://p5-langfuse-langfuse-web-1:3000
@@ -136,7 +140,13 @@ services:
       WEBAPP_LLM_PROVIDER: offline
       WEBAPP_EMBEDDING_PROVIDER: offline
       WEBAPP_RERANK_PROVIDER: "off"
-      LANGFUSE_TRACING: "0"
+      # worker 也必须上报：rag.analyze_document 在 worker 里执行，关掉就会让
+      # 「上传 → 解析」断成两条互不相干的 trace（docs.upload 有，analyze 没有）。
+      # 之前这里是 LANGFUSE_TRACING: "0"，埋点代码传了 trace_id 也白传。
+      LANGFUSE_HOST: http://p5-langfuse-langfuse-web-1:3000
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_PAYLOADS: "0"
     volumes:
       - kb-webapp-data:/app/.data
     # 镜像自带的 HEALTHCHECK 探的是 8765（webapp 的端口），worker 不起 HTTP，

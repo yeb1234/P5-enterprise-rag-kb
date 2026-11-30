@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -45,10 +46,48 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from webapp import db
+from webapp import db, tracer
 
-# 角色等级：与 `webapp/deps.py` 的 user / admin 口径一致，不新造角色。
+# ---------------------------------------------------------------- 能力模型
+#
+# 角色只回答「这个人是谁」，能力回答「这个人能做什么」。工具**只声明能力、不声明角色**：
+# 「质检员能建单、不能重解析」这类诉求用 role 表达不出来，因为两者都是 user。
+CAP_KB_READ = "kb:read"
+CAP_TICKET_READ = "ticket:read"
+CAP_TICKET_WRITE = "ticket:write"
+CAP_KB_REPARSE = "kb:reparse"
+CAP_TOOL_ADMIN = "tool:admin"
+
+ALL_CAPABILITIES = frozenset({CAP_KB_READ, CAP_TICKET_READ, CAP_TICKET_WRITE,
+                              CAP_KB_REPARSE, CAP_TOOL_ADMIN})
+
+# 与 `webapp/deps.py` 的 user / admin 口径一致。viewer / ops 是为能力模型预留的——
+# 当前 users 表里不会出现这两个角色，但映射先写全，将来加角色不用回头改工具声明。
+ROLE_CAPABILITIES: dict[str, frozenset[str]] = {
+    "viewer": frozenset({CAP_KB_READ}),
+    "user": frozenset({CAP_KB_READ, CAP_TICKET_READ, CAP_TICKET_WRITE}),
+    "ops": frozenset({CAP_KB_READ, CAP_TICKET_READ, CAP_KB_REPARSE}),
+    "admin": ALL_CAPABILITIES,
+}
+
+# 兼容位：老断言与老客户端仍读 role。**它不再参与鉴权**，只在 describe() 里对外展示。
 ROLE_LEVEL: dict[str, int] = {"user": 1, "admin": 2}
+
+# ---------------------------------------------------------------- 副作用分级
+#
+# 从 bool 拆成四级，因为「会不会改数据」这个二元判断不足以决定重试与审批策略：
+#   none        纯读，可缓存、可重试、可并发
+#   write       同步写库，必须幂等键，重试可能写两遍
+#   async       只落请求单，真正的副作用由后台消费，天然带缓冲
+#   destructive 不可逆（删数据 / 对外发消息），必须审批
+SIDE_EFFECT_NONE = "none"
+SIDE_EFFECT_WRITE = "write"
+SIDE_EFFECT_ASYNC = "async"
+SIDE_EFFECT_DESTRUCTIVE = "destructive"
+SIDE_EFFECTS = (SIDE_EFFECT_NONE, SIDE_EFFECT_WRITE, SIDE_EFFECT_ASYNC, SIDE_EFFECT_DESTRUCTIVE)
+
+# 默认需要人工确认的级别。async 不拦：它只写请求单，人已经在发起时做过一次决定。
+APPROVAL_REQUIRED_LEVELS = frozenset({SIDE_EFFECT_WRITE, SIDE_EFFECT_DESTRUCTIVE})
 
 # 工具执行线程池。四个 worker 够演示；真实环境应按工具类型隔离池，
 # 否则一个慢工具会占满池子拖住其他工具（这条写在 README 的边界里）。
@@ -69,16 +108,44 @@ class ToolError(Exception):
 
 @dataclass(frozen=True)
 class ToolSpec:
-    """一个工具的完整声明。四个字段缺一不可，`handler` 是唯一实现入口。"""
+    """一个工具的完整声明。
+
+    必填：`name` / `description` / `input_schema` / `timeout_s` / `handler`。
+    鉴权看 `required_capability`（能力集合），不看角色——角色到能力的映射在
+    `ROLE_CAPABILITIES`，新增角色不用回来改工具。
+
+    `side_effect` 四级见上方常量；`requires_approval=None` 表示按级别自动决定
+    （write / destructive 要审批，none / async 不要）。
+    """
 
     name: str
     description: str
     input_schema: dict
-    required_role: str
     timeout_s: float
-    side_effect: bool
     handler: Callable[[dict, dict], Any]
+    required_capability: frozenset[str] = frozenset({CAP_KB_READ})
+    side_effect: str = SIDE_EFFECT_NONE
+    requires_approval: bool | None = None
     tags: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        # 兼容老写法 `side_effect=True`：True 当 write，False 当 none。
+        lvl = self.side_effect
+        if isinstance(lvl, bool):
+            lvl = SIDE_EFFECT_WRITE if lvl else SIDE_EFFECT_NONE
+            object.__setattr__(self, "side_effect", lvl)
+        if self.requires_approval is None:
+            object.__setattr__(self, "requires_approval", lvl in APPROVAL_REQUIRED_LEVELS)
+
+    @property
+    def required_role(self) -> str:
+        """粗粒度展示位：老客户端只认 role。**鉴权一律用 required_capability**。"""
+        return "admin" if CAP_TOOL_ADMIN in self.required_capability else "user"
+
+    @property
+    def mutating(self) -> bool:
+        """会不会改数据。审计表的 bool 列、重试策略都看这个。"""
+        return self.side_effect != SIDE_EFFECT_NONE
 
 
 @dataclass
@@ -90,7 +157,7 @@ class ToolResult:
     error_message: str | None = None
     duration_ms: int = 0
     audit_ok: bool = True
-    side_effect: bool = False
+    side_effect: str = SIDE_EFFECT_NONE
 
     def as_dict(self) -> dict:
         out = {
@@ -112,11 +179,18 @@ _ORDER: list[str] = []
 
 
 def register(spec: ToolSpec) -> ToolSpec:
-    """注册一个工具。重复名 / 未知角色 / 非正超时值都在导入期直接失败。"""
+    """注册一个工具。重复名 / 未知能力 / 非法副作用级别都在导入期直接失败。"""
     if spec.name in REGISTRY:
         raise ValueError(f"工具重复注册: {spec.name}")
-    if spec.required_role not in ROLE_LEVEL:
-        raise ValueError(f"未知角色 {spec.required_role!r}，只支持 {list(ROLE_LEVEL)}")
+    if not spec.required_capability:
+        raise ValueError(f"{spec.name} 必须声明至少一个 required_capability")
+    unknown = set(spec.required_capability) - ALL_CAPABILITIES
+    if unknown:
+        raise ValueError(f"{spec.name} 声明了未知能力 {sorted(unknown)}，"
+                         f"可用：{sorted(ALL_CAPABILITIES)}")
+    if spec.side_effect not in SIDE_EFFECTS:
+        raise ValueError(f"{spec.name} 的 side_effect={spec.side_effect!r} 不合法，"
+                         f"只支持 {list(SIDE_EFFECTS)}")
     if not isinstance(spec.timeout_s, (int, float)) or spec.timeout_s <= 0:
         raise ValueError(f"{spec.name} 的 timeout_s 必须是正数")
     REGISTRY[spec.name] = spec
@@ -139,7 +213,50 @@ def all_specs() -> list[ToolSpec]:
     return [REGISTRY[n] for n in _ORDER]
 
 
-def describe() -> list[dict]:
+# ---------------------------------------------------------------- 能力计算
+
+def client_scope(client_id: str | None) -> frozenset[str]:
+    """MCP 客户端级别的能力上限。
+
+    用环境变量而不是建表：客户端名单是部署期配置，改一次要重启 MCP 服务，
+    不值得为它加一张会漂移的表。`MCP_READONLY_CLIENTS=cursor,claude-desktop`
+    表示这些客户端即便拿着 admin token 也只能读。
+    """
+    raw = os.environ.get("MCP_READONLY_CLIENTS", "")
+    names = {c.strip().lower() for c in raw.split(",") if c.strip()}
+    if client_id and client_id.strip().lower() in names:
+        return frozenset({CAP_KB_READ, CAP_TICKET_READ})
+    return ALL_CAPABILITIES
+
+
+def capabilities_for(user: dict | None,
+                     client_id: str | None = None) -> frozenset[str]:
+    """这个人 + 这个客户端，最终能做什么。两个集合**取交集**，不会越并越大。"""
+    role = str((user or {}).get("role") or "user")
+    caps = set(ROLE_CAPABILITIES.get(role) or ROLE_CAPABILITIES["user"])
+    if client_id:
+        caps &= client_scope(client_id)
+    return frozenset(caps)
+
+
+def can(spec: ToolSpec, user: dict | None, client_id: str | None = None) -> bool:
+    return set(spec.required_capability) <= capabilities_for(user, client_id)
+
+
+def list_specs(user: dict | None = None,
+               client_id: str | None = None) -> list[ToolSpec]:
+    """按身份过滤后的工具清单。
+
+    **过滤要发生在列表这一步**，而不是「先全给、调用时再拒」：暴露用不了的工具
+    等于告诉对方系统里存在哪些高危操作，还会把一次越权尝试变成一轮白烧的 token
+    加一条噪声审计。`user=None` 且无 client 时返回全量，仅供内部/测试使用。
+    """
+    if user is None and not client_id:
+        return all_specs()
+    return [s for s in all_specs() if can(s, user, client_id)]
+
+
+def describe(user: dict | None = None, client_id: str | None = None) -> list[dict]:
     """给 `tools/list` 与 `/api/mcp/tools` 用的声明视图。
 
     四个自定义字段放在 `annotations` 里而不是平铺：MCP 的 `Tool` 结构只认
@@ -152,13 +269,16 @@ def describe() -> list[dict]:
             "description": s.description,
             "inputSchema": s.input_schema,
             "annotations": {
+                "requiredCapability": sorted(s.required_capability),
+                # 兼容位：只认 role 的老客户端读它；新客户端请用 requiredCapability
                 "requiredRole": s.required_role,
-                "timeoutS": s.timeout_s,
                 "sideEffect": s.side_effect,
+                "requiresApproval": s.requires_approval,
+                "timeoutS": s.timeout_s,
                 "tags": list(s.tags),
             },
         }
-        for s in all_specs()
+        for s in list_specs(user, client_id)
     ]
 
 
@@ -245,7 +365,9 @@ def _audit(spec: ToolSpec | None, tool: str, user: dict, result: ToolResult,
                     result.duration_ms,
                     result.error_type,
                     (result.error_message or "")[:500],
-                    bool(spec.side_effect) if spec else False,
+                    # 表里是 bool 列：四级信息可以从注册表按工具名反查，
+                    # 不必为它加一列会漂移的冗余字段。
+                    bool(spec.mutating) if spec else False,
                     digest,
                     nbytes,
                 ),
@@ -270,17 +392,52 @@ def _finish(spec: ToolSpec | None, tool: str, user: dict, t0: float,
         error_type=err.error_type if err else None,
         error_message=err.message if err else None,
         duration_ms=duration_ms,
-        side_effect=bool(spec.side_effect) if spec else False,
+        side_effect=spec.side_effect if spec else SIDE_EFFECT_NONE,
     )
     result.audit_ok = _audit(spec, tool, user, result, args if args is not None else {})
     return result
 
 
-def execute(name: str, arguments: Any, user: dict) -> ToolResult:
-    """执行一个工具：角色 → 参数 → 超时 → 审计。
+def execute(name: str, arguments: Any, user: dict, *,
+            client_id: str | None = None,
+            approval: str | None = None) -> ToolResult:
+    """执行一个工具，并把这次调用挂进当前 trace。
+
+    span 名带工具名（`tool.create_ticket`），不用统一的 `tool.execute`：
+    按工具聚合耗时、看失败率时不用再拆 metadata。
+    **只记参数键名不记值**——工单正文与查询词都可能带用户内容，
+    与 `LANGFUSE_PAYLOADS=0` 的口径一致。
+
+    `client_id` 来自 MCP 的 `X-MCP-Client` 头，参与能力取交集（per-client scope）。
+    `approval` 是人工确认凭证：`requires_approval` 的工具没有它直接拒，
+    这次拒绝也会落 `tool_calls`（`error_type=needs_approval`），
+    运维能看到「有多少写操作被拦下来」。
+    """
+    keys = sorted(arguments.keys()) if isinstance(arguments, dict) else []
+    with tracer.span(f"tool.{name}", as_type="tool",
+                     input={"tool": name, "arg_keys": keys},
+                     metadata={"role": str(user.get("role") or "user"),
+                               "client": client_id or ""}) as obs:
+        result = _execute(name, arguments, user,
+                          client_id=client_id, approval=approval)
+        try:                                  # 埋点失败不能拖垮工具调用
+            obs.update(output={"ok": result.ok, "duration_ms": result.duration_ms,
+                               "error_type": result.error_type})
+            if not result.ok:
+                obs.update(level="WARNING", status_message=result.error_message or "")
+        except Exception:                     # noqa: BLE001
+            pass
+    return result
+
+
+def _execute(name: str, arguments: Any, user: dict, *,
+             client_id: str | None = None,
+             approval: str | None = None) -> ToolResult:
+    """执行一个工具：能力 → 审批 → 参数 → 超时 → 审计。
 
     顺序是有意的：**先判权限再校验参数**。参数错误信息会暴露「这个工具要什么」，
-    对无权调用者不该给这层信息。
+    对无权调用者不该给这层信息。审批排在参数校验之前同理——先问「你能不能做」，
+    再问「你这次参数对不对」。
     """
     t0 = time.perf_counter()
     spec = REGISTRY.get(name)
@@ -288,11 +445,23 @@ def execute(name: str, arguments: Any, user: dict) -> ToolResult:
         return _finish(None, name, user, t0,
                        ToolError("unknown_tool", f"未知工具: {name}"), args=arguments)
 
-    role = str(user.get("role") or "user")
-    if ROLE_LEVEL.get(role, 0) < ROLE_LEVEL[spec.required_role]:
+    caps = capabilities_for(user, client_id)
+    if not set(spec.required_capability) <= caps:
+        missing = sorted(set(spec.required_capability) - caps)
+        who = f"{user.get('role') or 'user'}"
+        if client_id:
+            who = f"{who}@{client_id}"
         return _finish(spec, name, user, t0,
                        ToolError("permission_denied",
-                                 f"{name} 需要 {spec.required_role} 角色，当前 {role}"),
+                                 f"{name} 需要能力 {sorted(spec.required_capability)}，"
+                                 f"{who} 缺少 {missing}"),
+                       args=arguments)
+
+    if spec.requires_approval and not approval:
+        return _finish(spec, name, user, t0,
+                       ToolError("needs_approval",
+                                 f"{name} 是 {spec.side_effect} 级操作，"
+                                 f"需人工确认后带 approval 重试"),
                        args=arguments)
     try:
         _validate(spec.input_schema, arguments)

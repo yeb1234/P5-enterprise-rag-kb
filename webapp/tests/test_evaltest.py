@@ -78,7 +78,13 @@ def test_evaltest_read_endpoints(client):
         assert r.status_code == 200, f"{path}: {r.text[:200]}"
     p = client.get("/api/evaltest/plugins", headers=h).json()
     assert p["total"] >= 10
-    assert {"已落地", "架构预留", "未做"} <= {x["status"] for x in p["plugins"]}
+    # 锁结构不锁值：状态会随实现推进变化（guardrails 从「未做」转「已落地」就是一次），
+    # 硬编码状态集合会在每次推进后误报。真正要守住的是「不许所有项都自称已落地」
+    # 以及「每条都必须写清边界」。
+    statuses = {x["status"] for x in p["plugins"]}
+    assert "已落地" in statuses
+    assert len(statuses) >= 2
+    assert all(x.get("boundary") for x in p["plugins"])
 
 
 def test_write_endpoints_admin_only(client):

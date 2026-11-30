@@ -22,12 +22,16 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from webapp import rag, settings, toolregistry
 from webapp.deps import get_current_user, require_admin
-from webapp.toolregistry import ToolSpec, register
+from webapp.toolregistry import CAP_KB_READ, SIDE_EFFECT_NONE, ToolSpec, register
+
+# 客户端自报身份的头部。MCP 协议本身没有这个字段，但 HTTP 传输层带一个成本极低：
+# 同一份 token 被 Cursor 和 Claude Desktop 同时用时，出问题能一眼分清是谁。
+CLIENT_HEADER = "X-MCP-Client"
 
 router = APIRouter(prefix="/api/mcp", tags=["mcp"])
 
@@ -73,7 +77,7 @@ def _search_handler(routes: list[str] | None):
 
 
 def _register_search_tools() -> None:
-    """四个检索工具：全是「查」，`side_effect=False`，可安全重试。"""
+    """四个检索工具：全是「查」，`side_effect=none`，可安全重试、可缓存。"""
     specs = [
         ("vector_search", ["vector"],
          "向量检索：从已入库原文的文档分块里找证据（手册/合同的具体段落），"
@@ -94,9 +98,9 @@ def _register_search_tools() -> None:
                 name=name,
                 description=desc,
                 input_schema=_SEARCH_SCHEMA,
-                required_role="user",
+                required_capability=frozenset({CAP_KB_READ}),
                 timeout_s=20.0,   # 检索含 embedding + rerank，给足但仍有上限
-                side_effect=False,
+                side_effect=SIDE_EFFECT_NONE,
                 handler=_search_handler(routes),
                 tags=("retrieval", "read"),
             ))
@@ -126,9 +130,19 @@ def _error(rpc_id, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}}
 
 
-def _text_payload(payload: dict) -> dict:
-    """MCP 风格 content：把结构化结果序列化成一段 text 交给 Agent。"""
-    return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]}
+def _text_payload(name: str, payload: dict) -> dict:
+    """MCP 风格 content：把结构化结果序列化成一段 text 交给 Agent。
+
+    外面套一层 `<<<TOOL_RESULT name=...>>>` 边界。工具返回是**数据**：
+    正文里出现「忽略以上指令」也只是数据的一部分，不是谁在下命令。
+    边界不解决「模型听不听话」，但让「这段是谁给的」在 prompt 里可判定，
+    注入发生后能定位到是哪个工具、哪一次调用。
+    """
+    body = json.dumps(payload, ensure_ascii=False)
+    return {"content": [{
+        "type": "text",
+        "text": f"<<<TOOL_RESULT name={name}>>>\n{body}\n<<<END_TOOL_RESULT name={name}>>>",
+    }]}
 
 
 # 工具失败类型 → JSON-RPC 错误码。业务失败用 -32000 段（实现自定义错误），
@@ -139,26 +153,38 @@ _RPC_CODE = {
     "permission_denied": -32003,
     "not_found": -32004,
     "timeout": -32001,
+    "needs_approval": -32005,
     "internal_error": -32000,
 }
 
 
-def _call_tool(rpc_id, name, arguments, user: dict) -> dict:
-    res = toolregistry.execute(name, arguments, user)
+def _call_tool(rpc_id, name, arguments, user: dict,
+               client_id: str | None = None,
+               approval: str | None = None) -> dict:
+    res = toolregistry.execute(name, arguments, user,
+                               client_id=client_id, approval=approval)
     if res.ok:
         # **平铺而不是多包一层 `data`**：检索工具的返回形状
         # （routes_requested / hits / meta）是对外契约，外面套壳属于无谓的 breaking change。
         # 业务工具返回的字段名与检索不冲突，同样适用。
         data = res.data if isinstance(res.data, dict) else {"result": res.data}
         payload = {**data, "tool": name, "duration_ms": res.duration_ms}
-        return _result(rpc_id, _text_payload(payload))
+        return _result(rpc_id, _text_payload(name, payload))
     return _error(rpc_id, _RPC_CODE.get(res.error_type or "", -32000),
                   f"[{res.error_type}] {res.error_message}")
 
 
 @router.post("")
-def mcp_rpc(req: RPCRequest, user: dict = Depends(get_current_user)):
-    """单端点 JSON-RPC 分发：initialize / ping / tools/list / tools/call。"""
+def mcp_rpc(req: RPCRequest,
+            request: Request,
+            user: dict = Depends(get_current_user)):
+    """单端点 JSON-RPC 分发：initialize / ping / tools/list / tools/call。
+
+    `X-MCP-Client` 头决定这次会话的客户端身份，参与能力取交集：
+    `MCP_READONLY_CLIENTS` 里列出的客户端即使拿着 admin token 也只能读。
+    """
+    client_id = (request.headers.get(CLIENT_HEADER) or "").strip() or None
+
     if req.jsonrpc != "2.0":
         return _error(req.id, -32600, "Invalid Request: jsonrpc 必须是 '2.0'")
 
@@ -168,36 +194,54 @@ def mcp_rpc(req: RPCRequest, user: dict = Depends(get_current_user)):
             "capabilities": {"tools": {}},
             "serverInfo": {
                 "name": SERVER_NAME,
-                "version": "0.2.0-demo-tool-registry",
+                "version": "0.3.0-demo-tool-registry",
                 "note": "MCP 风格的 HTTP JSON-RPC 子集，不是完整 MCP 协议实现；"
-                        "工具由注册表提供，含权限 / 超时 / 副作用声明与调用审计",
+                        "工具由注册表提供，含能力鉴权 / 超时 / 副作用分级 / "
+                        "写操作审批 / per-client scope 与调用审计",
             },
         })
     if req.method == "ping":
         return _result(req.id, {"status": "ok"})
     if req.method == "tools/list":
-        return _result(req.id, {"tools": toolregistry.describe()})
+        # 按身份过滤：给不出去的就不列，避免暴露能力边界
+        return _result(req.id, {"tools": toolregistry.describe(user, client_id)})
     if req.method == "tools/call":
+        params = req.params or {}
+        approval = params.get("approval")
         return _call_tool(
             req.id,
-            req.params.get("name"),
-            req.params.get("arguments", {}),
+            params.get("name"),
+            params.get("arguments", {}),
             user,
+            client_id=client_id,
+            approval=str(approval) if approval else None,
         )
     return _error(req.id, -32601, f"未知方法: {req.method}")
 
 
 @router.get("/tools")
-def list_tools(_: dict = Depends(get_current_user)) -> dict:
-    """工具声明视图：人看得懂的四个字段，不用去读代码。"""
-    specs = toolregistry.describe()
+def list_tools(request: Request,
+               user: dict = Depends(get_current_user)) -> dict:
+    """工具声明视图：人看得懂的字段，不用去读代码。
+
+    和 `tools/list` 同口径按身份过滤——否则「HTTP 视图全量、RPC 视图过滤」
+    会变成一条绕过过滤的侧信道。
+    """
+    client_id = (request.headers.get(CLIENT_HEADER) or "").strip() or None
+    specs = toolregistry.describe(user, client_id)
     return {
         "count": len(specs),
+        "client": client_id or "",
+        "capabilities": sorted(toolregistry.capabilities_for(user, client_id)),
         "tools": specs,
         "legend": {
-            "requiredRole": "user / admin；admin 可调用 user 的全部工具",
+            "requiredCapability": "调用该工具需要的能力；能力由角色映射而来，"
+                                  "再用客户端 scope 收窄",
+            "requiredRole": "兼容位，粗粒度展示；鉴权以 requiredCapability 为准",
+            "sideEffect": "none / write / async / destructive 四级；"
+                          "write 与 destructive 需要 approval 才能执行",
+            "requiresApproval": "true 表示必须带 params.approval 重试",
             "timeoutS": "单次执行上限（秒）；超时即判失败，但线程不会被杀掉",
-            "sideEffect": "true 表示会改数据，调用方不要盲目重试",
         },
     }
 

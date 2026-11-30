@@ -32,7 +32,7 @@ from llmwiki import builder as wiki_builder
 from llmwiki import gate as wiki_gate_mod
 from llmwiki import relevancy
 from llmwiki import retriever as wiki_retriever
-from webapp import db, providers, settings
+from webapp import db, providers, settings, tracer
 
 log = logging.getLogger("webapp.kb_routes")
 
@@ -126,27 +126,40 @@ def start_job(name: str, fn, precheck) -> dict:
     finally:
         conn.close()
 
+    # 任务在后台线程跑，contextvar 过不去：当场抓 trace_id，线程里续接成同一条，
+    # 否则图谱同步 / Wiki 构建会在观测里变成一条没有来源的孤立 trace。
+    tid = tracer.current_trace_id()
+
     def run() -> None:
-        status, result, error = "done", None, None
-        try:
-            result = fn(job_id)
-        except Exception as exc:  # noqa: BLE001 - 后台线程里的异常只能记在任务状态里
-            status = "failed"
-            error = f"{type(exc).__name__}: {str(exc)[:300]}"
-        # 结果落库失败不能吞掉线程异常，但要留痕：状态页会一直显示 running，
-        # 这比假报 done 更诚实（日志里能查到原因）。
-        conn = db.get_conn()
-        try:
-            payload = json.dumps(result, ensure_ascii=False) if result is not None else None
-            conn.execute(
-                "UPDATE kb_jobs SET status=?, finished_at=?, error=?, result_json=?, updated_at=? "
-                "WHERE id=?",
-                (status, _now(), error, payload, _now(), job_id))
-            conn.commit()
-        except Exception:  # noqa: BLE001
-            log.exception("更新 kb_jobs 状态失败 job=%s", job_id)
-        finally:
-            conn.close()
+        with tracer.span(f"job.{name}", as_type="chain",
+                         input={"job_id": job_id, "name": name},
+                         trace_id=tid) as obs:
+            status, result, error = "done", None, None
+            try:
+                result = fn(job_id)
+            except Exception as exc:  # noqa: BLE001 - 后台线程里的异常只能记在任务状态里
+                status = "failed"
+                error = f"{type(exc).__name__}: {str(exc)[:300]}"
+            try:
+                obs.update(output={"status": status, "error": error})
+                if status != "done":
+                    obs.update(level="ERROR", status_message=error or "")
+            except Exception:  # noqa: BLE001 - 埋点失败不影响任务状态落库
+                pass
+            # 结果落库失败不能吞掉线程异常，但要留痕：状态页会一直显示 running，
+            # 这比假报 done 更诚实（日志里能查到原因）。
+            conn = db.get_conn()
+            try:
+                payload = json.dumps(result, ensure_ascii=False) if result is not None else None
+                conn.execute(
+                    "UPDATE kb_jobs SET status=?, finished_at=?, error=?, result_json=?, updated_at=? "
+                    "WHERE id=?",
+                    (status, _now(), error, payload, _now(), job_id))
+                conn.commit()
+            except Exception:  # noqa: BLE001
+                log.exception("更新 kb_jobs 状态失败 job=%s", job_id)
+            finally:
+                conn.close()
 
     Thread(target=run, name=f"kb-{name}", daemon=True).start()
     return {"id": job_id, "name": name, "worker_id": WORKER_ID, "status": "running",

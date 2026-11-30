@@ -58,6 +58,7 @@
 | [`kb-routes/03-jobs-and-incremental.md`](kb-routes/03-jobs-and-incremental.md) | 后台任务落库与按变化文档增量重建 |
 | [`kb-routes/04-namespace-isolation.md`](kb-routes/04-namespace-isolation.md) | 图谱检索跨项目隔离：属性命名空间 + 查询层强制 |
 | [`kb-routes/05-mcp-integration.md`](kb-routes/05-mcp-integration.md) | 三路取证的 MCP 风格工具端点与传输边界 |
+| [`vector-backend.md`](vector-backend.md) | 向量后端适配层：pgvector / python / Milvus 三实现、接入清单、三级降级留痕 |
 
 ### 3.2 知识治理
 
@@ -115,6 +116,7 @@
 |---|---|
 | [`content-safety/01-research.md`](content-safety/01-research.md) | PII 检测与脱敏调研 |
 | [`content-safety/02-design.md`](content-safety/02-design.md) | 内容安全 PII 防护实现对照 |
+| [`content-safety/03-runtime-verification.md`](content-safety/03-runtime-verification.md) | PII 防护运行时实测：九类样本、四出口证据、六个边界 |
 | [`llm-safety-positions.md`](llm-safety-positions.md) | 安全前中后置与低思考快速档的技术口径 |
 
 ### 4.3 缓存与恢复

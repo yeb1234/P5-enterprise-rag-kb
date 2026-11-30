@@ -60,9 +60,23 @@ curl http://127.0.0.1:1275/api/public/health     # {"status":"OK","version":"3.x
 | AgentFlow 一次运行 | `LangGraph` 及其下 10 个节点 | CHAIN |
 | AgentFlow 内的模型调用 | `llm.chat` | GENERATION（带模型名） |
 | 出口脱敏 | `guardrails.output` | GUARDRAIL |
+| 工具调用（7 个业务工具） | `tool.<工具名>`，如 `tool.create_ticket` | TOOL |
+| 图谱同步 / Wiki 构建 | `job.graph_sync` / `job.wiki_build` | CHAIN |
 
 父子关系靠 contextvar 自动挂：在 `chat.stream` 的 with 块里调 `rag.retrieve`，
 后者自动成为子 observation，不需要手动传 parent_id。
+
+三处**不能靠 contextvar** 的地方要显式传 `trace_id`，漏了就会断成孤立 trace：
+
+| 位置 | 为什么 |
+|---|---|
+| Celery worker（`rag.analyze_document`） | 跨容器跨线程，contextvar 过不去；`queue.enqueue` 带 `tracer.current_trace_id()` |
+| `kb_routes.start_job` 的后台线程 | `Thread` 不继承 contextvar，进线程前先抓一次 |
+| 工具执行的线程池 | handler 跑在 `_EXECUTOR` 里，但它已在 `execute` 的 span 内部，无需再传 |
+
+> `kb-worker` 的 `LANGFUSE_TRACING` 必须是开（或干脆不设）并且给到 host + 双 key。
+> 设成 `"0"` 时 `enabled()` 返回 False，装饰器直接退化成原函数——代码里传了
+> `trace_id` 也白传，表现为「`docs.upload` 有、`rag.analyze_document` 没有」。
 
 ### 默认不记正文
 
@@ -319,3 +333,98 @@ docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml down
 # 数据卷换成备份（chdata 从 .tgz 还原，PG 用 pg_restore）
 ```
 回滚只在 v4 已经把数据写成新 schema 之前才无损；迁完再回退需要从备份整卷恢复。
+
+---
+
+## 十二、全量覆盖核查与三处断点修复（2026-11-30）
+
+对整仓做了一次「不是看有没有 `tracer.` 字样，而是发一条真实请求再查 ClickHouse」的核查。
+
+### 怎么查（v4 换了表，查错了会误判）
+
+`observations` 是 v3 遗留表，v4 写的是 **`events_core`**。只看 `observations`
+会得出「追踪三小时前就停了」的错误结论。
+
+```bash
+# 最新事件
+docker exec p5-langfuse-clickhouse-1 clickhouse-client \
+  --user clickhouse --password <pw> \
+  --query "SELECT toString(start_time), type, name, trace_id
+           FROM events_core ORDER BY start_time DESC LIMIT 20 FORMAT TSV"
+
+# 按 trace 还原树
+--query "SELECT name,type,parent_span_id FROM events_core
+         WHERE trace_id='<id>' ORDER BY start_time FORMAT TSV"
+
+# 今日各 span 计数
+--query "SELECT name,type,count() FROM events_core
+         WHERE toDate(start_time)=today() GROUP BY name,type ORDER BY 3 DESC"
+```
+
+`GET /api/public/traces` 在 v4 events_only 模式下直接 404，不要用它做健康判断；
+`auth_check()` 返回 True 也只证明「key 能过鉴权」，不证明「数据落了库」。
+
+### 核查结果：修前
+
+| 链路 | 埋点 | 实测 |
+|---|---|---|
+| chat.stream → rag.retrieve → llm.stream_answer | 有 | ✅ 三级父子完整，同一 trace |
+| docs.upload | 有 | ✅ |
+| **rag.analyze_document（Celery）** | 有代码 | ❌ **独立成 trace，续接失败** |
+| AgentFlow 10 节点 + llm.chat | 有 | ✅ |
+| guardrails.output | 有 | ✅ |
+| **MCP 7 个工具** | **无** | ❌ 调用后 `events_core` 零新增 |
+| **图谱同步 / Wiki 构建** | **无** | ❌ 同上 |
+
+### 三处修复
+
+**1. worker 关掉了上报**（`docker-compose.showcase.yml`）
+
+原来是 `LANGFUSE_TRACING: "0"`。改成与 webapp 一致的 host + 双 key + `PAYLOADS=0`。
+验证：修复后上传一份文档，`docs.upload` 与 `rag.analyze_document` 落在同一条
+trace（`46d2d8c7…`）里。
+
+**2. 工具调用无埋点**（`webapp/toolregistry.py`）
+
+`execute()` 外面包一层 span，名带工具名（`tool.search_kb`）。**只记参数键名不记值**，
+与 `LANGFUSE_PAYLOADS=0` 的口径一致；`obs.update` 整个包在 try 里，
+埋点失败不能拖垮工具调用。
+
+**3. 后台构建任务无埋点**（`webapp/kb_routes.py`）
+
+`start_job` 里进线程前抓 `tracer.current_trace_id()`，`run()` 里用
+`tracer.span(..., trace_id=tid)` 续接。一处覆盖 `graph_sync` 与 `wiki_build`。
+
+验证：一次 MCP 调用 + 一次图谱同步 → `events_core` 新增 3 条，
+`tool.search_kb`(TOOL) / `tool.get_ticket_status`(TOOL) / `job.graph_sync`(CHAIN)。
+
+### 顺带修的口径漂移
+
+`webapp/observability.py` 的 `PLUGINS` 能力矩阵里，`guardrails` 还写着
+「未接入（设计项）/ 未做」，`agent_mcp` 还写着「架构预留」——两项实际都已落地
+（前者见 `docs/content-safety/03-runtime-verification.md`，后者见本轮工具埋点验证）。
+已改为「已落地（规则级）」「已落地（演示级）」，边界描述同步更新。
+
+对应测试 `test_evaltest_read_endpoints` 原来硬编码断言状态集合包含
+`{"已落地","架构预留","未做"}`，任何一项状态推进都会误报。已改为锁结构：
+至少两种状态 + 每条必须有 `boundary`。
+
+### 仍未覆盖（明确记账）
+
+| 链路 | 现状 | 价值判断 |
+|---|---|---|
+| `parsing/` 解析分步（PDF 提取 / 表格 / OCR） | 只有外层 `rag.analyze_document` | 中：定位慢文档时缺内部分段耗时 |
+| `guardrails` 的 ingest / context / audit 三出口 | 只有 output 有 GUARDRAIL span | 中：安全事件目前只能靠 `safety_events` 表关联，串不进 trace |
+| `kgraph` 抽取内部（实体 / 关系 / 写库） | 只有外层 `job.graph_sync` | 低：graph_sync 整体 2 秒，拆细收益小 |
+| `queue` 排队与锁竞争 | 无 | 低：队列状态已有 `get_busy_state()` 与 Redis ZSET 可查 |
+| 限流 / 预算闸门 | 走 `usage_events` 与 `rate_hits` 表 | 不需要：它们是账本不是链路 |
+
+### 复跑口径
+
+```powershell
+$env:PYTHONPATH='C:\FinalProjectYeb\P5F 企业级知识库项目'
+$env:LANGFUSE_TRACING='0'; $env:PARSING_OFFLINE='1'
+$env:WEBAPP_DATABASE_URL='postgresql://kb:kb_demo_only@127.0.0.1:5432/kb'
+& .\.venv\Scripts\python.exe -m pytest webapp/tests guardrails/tests agentflow/tests -q
+# 362 passed
+```

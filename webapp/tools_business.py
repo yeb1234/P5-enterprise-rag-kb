@@ -25,7 +25,17 @@ import time
 import uuid
 
 from webapp import db
-from webapp.toolregistry import ToolError, ToolSpec, register
+from webapp.toolregistry import (
+    CAP_KB_REPARSE,
+    CAP_TICKET_READ,
+    CAP_TICKET_WRITE,
+    SIDE_EFFECT_ASYNC,
+    SIDE_EFFECT_NONE,
+    SIDE_EFFECT_WRITE,
+    ToolError,
+    ToolSpec,
+    register,
+)
 
 
 def _now() -> str:
@@ -136,9 +146,12 @@ register(ToolSpec(
         },
         "required": ["title"],
     },
-    required_role="user",
+    required_capability=frozenset({CAP_TICKET_WRITE}),
     timeout_s=5.0,
-    side_effect=True,
+    side_effect=SIDE_EFFECT_WRITE,
+    # write 级默认就要审批（见 APPROVAL_REQUIRED_LEVELS），这里显式写出来：
+    # 「建一张工单」是对外可见的副作用，不该由 Agent 单方面决定。
+    requires_approval=True,
     handler=_create_ticket,
     tags=("business", "write", "manufacturing"),
 ))
@@ -153,9 +166,9 @@ register(ToolSpec(
         },
         "required": ["ticket_id"],
     },
-    required_role="user",
+    required_capability=frozenset({CAP_TICKET_READ}),
     timeout_s=3.0,
-    side_effect=False,
+    side_effect=SIDE_EFFECT_NONE,
     handler=_get_ticket_status,
     tags=("business", "read", "manufacturing"),
 ))
@@ -172,9 +185,13 @@ register(ToolSpec(
         },
         "required": ["doc_id"],
     },
-    required_role="admin",
+    required_capability=frozenset({CAP_KB_REPARSE}),
     timeout_s=5.0,
-    side_effect=True,
+    # async 而不是 write：本工具只登记请求单（status='queued'），真正的重解析
+    # 由后台消费。写请求单本身是幂等可重试的，不需要事前审批——
+    # 审批留给「同步改了别人能看见的数据」那一类。
+    side_effect=SIDE_EFFECT_ASYNC,
+    requires_approval=False,
     handler=_trigger_reparse,
     tags=("business", "write", "admin"),
 ))

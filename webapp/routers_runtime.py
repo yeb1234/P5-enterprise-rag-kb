@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from cache import (CachePolicy, VersionController, authz_snapshot, build_key,
                    policy_version)
-from webapp import db, providers, rag, recovery, settings
+from webapp import db, providers, rag, recovery, settings, vectorstore
 from webapp.deps import get_current_user, require_admin
 
 router = APIRouter(prefix="/api/runtime", tags=["runtime"])
@@ -66,6 +66,14 @@ def status(_: dict = Depends(get_current_user)):
             "semantic_cache": "未做",
             "startup_recovery": "已实现（lifespan 调用）",
             "policy_persistence": "已实现（runtime_state）",
+        },
+        # 向量后端：当前生效的是哪个、另外两个为什么没用。
+        # 放在 status 而不是单独的 /vector 端点：后端是检索链路的一个状态量，
+        # 前端已经在轮询 status，不必为它多开一次请求。
+        "vector": {
+            "active": rag.vector_backend(),
+            "backends": vectorstore.describe_backends(),
+            "switch": "WEBAPP_VECTOR_BACKEND=pgvector|python|milvus（部署期，改完重启）",
         },
         "note": "阈值是演示默认经验值，非压测结论；L1 重启即清空、L2 持久化",
     }

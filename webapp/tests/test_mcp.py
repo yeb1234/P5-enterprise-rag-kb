@@ -61,7 +61,12 @@ def _payload(resp) -> dict:
     assert resp.status_code == 200
     body = resp.json()
     assert "error" not in body, body
-    return json.loads(body["result"]["content"][0]["text"])
+    text = body["result"]["content"][0]["text"]
+    # 工具返回统一包在 <<<TOOL_RESULT ...>>> 边界里（防注入：返回内容是数据不是指令）；
+    # 断言只关心结构化载荷，这里剥掉边界。
+    assert text.startswith("<<<TOOL_RESULT"), text[:80]
+    text = text.split("\n", 1)[1].rsplit("\n<<<END_TOOL_RESULT", 1)[0]
+    return json.loads(text)
 
 
 def _seed_doc(client, headers, monkeypatch) -> str:
@@ -113,7 +118,8 @@ def test_tools_list_includes_search_and_business(client):
         ann = tool["annotations"]
         assert ann["requiredRole"] in ("user", "admin")
         assert ann["timeoutS"] > 0
-        assert isinstance(ann["sideEffect"], bool)
+        assert ann["sideEffect"] in ("none", "write", "async", "destructive")
+        assert isinstance(ann["requiresApproval"], bool)
 
 
 def test_initialize_and_ping(client):
