@@ -49,6 +49,11 @@ Redis 读失败时值是 `celery->inline(redis 不可用)`，不会伪装成正�
    否则前端会看到「一直有 2 个任务在处理」的幽灵。
 3. **锁 TTL 必须大于任务硬超时**（30 分钟 + 1 分钟余量），否则任务还在跑锁就过期了，
    第二个 worker 会拿到锁重复解析。
+4. **宽限期后按 PG 真值核对**。任务可能在 `run_ingest` 之前就崩（依赖缺失、worker 被 kill），
+   这时没人执行「从 queued 移除」，成员只能等 2 小时 STALE 清理——期间前端一直显示
+   「1 个排队中」而队列其实空了。所以排队超过 `QUEUED_GRACE_S`（5 分钟）的成员，
+   读状态时会批量查一次 `documents.status`：已终态或已删除的直接剔除。
+   **宽限期的意义**是让正常任务（秒级完成）永远不触发这次查询。
 
 ## 四、幂等
 
@@ -93,9 +98,31 @@ docker compose -f docker-compose.showcase.yml up -d --build webapp worker
 并发参数 `-c 4 --max-tasks-per-child=50`：4 个子进程，每个跑满 50 个任务换新进程。
 后者是为「吃内存且不一定还回来」的解析任务准备的经验值，不加的话长期跑 RSS 只涨不降。
 
+**启动方式必须是 `python -m celery`，不能直接 `celery`**：
+
+```yaml
+command: python -m celery -A webapp.celery_app worker -Q ingest -c 4
+environment:
+  PYTHONPATH: /app
+```
+
+`celery` 是 console_script，`sys.path[0]` 指向 `/usr/local/bin`，`/app` 不进导入路径。
+表现是 **worker 启动完全正常、`[tasks]` 里也有任务，但接到第一个任务就
+`ModuleNotFoundError: No module named 'pgkit'`**——因为 `webapp` 包是用 `-A` 显式加载的，
+而任务体里 `import pgkit` 才真正走 `sys.path` 查找。`-m` 的形式会把 cwd 放进 `sys.path[0]`。
+
+同一个原因要求 `celery_app.py` 里必须有：
+
+```python
+app.conf.imports = ("webapp.tasks",)
+```
+
+不写的话 worker 的 `[tasks]` 是空的，任务投进来会被判 `NotRegistered` **直接丢弃**
+（不是重试，是丢），而且日志里只有一行 WARNING，很容易被当成「worker 慢」。
+
 ## 七、实测
 
-本机 Windows + Redis 6379 隔离库 + `--pool=solo -c 1`：
+**宿主机 smoke**（Windows + 隔离 Redis 库 + `--pool=solo -c 1`）：
 
 | 场景 | 结果 |
 |---|---|
@@ -103,7 +130,17 @@ docker compose -f docker-compose.showcase.yml up -d --build webapp worker
 | 4 任务连投 | 0.6s 后 `active=1 / queued=3`，active 是 `batch-0`，排队是 1/2/3 |
 | 10s 后 | `busy=false, active=0, queued=0` |
 | 后端回显 | `backend_used: celery`，`get_busy_state().backend == "celery"` |
-| 测试 | 新增 9 条（7 条无 Redis 依赖 + 2 条有则跑），全仓 359 passed |
+
+**容器端到端**（`kb-webapp` + `kb-worker`，prefork 4 并发，真实上传 → 解析入库）：
+
+| 时刻 | 观测 |
+|---|---|
+| 上传前 | `busy=false, active=0, queued=0, backend=celery` |
+| 上传后 0.5s | `active=1, queued=0` |
+| 9.5s 后 | `active=0, queued=0`，文档 `status=ready, chunk_count=1` |
+| worker 日志 | `celery@<host> ready.` / `[tasks] . kb.ingest_document` / `succeeded in 1.95s` |
+
+**测试**：新增 12 条（8 条无 Redis 依赖 + 4 条有则跑），全仓 **362 passed**。
 
 ## 八、已知边界
 
@@ -115,5 +152,8 @@ docker compose -f docker-compose.showcase.yml up -d --build webapp worker
   要「按 task_id 查返回值」的话需要另配 backend，会制造第二个事实源，目前刻意不做。
 - **`recovery` 启动重投在某些时序下会让同一文档投两遍**：靠锁兜住了，
   不是"不会发生"，是"发生了也不会重复解析"。
+- **幽灵成员的兜底要等 5 分钟宽限期**：宽限期内仍会显示错误的「排队中」。
+  想更快就只能让 `run_ingest` 之前的代码路径也写清理逻辑，但那意味着每个可能失败的点都要覆盖，
+  收益不如接受 5 分钟窗口。
 - **没接 Flower**：要图形化监控需要另起 `celery -A webapp.celery_app flower`。
   当前观测手段是 worker 日志 + `get_busy_state()`。

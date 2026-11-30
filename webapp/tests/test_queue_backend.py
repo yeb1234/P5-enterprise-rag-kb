@@ -203,3 +203,82 @@ def test_redis_lock_blocks_second_worker(fresh_client, monkeypatch):
         queue._release("d-lock", t2)
     finally:
         c.flushdb()
+
+
+# ---------------------------------------------------------------- 幽灵成员（任务未执行就崩）
+
+def _redis_env(monkeypatch):
+    monkeypatch.setenv("WEBAPP_REDIS_URL", TEST_REDIS_URL)
+    monkeypatch.setenv("WEBAPP_QUEUE_BACKEND", "celery")
+    queue._reset_client()
+
+
+@needs_redis
+def test_recent_queue_member_skips_db_check(fresh_client, monkeypatch):
+    """宽限期内的成员不该触发 PG 查询——正常任务秒级完成，不能每轮询都查库。"""
+    _redis_env(monkeypatch)
+    import redis
+
+    c = redis.Redis.from_url(TEST_REDIS_URL, decode_responses=True)
+    c.flushdb()
+    called = []
+    monkeypatch.setattr(queue, "_alive_doc_ids", lambda ids: called.append(ids) or set())
+    try:
+        c.zadd(queue.QUEUED_KEY, {queue._member("d-new", "new.pdf"): queue._now()})
+        s = queue.get_busy_state()
+        assert s["queue_count"] == 1
+        assert called == [], "刚入队就去查库是浪费"
+    finally:
+        c.flushdb()
+
+
+@needs_redis
+def test_stale_member_of_deleted_doc_is_pruned(fresh_client, monkeypatch):
+    """任务在 run_ingest 之前就崩时没人清 ZSET，宽限期后应靠 PG 真值剔除。"""
+    _redis_env(monkeypatch)
+    import redis
+
+    c = redis.Redis.from_url(TEST_REDIS_URL, decode_responses=True)
+    c.flushdb()
+    try:
+        member = queue._member("ghost-" + uuid.uuid4().hex[:8], "gone.pdf")
+        c.zadd(queue.QUEUED_KEY, {member: queue._now() - (queue.QUEUED_GRACE_S + 60)})
+        s = queue.get_busy_state()
+        assert s["queue_count"] == 0
+        assert c.zscore(queue.QUEUED_KEY, member) is None
+    finally:
+        c.flushdb()
+
+
+@needs_redis
+def test_stale_member_of_live_doc_is_kept(fresh_client, monkeypatch):
+    """文档确实还没处理完，就不能误删——它只是排得久。"""
+    _redis_env(monkeypatch)
+    import redis
+
+    c = redis.Redis.from_url(TEST_REDIS_URL, decode_responses=True)
+    c.flushdb()
+    doc_id = "live-" + uuid.uuid4().hex[:8]
+    conn = db.get_conn()
+    try:
+        conn.execute(
+            "INSERT INTO documents(id,owner_id,filename,status) VALUES (?,?,?,?)",
+            (doc_id, "u-test", "live.pdf", "queued"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        member = queue._member(doc_id, "live.pdf")
+        c.zadd(queue.QUEUED_KEY, {member: queue._now() - (queue.QUEUED_GRACE_S + 60)})
+        s = queue.get_busy_state()
+        assert s["queue_count"] == 1
+        assert c.zscore(queue.QUEUED_KEY, member) is not None
+    finally:
+        c.flushdb()
+        conn = db.get_conn()
+        try:
+            conn.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+            conn.commit()
+        finally:
+            conn.close()

@@ -26,16 +26,17 @@
 | `webapp/celery_app.py` | **新增**：Celery 实例，broker=Redis，无 result backend | 队列 | `imports=("webapp.tasks",)` 必须显式声明，否则 worker 启动后 `[tasks]` 为空、任务被判 NotRegistered **直接丢弃** |
 | `webapp/tasks.py` | **新增**：`kb.ingest_document`，3 次指数退避，耗尽后标 error | 队列 | 业务失败在 `analyze_document` 里已落 error，不会进重试分支 |
 | `webapp/queue.py` | **重写**：`auto/celery/inline` 三后端；Redis ZSET 登记活跃与排队；`SET NX EX` 幂等锁；投递失败当场降级 | 队列 | `get_busy_state()` 原 6 字段不动，新增 `backend` |
-| `docker-compose.showcase.yml` | 新增 `worker` 服务（`-c 4 --max-tasks-per-child=50`），共用 `kb-webapp-data` 卷 | 部署 | 必须共用卷，否则 worker 读不到上传文件 |
+| `docker-compose.showcase.yml` | 新增 `worker` 服务（`-c 4 --max-tasks-per-child=50`），共用 `kb-webapp-data` 卷；webapp 补 `WEBAPP_REDIS_URL` + `WEBAPP_QUEUE_BACKEND` | 部署 | worker 必须用 `python -m celery` 启动并设 `PYTHONPATH=/app`，否则任务一接到就 `No module named 'pgkit'` |
 | `requirements.txt` / `webapp/Dockerfile` | 加 `celery>=5.4,<5.6` | 依赖 | 锁 `<5.6`：5.6+ 的 kombu 要求 redis-py ≥ 6.1，本项目是 5.3.1 |
 | `webapp/tests/conftest.py` | 钉 `WEBAPP_QUEUE_BACKEND=inline` | 测试 | 不钉的话，本机有 Redis 时单测会真投 Celery，行为随机器变化 |
-| `webapp/tests/test_queue_backend.py` | **新增** 9 用例 | 测试 | 后端切换 / 契约 / 幂等 / 失败兜底 / Redis 状态（有则跑） |
+| `webapp/tests/test_queue_backend.py` | **新增** 12 用例 | 测试 | 后端切换 / 契约 / 幂等 / 失败兜底 / Redis 状态 / 幽灵成员清理（有 Redis 才跑） |
 | `docs/celery-queue.md` | **新增** | 文档 | 三后端、ZSET 结构、幂等三重保障、重试边界、部署要点 |
 
 **实测**（Windows + 隔离 Redis 库 + `--pool=solo -c 1`）：单任务 2.07s / 1.81s（与 `ANALYZE_SIM_SECONDS=1.8` 吻合）；
 4 任务连投，0.6s 后 `active=1 / queued=3`（active 是第一个、排队依次是后三个），10s 后全部归零。
+**容器端到端**（`kb-worker` prefork 4 并发）：上传前 `0/0`，上传后 0.5s `active=1`，9.5s 后归零且文档 `status=ready, chunk_count=1`。
 
-**测试**：全仓 **359 passed**（webapp+guardrails+agentflow，含新增 9 条）。
+**测试**：全仓 **362 passed**（webapp+guardrails+agentflow，含新增 12 条）。
 
 **没做**：Flower 图形化监控、result backend（会制造第二个事实源）、队列优先级、worker 自动扩缩。
 

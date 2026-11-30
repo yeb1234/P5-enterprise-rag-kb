@@ -62,6 +62,12 @@ services:
       # SQLite 已移除：必须连真 PostgreSQL（kb-infra 里的 kb-pg）。
       # 不能沿用 .env 里的 127.0.0.1 —— 容器里那个地址指向它自己。
       WEBAPP_DATABASE_URL: postgresql://kb:kb_demo_only@kb-pg:5432/kb
+      # 解析队列：broker 与 worker 共用同一个 Redis 库。
+      # 这行同时把限流后端从「进程内内存」切到「Redis 共享」——多副本下计数值才一致。
+      # 不配的话 `auto` 探测不到 Redis，会静默回落 inline：任务只在当前进程里跑，
+      # 多副本时状态各算各的，正是这次要消掉的问题。
+      WEBAPP_REDIS_URL: redis://p5-kb-infra-redis-1:6379/0
+      WEBAPP_QUEUE_BACKEND: celery
       WEBAPP_NEO4J_URI: bolt://p5-kb-infra-neo4j-1:7687
       WEBAPP_NEO4J_AUTH: neo4j/kb_demo_only
       LANGFUSE_HOST: http://p5-langfuse-langfuse-web-1:3000
@@ -110,8 +116,14 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     image: kb-webapp:dev
     container_name: kb-worker
-    command: celery -A webapp.celery_app worker -Q ingest -c 4 -l info --max-tasks-per-child=50
+    # 用 `python -m celery` 而不是直接 `celery`：
+    # 后者是 console_script，sys.path[0] 是 /usr/local/bin，cwd(/app) 不进路径，
+    # 任务跑到 `import pgkit` 就会 ModuleNotFoundError——而 worker 启动阶段是好的，
+    # 只有真接到第一个任务才炸。`-m` 的形式会把 cwd 放进 sys.path[0]，从根上避开。
+    command: python -m celery -A webapp.celery_app worker -Q ingest -c 4 -l info --max-tasks-per-child=50
     environment:
+      # 双保险：即便启动方式再变，/app 也一定在导入路径里
+      PYTHONPATH: /app
       # 必须显式 celery：worker 自己不需要探测，探测逻辑是给 webapp 用的
       WEBAPP_QUEUE_BACKEND: celery
       WEBAPP_REDIS_URL: redis://p5-kb-infra-redis-1:6379/0
@@ -127,6 +139,14 @@ services:
       LANGFUSE_TRACING: "0"
     volumes:
       - kb-webapp-data:/app/.data
+    # 镜像自带的 HEALTHCHECK 探的是 8765（webapp 的端口），worker 不起 HTTP，
+    # 不覆盖就会永远 unhealthy。这里改成 Celery 自己的探针：能 ping 通 worker 才算活。
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A webapp.celery_app inspect ping -t 3 > /dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 12s
+      retries: 3
+      start_period: 30s
     networks:
       - default
       - kb-infra

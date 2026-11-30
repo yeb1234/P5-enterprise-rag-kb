@@ -61,6 +61,7 @@ log = logging.getLogger("webapp.queue")
 MAX_CONCURRENT_INGEST = 2      # inline 后端的并发上限（演示体感）
 LOCK_TTL_S = 31 * 60           # Celery 硬超时 30min + 60s 余量
 STALE_AFTER_S = 2 * 3600       # ZSET 成员超过 2 小时视为僵尸，读时清掉
+QUEUED_GRACE_S = 5 * 60        # 排队超过 5 分钟仍未开始 → 查 PG 真值核对
 
 QUEUED_KEY = "kb:ingest:queued"
 ACTIVE_KEY = "kb:ingest:active"
@@ -292,13 +293,56 @@ def enqueue(doc_id: str, filename: str, trace_id: str | None = None) -> str:
     return "inline"
 
 
+def _alive_doc_ids(ids: list[str]) -> set[str] | None:
+    """查 PG：这些 id 里哪些还处于未完成态。查不到返回 None（调用方保守放行）。"""
+    if not ids:
+        return set()
+    try:
+        conn = db.get_conn()
+        try:
+            placeholders = ",".join("?" * len(ids))
+            rows = conn.execute(
+                f"SELECT id FROM documents WHERE status IN ('queued','analyzing') "
+                f"AND id IN ({placeholders})",
+                tuple(ids),
+            ).fetchall()
+            return {r["id"] for r in rows}
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _drop_ghosts(r, key: str, members, now: float) -> list[dict]:
+    """宽限期后仍在的成员按 PG 真值核对，文档已终态/已删除的剔除。
+
+    **为什么需要这一步**：任务可能在 `run_ingest` 之前就崩（依赖缺失、worker 被 kill），
+    这时没人执行 `_unmark(QUEUED)`，ZSET 成员只能等 2 小时 STALE 清理——
+    期间前端一直显示「1 个排队中」，而队列里其实什么都没有。
+    先让成员活过宽限期再查库，正常任务（秒级完成）永远不会触发 DB 查询。
+    """
+    suspicious = [(raw, json.loads(raw)) for raw, score in members if now - score > QUEUED_GRACE_S]
+    dropped: set[str] = set()
+    if suspicious:
+        alive = _alive_doc_ids([obj["id"] for _, obj in suspicious])
+        if alive is not None:      # None = 查不到真值，宁可显示幽灵也不误删正常任务
+            dropped = {raw for raw, obj in suspicious if obj["id"] not in alive}
+            if dropped:
+                try:
+                    r.zrem(key, *dropped)
+                except Exception:  # noqa: BLE001
+                    pass
+    return [json.loads(raw) for raw, _score in members if raw not in dropped]
+
+
 def _redis_busy_state(backend: str) -> dict:
     r = _redis()
     if r is None:
         raise RuntimeError("Redis 不可用")
     _clear_stale(r)
-    active = [json.loads(m) for m in r.zrange(ACTIVE_KEY, 0, -1)]
-    queued = [json.loads(m) for m in r.zrange(QUEUED_KEY, 0, -1)]
+    now = _now()
+    active = _drop_ghosts(r, ACTIVE_KEY, r.zrange(ACTIVE_KEY, 0, -1, withscores=True), now)
+    queued = _drop_ghosts(r, QUEUED_KEY, r.zrange(QUEUED_KEY, 0, -1, withscores=True), now)
     return _format_state(active, queued, backend)
 
 

@@ -20,6 +20,7 @@ Redis 抖动。这类失败重试有意义，且不会把「文档本身坏了�
 """
 from __future__ import annotations
 
+from webapp import queue
 from webapp.celery_app import app
 
 
@@ -32,8 +33,6 @@ from webapp.celery_app import app
 )
 def ingest_document(self, doc_id: str, filename: str, trace_id: str | None = None) -> dict:
     """解析一份文档。返回值只用于日志/调试，真值在 `documents` 表。"""
-    from webapp import queue
-
     try:
         return queue.run_ingest(doc_id, filename, trace_id, source="celery")
     except Exception as exc:
