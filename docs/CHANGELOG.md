@@ -303,6 +303,24 @@ $ docker logs kb-webapp | grep e3c0cb9a
 user 消息里的长上下文**基本不参与缓存**。用官方 DeepSeek 对照跑过：769 token 的固定 system 能命中
 635（82.6%），同样的内容放 user 里命中 0。所以「哪些内容该进 system」不是风格问题，是成本问题。
 
+## v1.6.0 · 2026-11-30 · 本地 MinerU 解析接入（表格 / 公式 / 扫描件）
+
+> 上一版 PDF 只读文本层，扫描件直接不可用、表格压成散字。这一版把解析换成**本地 MinerU 常驻服务**，
+> 走 3070 Ti 的 DirectML，3 页 1.7 秒，且服务不可用时自动回退——上线风险可控。
+
+| 日期 | 改进项 | 改动说明 | 影响范围 | 备注 |
+|---|---|---|---|---|
+| 2026-11-30 | **环境与档位选型** | 独立 venv（Python 3.11，`mineru 4.2.3` + `onnxruntime-directml`），不污染项目主环境；`--tier basic` 实测峰值显存约 1 GB，`standard` 需 8 GB 且模型加载 34 s，故默认 basic | `.mineru-env/`（gitignored）、`.env`、`.env.example` | 3070 Ti 8 GB 被桌面程序常占 3.4 GB，只剩 4.5 GB；Windows 走 DirectML 不是 CUDA（`DmlExecutionProvider`） |
+| 2026-11-30 | **`webapp/mineru.py` 客户端** | 标准库（urllib + zipfile + json）实现 MinerU 4.1+ 异步 Tasks API：建任务 → PUT 上传 → 轮询 → 解 zip 取 `middle_json`；`_BLOCK_TYPE` 映射到项目 `Block` 契约（标题带 level、页码 0-based→1-based） | `webapp/mineru.py`（新增） | 零第三方依赖：为一个 HTTP 调用引入 `requests` 不划算 |
+| 2026-11-30 | **解析降级链** | `_pdf_text()` → `extract_text_with_meta()`：MinerU 优先 → 空正文/异常回退 pypdf 文本层 → 仍无字则明确报「无文本层」；降级原因（`mineru_disabled` / `mineru_fallback` / `no_text_layer`）写进 meta，不塞占位分块 | `webapp/rag.py` | 解析失败不再静默：`parse_meta` 成功与失败两路径都落库 |
+| 2026-11-30 | **`documents.parse_meta`** | 新增 `jsonb NOT NULL DEFAULT '{}'`，记录 `{parser, tier, duration_ms, pages, parser_version, task_id, degraded, reason}`；现有库已 `ALTER TABLE` 补齐 | `scripts/pg_init.sql`、PG 现有库 | 每份文档到底走了哪条解析路径，一条 SQL 就能查 |
+| 2026-11-30 | **测试** | 新增 `webapp/tests/test_mineru.py` 9 项：类型/页码映射、空 block 丢弃、Markdown 标题层级还原、disabled 抛错、失败回退 pypdf 且带 reason、扫描件 no_text_layer、txt/docx 路由、zip 解包 | `webapp/tests/test_mineru.py`（新增） | 项目 venv 无 reportlab，改用 `_fake_pypdf` 替身只测降级决策 |
+| 2026-11-30 | **文档与脚本** | 新增 `docs/mineru-local.md`（九章：为什么换 / 硬件矩阵 / 部署 / 常驻必要性 / 接入 / 实测 / 限制 / 调优 / 复现）；新增 `scripts/gen_mineru_sample.py`、`probe_mineru_api.py`、`e2e_mineru_upload.py` | `docs/mineru-local.md`、`docs/README.md`、`scripts/` | 全量 **524 passed / 0 failed**（515 基线 + 9） |
+
+**这一轮最值得记住的一条**：MinerU 的 `standard` 档 3 页总耗时 40.6 秒，其中 **34.1 秒是 llama.cpp 加载模型**，
+真正推理只有 2.0 秒。所以「每份文档调一次 CLI」的方案在体感上等于坏掉——
+必须起常驻服务（1.7 秒），也不能把模型塞进 webapp 进程（CPU/GPU 密集，会拖垮 SSE 问答的并发）。
+
 ---
 
 ## 2026-11-16 追加 · 向量存储选型（`production/08-vector-store-decision.md`）

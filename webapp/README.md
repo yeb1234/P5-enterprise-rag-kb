@@ -196,6 +196,12 @@ PostgreSQL 的 `app_settings`，即时生效、无需重启**，不动检索 / �
   **只在超限时生效**：实测 3535 → 1946 token（−45%），同问题命中率 7.2% → 98.7%；
   1803、1985 字符的问答一条都没裁。裁剪不影响检索结果与前端引用卡片，只决定给模型看多少；
   实况（kept / trimmed / dropped）随 `done` 事件的 `context_fit` 返回。
+- **PDF 解析走本地 MinerU**：`_pdf_text()` 先调 `webapp/mineru.py` 的 HTTP 客户端
+  （`WEBAPP_MINERU_URL`，默认 `http://127.0.0.1:12800`），拿回 Markdown：标题层级保留、
+  表格还原成 Markdown 表、公式转 LaTeX、扫描件走 OCR。**空正文 / 超时 / 服务未起**一律回退
+  pypdf 文本层，仍无字则报「无文本层」而不是塞占位分块。走了哪条路径、为什么降级，
+  全部写进 `documents.parse_meta`（`parser` / `tier` / `duration_ms` / `degraded` / `reason`），
+  一条 SQL 可查。实测 3 页 1.7 s，峰值显存约 1 GB（basic 档）。详见 `docs/mineru-local.md`。
 - **模型报错优雅降级**：5xx / 超时，提供者内部退避重试 3 次；仍失败则
   `rag.stream_answer` 捕获异常，不改 SSE 流、不丢本次问答，回退「本地拼接回答」并标记
   `degraded=model_error`。**已经吐出正文后才中断**的情形单独标 `stream_interrupted`，

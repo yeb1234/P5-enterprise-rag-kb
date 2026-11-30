@@ -41,6 +41,7 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 | 内容安全 | 规则级 PII/敏感信息检测，覆盖入库、进模型、输出、日志导出四个出口 | 命中台账只存类别与数量，不存原文 |
 | 缓存与恢复 | L1 内存 LRU + L2 PostgreSQL，13 段缓存 key，启动自检 7 项 | 版本递增做懒失效；TTL 不承担权限控制 |
 | 可观测与成本 | Langfuse 自托管 trace/span/generation 全埋点；DeepSeek 提示词缓存（稳定 system + 参考前置） | 未配 key 全 no-op；命中率只报真实值，不估算 |
+| 文档解析 | 本地 MinerU 常驻服务（3070 Ti / DirectML）：版面分析、表格、公式转 LaTeX、扫描件 OCR；失败自动回退 pypdf | 3 页 1.7 s；每份文档的解析路径与降级原因写进 `parse_meta` |
 | 组织与权限 | JWT 刷新轮换、RBAC、部门树、显式授权、审计只追加 | 权限判定收敛到单一 `decide()` 函数 |
 | 评测 | `eval/` 离线契约体系 + `evalbench/` 真实 API 工作台 + 公开基准 | 冻结区零 diff，结果不可比就标 `NOT_COMPARABLE` |
 | 对外接口 | 只读 MCP 网关（JSON-RPC 2.0） | P5 保有入库、权限与索引维护职责 |
@@ -244,7 +245,7 @@ done
 | English README | [`README.en.md`](README.en.md) |
 | 版本与改动 | `docs/CHANGELOG.md`、`docs/change-manifest.md` |
 | 架构复核 | `docs/architecture-review.md`、`docs/enterprise-readiness.md` |
-| 上传与解析 | `docs/async-upload.md`、`docs/parsing/01–07` |
+| 上传与解析 | `docs/async-upload.md`、`docs/parsing/01–07`、[`mineru-local.md`](docs/mineru-local.md) |
 | 权限与安全 | `docs/permission-model.md`、`docs/rate-limit-and-security-review.md`、`docs/content-safety/01–02`、`docs/llm-safety-positions.md` |
 | 知识治理 | `docs/knowledge/01–02`、`docs/knowledge/04-design.md` |
 | 三路取证 | `docs/kb-routes/01–05` |
@@ -279,7 +280,7 @@ done
 - **组织口径**：单组织 + 多用户多部门；多租户只写方向，未实现。`backend/` 的 `tenant_id` 是历史命名，改造方案在 `docs/org-model-change-plan.md`，代码尚未改。
 - **没有部门级权限**：部门只用于成本/限流统计维度，授权仍靠角色与显式 ACL。
 - **未做压测与容灾演练**：无 P95 首 token 基线、无主备切换 RTO/RPO、无告警通道；单机 Compose，非高可用部署。
-- **解析边界**：pypdf 为主，扫描件/双栏/复杂表格未做 OCR 与多模态全量兜底；收费 OCR 未接通，字段保持 `__TBC__`。
+- **解析边界**：已接入本地 MinerU（basic 档，版面/表格/公式/扫描件 OCR 可用）；但表格截图不做多模态检索、双栏复杂版式未专项调优、`standard` 档需 8 GB 显存故默认关闭，MinerU 不可用时回退 pypdf 文本层。
 - **Milvus 仅作对照**：默认主链路走 pgvector，Milvus 不进默认编排。
 - **图谱 / Wiki 是演示规模**：图谱是术语共现图（非语义图谱）；Wiki 任务状态在进程内存，多副本 / 重启会丢；增量重建与跨项目 Neo4j 权限未做。详见 `docs/kb-routes/01-design.md`。
 - **隔离强度**：多用户隔离靠代码约束与 schema 约定，不是数据库约束；漏写过滤条件就是越权风险，生产需配越权用例集。
