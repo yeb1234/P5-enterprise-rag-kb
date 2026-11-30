@@ -154,7 +154,14 @@ def _clean_cell(v: str) -> str:
     这类转义不处理的话，前端表格会出现 `C6&lt;br>R180` —— 看着像乱码，
     实际是两层转义叠加。先解实体，再把 <br> 折成空格（单元格内换行在表格里读不出来）。
     """
-    s = html.unescape(v)
+    s = v
+    # MinerU 这一层的转义深度不稳定：实测有 `C6<br>R180`、`C6&lt;br>R180` 两种，
+    # 后者解一次还是实体，所以循环解到不再变化为止（最多 3 次，防恶意深嵌套）。
+    for _ in range(3):
+        nxt = html.unescape(s)
+        if nxt == s:
+            break
+        s = nxt
     s = re.sub(r"<br\s*/?>", " ", s, flags=re.I)
     return re.sub(r"\s{2,}", " ", s).strip()
 
@@ -213,7 +220,12 @@ def extract_tables(md: str) -> list[dict]:
             "cells_total": len(cells),
             "ragged_rows": ragged,
             "stability": "ok" if ragged == 0 else f"ragged:{ragged}",
-            "markdown": "\n".join(raw)[:4000],
+            # markdown 用**清洗后**的行重建，不要把 raw 原样透出去：
+            # raw 里的单元格还是 `C6&amp;lt;br>R180` 这种实体，前端 esc 一次就又变回
+            # 字面量 `C6&lt;br>R180`，看起来像修了其实没修。清洗只在这一处发生。
+            "markdown": "\n".join(
+                "| " + " | ".join(r) + " |" for r in [header] + body
+            )[:4000],
         })
         i = j
 
@@ -290,7 +302,7 @@ SEMANTIC_SYSTEM = (
 
 # 语义阶段硬超时。网关忙时 deepseek-v4.1-flash 这一步实测在 15s ~ 56s 之间飘，
 # 超过这个上限就不再等模型，直接给规则抽取的结果并把原因写进 note。
-SEM_TIMEOUT = int(os.getenv("WEBAPP_DOCAI_SEM_TIMEOUT") or 30)
+SEM_TIMEOUT = int(os.getenv("WEBAPP_DOCAI_SEM_TIMEOUT") or 45)
 
 SEMANTIC_PROMPT = """把下面文档内容抽成结构化 JSON，字段固定为：
 {{

@@ -47,7 +47,7 @@ Unstructured、LlamaParse 拆的是同一套骨架，只是各段的实现档次
 | ① 版面分析 | **规则级** | 认的是「已有结构线索」。无边框扫描表、多栏版面、页眉页脚分离都做不了——那是 DocLayout-YOLO 那类模型的活 |
 | ② 文字识别 | **模型级** | PDF 依赖 MinerU 常驻服务；服务不可达时降级 pypdf，扫描件会直接抽不出字 |
 | ③ 结构还原 | **规则级** | 只认 Markdown 管道表。跨页合并单元格、不规则表头做不到，只能标出 `ragged` 提示人工看 |
-| ④ 语义结构化 | **模型级 + 规则兜底** | 输入截到 3500 字，超时 30s 即降级规则抽取；抽不到就返回空数组，不编造 |
+| ④ 语义结构化 | **模型级 + 规则兜底** | 输入截到 3500 字，超时 45s 即降级规则抽取；抽不到就返回空数组，不编造 |
 
 一句话：**①②③④ 里只有 ② 和 ④ 真的碰了模型，①③ 是把 MinerU 已经吐出来的
 结构线索重新组织**。这不丢人，反而让每一步都可解释、可复现、可单测。
@@ -122,10 +122,12 @@ multipart 上传，字段名 `file`，上限 20 MiB，只接受 PDF 与常见图
 | ④ 语义结构化 | 25.8 s | `document_type=产品照片`，3 条 key_points |
 | **合计** | **58.2 s** | 瓶颈是视觉模型首 token 延迟，非本服务可控 |
 
-**耗时说明**：语义阶段在 15 s ~ 56 s 之间飘，是网关排队导致的，`thinking={"type":
-"disabled"}` 已生效（实测 reasoning_tokens 归零）。所以给语义层加了 30 s 硬超时
+**耗时说明**：语义阶段在 11 s ~ 56 s 之间飘，是网关排队导致的，`thinking={"type":
+"disabled"}` 已生效（实测 reasoning_tokens 归零）。所以给语义层加了 45 s 硬超时
 （`WEBAPP_DOCAI_SEM_TIMEOUT`），超时即降级规则抽取并把原因写进 `detail.note`——
 宁可给一个标了 `mode=rule` 的骨架，也不要让页面挂在加载动画上。
+实测踩到过一次 30 s 超时降级（页面显示「回退 / llm 不可用（TimeoutError），规则抽取」），
+说明兜底路径确实会走到，不是写了不用。
 
 ## 六、踩坑记录
 
@@ -133,7 +135,8 @@ multipart 上传，字段名 `file`，上限 20 MiB，只接受 PDF 与常见图
 |---|---|---|
 | 整站 JS 崩、`switchView` 不可用 | `app.js` 的 `LOADERS` 里写 `docai: loadDocaiMethods`，在顶层立即求值，而函数定义在 docai.js（后加载）→ TDZ `ReferenceError` | 改成 `docai: () => loadDocaiMethods()` 延迟解析。**跨文件注册表一律用箭头函数** |
 | 语义抽取只返回半截 JSON | `providers.complete()` 默认 `max_tokens=256` | 显式传 900 |
-| 表格单元格显示 `C6&lt;br>R180` | MinerU 输出的已是转义实体，前端又 esc 一次 | 后端 `_clean_cell()`：`html.unescape()` + `<br>` 折空格 + 压空白 |
+| 表格单元格显示 `C6&lt;br>R180` | MinerU 输出的已是转义实体，前端又 esc 一次 | 后端 `_clean_cell()`：循环 `html.unescape()`（实测转义深度有 1 层和 2 层两种）+ `<br>` 折空格 + 压空白 |
+| 修了单元格，页面还是 `C6&lt;br>R180` | 前端表格渲染用的是 `tables[i].markdown`，而后端拼这个字段时用的是**原始行** `raw`，绕过了 `_clean_cell()` | 后端改用清洗后的行重建 markdown。**同一个值有两条出口时，清洗必须在唯一的源头做** |
 | 图片上传后模型回「不支持多模态输入」 | multipart 上传时 `content_type` 是 `application/octet-stream`，data URL 拼成 `data:application/octet-stream;base64,…`，网关不报错、模型当没收到图 | `MIME_BY_EXT` 按扩展名推 MIME，`_vision_mime()` 兜底 `image/png` |
 | 容器起不来，`NameError: name 'os' is not defined` | 新增 `SEM_TIMEOUT` 用了 `os.getenv` 但文件没 import os | 补 `import os`（本地语法检查用 `ast.parse` 查不出来，必须真启动） |
 
