@@ -116,7 +116,7 @@ class MultimodalStrategy(ParseStrategy):
             ),
             level=LEVEL_MULTIMODAL, source="vision:" + self.cfg.vision_model,
             latency_ms=int((time.time() - t0) * 1000),
-            upstream={"provider": "Discovery 兼容端点", "model": self.cfg.vision_model,
+            upstream={"provider": "OpenAI 兼容视觉端点", "model": self.cfg.vision_model,
                       "page_no": page_no,
                       "usage": {k: usage.get(k) for k in
                                 ("prompt_tokens", "completion_tokens", "total_tokens")},

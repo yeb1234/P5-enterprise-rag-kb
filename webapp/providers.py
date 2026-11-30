@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import logging
 import os
 import random
 import re
@@ -26,6 +27,8 @@ from webapp import settings
 from webapp.envfile import load_env
 
 load_env()
+
+log = logging.getLogger(__name__)
 
 
 def _tokenize(text: str) -> list[str]:
@@ -355,15 +358,23 @@ class OpenAILikeLLMProvider(LLMProvider):
     """
 
     def __init__(self, base_url: str, api_key: str, model: str,
-                 thinking_disabled: bool = True):
+                 thinking_disabled: bool = True, send_thinking: bool = True):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key or ""
         self.model = model
         self.model_label = model
         self.thinking_disabled = thinking_disabled
+        # 是否下发 {"thinking": {...}}。DeepSeek 官方 Chat Completions 认这个字段
+        # （官方文档：thinking.type=enabled/disabled，默认开启且 effort=high），
+        # 自家网关同样认；local 的 LM Studio 会忽略未知字段。
+        # 保留开关只是给明确不认该字段的第三方端点用，官方渠道不要关——
+        # 关掉等于放任模型跑满 high 思考，问答又慢又容易被 reasoning 吃光 max_tokens。
+        self.send_thinking = send_thinking
 
     def _extras(self) -> dict:
         # 构造时已定档，不在这里重读全局配置（便于单测锁定，也避免流中途配置变化）
+        if not self.send_thinking:
+            return {}
         return thinking_fields(disabled=self.thinking_disabled)
 
     # 固定 system：**这段必须逐字稳定**。DeepSeek 的上下文缓存按前缀匹配，
@@ -644,19 +655,17 @@ def get_llm(cfg: dict | None = None) -> LLMProvider:
             cfg.get("local_llm_base_url", ""), "", cfg.get("local_llm_model", ""),
             thinking_disabled=low_thinking,
         )
-    if kind == "sensenova":
+    if kind == "deepseek":
+        api_key = os.environ.get("DEEPSEEK_API_KEY", "")
+        if not api_key:
+            # 配好了渠道但没给密钥时降级到离线占位，而不是让每个请求 401 报错。
+            # 设置页会显示「未配置密钥」，看得到但不炸。
+            log.warning("llm_provider=deepseek 但 DEEPSEEK_API_KEY 未配置，降级为离线占位")
+            return OfflineLLMProvider()
         return OpenAILikeLLMProvider(
-            os.environ.get("SENSENOVA_BASE_URL", "https://token.sensenova.cn/v1"),
-            os.environ.get("SENSENOVA_API_KEY", ""),
-            cfg.get("sensenova_model") or os.environ.get("SENSENOVA_MODEL", "deepseek-flash"),
-            thinking_disabled=low_thinking,
-        )
-    if kind == "discovery":
-        # Intern-AI Discovery 网关：同一 key 下多家模型（deepseek / glm / kimi / minimax / qwen / vision）
-        return OpenAILikeLLMProvider(
-            os.environ.get("DISCOVERY_BASE_URL", "https://discovery-api.intern-ai.org.cn/v1"),
-            os.environ.get("DISCOVERY_API_KEY", ""),
-            cfg.get("discovery_model") or os.environ.get("DISCOVERY_MODEL", "deepseek-v4.1-flash-1017"),
+            cfg.get("deepseek_base_url") or os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+            api_key,
+            cfg.get("deepseek_model") or os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"),
             thinking_disabled=low_thinking,
         )
     return OfflineLLMProvider()
@@ -672,10 +681,11 @@ def get_model_label(cfg: dict | None = None) -> str:
     kind = cfg.get("llm_provider", "offline")
     if kind == "local":
         return "local:" + cfg.get("local_llm_model", "")
-    if kind == "sensenova":
-        return cfg.get("sensenova_model") or os.environ.get("SENSENOVA_MODEL", "deepseek-flash")
-    if kind == "discovery":
-        return cfg.get("discovery_model") or os.environ.get("DISCOVERY_MODEL", "deepseek-v4.1-flash-1017")
+    if kind == "deepseek":
+        model = cfg.get("deepseek_model") or os.environ.get("DEEPSEEK_MODEL", "deepseek-flash")
+        if not os.environ.get("DEEPSEEK_API_KEY", ""):
+            return f"deepseek:{model}(未配置密钥，降级离线)"
+        return "deepseek:" + model
     return "offline-stub"
 
 
@@ -802,12 +812,13 @@ def probe_models(base_url: str, api_key: str = "") -> list[str]:
 
 
 def test_llm(base_url: str, model: str, api_key: str = "",
-             thinking_disabled: bool = True) -> dict:
+             thinking_disabled: bool = True, send_thinking: bool = True) -> dict:
     """连接测试：给足 token 预算，避免推理模型把 max_tokens 全花在 thinking 上导致正文为空。"""
     t0 = time.time()
     payload = {"model": model, "messages": [{"role": "user", "content": "只回复两个字：你好"}],
                "stream": False, "max_tokens": 256}
-    payload.update(thinking_fields(disabled=thinking_disabled))
+    if send_thinking:
+        payload.update(thinking_fields(disabled=thinking_disabled))
     status, data = _post_json(
         base_url.rstrip("/") + "/chat/completions", payload,
         api_key,
@@ -831,7 +842,7 @@ def test_llm(base_url: str, model: str, api_key: str = "",
         "reasoning_only": bool(content == "" and (msg.get("reasoning_content") or "")),
         "thinking_mode": "低思考 · 快速" if thinking_disabled else "完整推理",
         # 记录请求里带了什么；2026-11-14 对照实测已确认该字段在本网关生效。
-        "thinking_field_sent": "thinking=disabled" if thinking_disabled else "",
+        "thinking_field_sent": ("thinking=disabled" if thinking_disabled else "") if send_thinking else "",
         # usage 里是否观察到推理 token：仅作证据，不等于网关确认支持该字段。
         "low_thinking_evidence": (
             "reasoning_tokens_present" if reasoning_tokens else

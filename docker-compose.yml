@@ -223,7 +223,10 @@ services:
       PARSING_VISION_ENABLED: ${PARSING_VISION_ENABLED:-1}
       PARSING_VISION_LOW_THINKING: ${PARSING_VISION_LOW_THINKING:-1}
       PARSING_VISION_TIMEOUT_S: ${PARSING_VISION_TIMEOUT_S:-60}
-      # P2 已接通（2026-11-14 实测）：复用网关的视觉能力，无需额外凭证。
+      # P2 已接通（2026-11-14 实测）。默认复用 Discovery 网关的视觉能力，无需额外凭证。
+      # 官方 deepseek-flash 同样支持图像理解（deepseek-v4-pro 不支持），要切过去就把下面
+      # PARSING_VISION_* 三项一起填：https://api.deepseek.com + DEEPSEEK_API_KEY + deepseek-flash。
+      # 三项必须同时给，只填 BASE_URL 会让 key 回退成网关 key，打官方端点直接 401。
       # 密钥只从 .env 注入，不写进镜像、不下发前端。
       DISCOVERY_BASE_URL: ${DISCOVERY_BASE_URL:-}
       DISCOVERY_API_KEY: ${DISCOVERY_API_KEY:-}

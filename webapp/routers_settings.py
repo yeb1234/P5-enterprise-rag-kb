@@ -59,26 +59,16 @@ def get_settings(_: dict = Depends(require_admin)):
         local_ok = True
     except Exception:
         pass
-    # Discovery 网关的模型清单：一次拉取给前端下拉用（失败则空，不影响页面）
-    discovery_models: list[str] = []
-    discovery_ok = bool(os.environ.get("DISCOVERY_API_KEY"))
-    if discovery_ok:
-        try:
-            discovery_models = providers.probe_models(
-                os.environ.get("DISCOVERY_BASE_URL", ""),
-                os.environ.get("DISCOVERY_API_KEY", ""),
-            )
-        except Exception:
-            discovery_ok = False
+    # DeepSeek 官方：只回「是否配了密钥」+ 当前端点与模型，不下发密钥本身。
     return {
         "config": cfg,
         "effective": _effective(cfg),
         "local": {"reachable": local_ok, "models": local_models},
-        "external": {
-            "model": cfg["sensenova_model"],
-            "configured": bool(os.environ.get("SENSENOVA_API_KEY")),
+        "deepseek": {
+            "configured": bool(os.environ.get("DEEPSEEK_API_KEY")),
+            "base_url": cfg["deepseek_base_url"],
+            "model": cfg["deepseek_model"],
         },
-        "discovery": {"configured": discovery_ok, "models": discovery_models},
         # 外部嵌入与重排共用硅基流动同一把 key；这里只回「是否已配置」，不下发密钥。
         "external_embedding": {
             "configured": bool(settings.effective_embedding(cfg)["api_key"]),
@@ -110,25 +100,23 @@ def test_provider(body: ProviderTest, _: dict = Depends(require_admin)):
                 r = providers.test_llm(cfg["local_llm_base_url"], cfg["local_llm_model"],
                                        thinking_disabled=low)
                 return {"ok": True, "message": f"本地 LLM 可用（{r['latency_ms']} ms）", "detail": r}
-            if cfg["llm_provider"] == "sensenova":
+            if cfg["llm_provider"] == "deepseek":
+                key = os.environ.get("DEEPSEEK_API_KEY", "")
+                if not key:
+                    return {"ok": False,
+                            "message": "DeepSeek 官方渠道已选中，但 .env 里 DEEPSEEK_API_KEY 为空（当前请求会降级为离线占位）",
+                            "detail": {"api_key_configured": False}}
                 r = providers.test_llm(
-                    os.environ.get("SENSENOVA_BASE_URL", ""),
-                    cfg["sensenova_model"],
-                    os.environ.get("SENSENOVA_API_KEY", ""),
+                    cfg["deepseek_base_url"],
+                    cfg["deepseek_model"],
+                    key,
                     thinking_disabled=low,
+                    send_thinking=False,
                 )
-                return {"ok": True, "message": f"外部 DeepSeek 可用（{r['latency_ms']} ms）", "detail": r}
-            if cfg["llm_provider"] == "discovery":
-                r = providers.test_llm(
-                    os.environ.get("DISCOVERY_BASE_URL", ""),
-                    cfg["discovery_model"],
-                    os.environ.get("DISCOVERY_API_KEY", ""),
-                    thinking_disabled=low,
-                )
-                note = "（注意：该模型只返回推理过程，正文为空）" if r.get("reasoning_only") else ""
+                note = "（该模型只返回推理过程，正文为空）" if r.get("reasoning_only") else ""
                 return {"ok": True,
-                        "message": (f"Discovery 网关可用（{r['latency_ms']} ms，模型 {cfg['discovery_model']}，"
-                                    f"{r.get('thinking_mode', '')}，{r.get('low_thinking_evidence', '')}）{note}"),
+                        "message": (f"DeepSeek 官方可用（{r['latency_ms']} ms，模型 {cfg['deepseek_model']}"
+                                    f"，{r.get('low_thinking_evidence', '')}）{note}"),
                         "detail": r}
             return {"ok": True, "message": "当前为离线占位，无需连接"}
         if t == "embedding":

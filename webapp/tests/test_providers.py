@@ -24,20 +24,34 @@ def test_get_llm_default_is_offline(monkeypatch):
     assert isinstance(p, providers.OfflineLLMProvider)
 
 
-def test_discovery_provider_uses_env(monkeypatch):
-    """Discovery 网关：base/key 只读 .env，模型名可运行时切换。"""
+def test_deepseek_provider_uses_env(monkeypatch):
+    """DeepSeek 官方：base/model 走配置，key 只读 .env；thinking 字段照发（官方认它）。"""
     from webapp import settings
-    monkeypatch.setenv("DISCOVERY_BASE_URL", "https://discovery.example/v1")
-    monkeypatch.setenv("DISCOVERY_API_KEY", "sk-test")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
     monkeypatch.setattr(settings, "get_all",
-                        lambda: {**settings.DEFAULTS, "llm_provider": "discovery",
-                                 "discovery_model": "deepseek-v4.1-flash-1017"})
+                        lambda: {**settings.DEFAULTS, "llm_provider": "deepseek",
+                                 "deepseek_base_url": "https://api.deepseek.com",
+                                 "deepseek_model": "deepseek-flash"})
     p = providers.get_llm()
     assert isinstance(p, providers.OpenAILikeLLMProvider)
-    assert p.base_url == "https://discovery.example/v1"
+    assert p.base_url == "https://api.deepseek.com"
     assert p.api_key == "sk-test"
-    assert p.model == "deepseek-v4.1-flash-1017"
-    assert providers.get_model_label() == "deepseek-v4.1-flash-1017"
+    assert p.model == "deepseek-flash"
+    # 官方 Chat Completions 认 thinking.type，默认开启 efforts=high，必须显式关掉
+    assert p.send_thinking is True
+    assert p._extras() == {"thinking": {"type": "disabled"}}
+    assert providers.get_model_label() == "deepseek:deepseek-flash"
+
+
+def test_deepseek_without_key_degrades_to_offline(monkeypatch):
+    """选了 deepseek 但没配密钥：降级离线占位，而不是每个请求 401。"""
+    from webapp import settings
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setattr(settings, "get_all",
+                        lambda: {**settings.DEFAULTS, "llm_provider": "deepseek"})
+    p = providers.get_llm()
+    assert isinstance(p, providers.OfflineLLMProvider)
+    assert "未配置密钥" in providers.get_model_label()
 
 
 def _fake_http(status_seq, content="你好"):

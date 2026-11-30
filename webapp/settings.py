@@ -16,16 +16,14 @@ from webapp.envfile import load_env
 load_env()
 
 DEFAULTS: dict[str, str] = {
-    # LLM：offline（离线占位）| sensenova（外部 DeepSeek 代理）| discovery（Intern-AI 多模型网关）| local（LM Studio）
-    "llm_provider": os.environ.get("WEBAPP_LLM_PROVIDER", "sensenova"),
+    # LLM：deepseek（官方 API）| local（内网 LM Studio）| offline（离线占位，无密钥时的兜底）
+    # 只保留这两条真实渠道 + 一个降级档：代理类网关（sensenova / discovery）已下线。
+    "llm_provider": os.environ.get("WEBAPP_LLM_PROVIDER", "deepseek"),
+    "deepseek_base_url": os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+    "deepseek_model": os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"),
     "local_llm_base_url": os.environ.get("LOCAL_LLM_BASE_URL", "http://127.0.0.1:1234/v1"),
     "local_llm_model": os.environ.get("LOCAL_LLM_MODEL", "qwen2.5-coder-7b-instruct"),
-    "sensenova_model": os.environ.get("SENSENOVA_MODEL", "deepseek-flash"),
-    "discovery_model": os.environ.get("DISCOVERY_MODEL", "deepseek-v4.1-flash-1017"),
-    # 推理强度：V4.1 系列默认会先吐 reasoning，检索问答要的是低延迟，所以默认关闭思考。
-    # 沿用 backend/app/core/config.py:69 的 DEEPSEEK_THINKING 口径与
-    # backend/app/integrations/llm.py:52 的 thinking={"type":"disabled"} 字段，不另造参数。
-    # 用 WEBAPP_ 前缀隔离：backend 骨架已有同名语义配置，避免两套枚举互相污染。
+    # 推理强度：DeepSeek 官方 chat 档不吐 reasoning；换成会吐的模型时可开低思考。
     "llm_thinking": os.environ.get("WEBAPP_LLM_THINKING", "disabled"),
     # Embedding：offline（词法）| local（LM Studio Bge M3）| external（硅基流动 BAAI/bge-m3 等 OpenAI 兼容）
     "embedding_provider": os.environ.get("WEBAPP_EMBEDDING_PROVIDER", "local"),
@@ -63,7 +61,7 @@ DEFAULTS: dict[str, str] = {
 
 ALLOWED = set(DEFAULTS)
 ENUMS: dict[str, set[str]] = {
-    "llm_provider": {"offline", "sensenova", "discovery", "local"},
+    "llm_provider": {"offline", "deepseek", "local"},
     "embedding_provider": {"offline", "local", "external"},
     "rerank_provider": {"off", "llm", "external"},
     "llm_thinking": {"disabled", "enabled"},
@@ -95,11 +93,13 @@ ROUTE_KEYS: dict[str, str] = {
 META: dict[str, dict] = {
     # ---- 模型 ----
     "llm_provider": {"group": "模型", "type": "enum",
-                     "desc": "LLM 提供者：offline 离线占位 / sensenova 外部代理 / discovery Intern-AI 网关 / local LM Studio"},
-    "local_llm_base_url": {"group": "模型", "type": "text", "desc": "本地 LLM 端点（LM Studio 的 OpenAI 兼容接口）"},
-    "local_llm_model": {"group": "模型", "type": "text", "desc": "本地 LLM 模型名"},
-    "sensenova_model": {"group": "模型", "type": "text", "desc": "sensenova 代理侧模型名"},
-    "discovery_model": {"group": "模型", "type": "text", "desc": "discovery 网关模型名（如 deepseek-v4.1-flash-1017）"},
+                     "desc": "LLM 渠道：deepseek 官方 API / local 内网 LM Studio / offline 离线占位（无密钥时自动降级到这里）"},
+    "deepseek_base_url": {"group": "模型", "type": "text",
+                          "desc": "DeepSeek 官方端点（OpenAI 兼容），默认 https://api.deepseek.com。密钥走环境变量 DEEPSEEK_API_KEY，不落库"},
+    "deepseek_model": {"group": "模型", "type": "text",
+                       "desc": "DeepSeek 官方模型 id，如 deepseek-flash（快）/ deepseek-v4-pro（强推理）"},
+    "local_llm_base_url": {"group": "模型", "type": "text", "desc": "内网 LLM 端点（LM Studio 的 OpenAI 兼容接口）"},
+    "local_llm_model": {"group": "模型", "type": "text", "desc": "内网 LLM 模型名"},
     "llm_thinking": {"group": "模型", "type": "enum",
                      "desc": "推理强度：disabled 关闭思考（默认，检索问答要低延迟）/ enabled 打开"},
     # ---- 嵌入 ----

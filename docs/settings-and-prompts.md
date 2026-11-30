@@ -12,12 +12,16 @@
 
 | 键 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `llm_provider` | enum | `sensenova` | offline 离线占位 / sensenova 外部代理 / discovery Intern-AI 网关 / local LM Studio |
-| `local_llm_base_url` | text | `http://127.0.0.1:1234/v1` | 本地 LLM 端点 |
-| `local_llm_model` | text | `qwen2.5-coder-7b-instruct` | 本地模型名 |
-| `sensenova_model` | text | `deepseek-flash` | sensenova 代理侧模型名 |
-| `discovery_model` | text | `deepseek-v4.1-flash-1017` | discovery 网关模型名 |
-| `llm_thinking` | enum | `disabled` | 推理强度。disabled 关思考，检索问答要低延迟 |
+| `llm_provider` | enum | `deepseek` | deepseek 官方 API / local 内网 LM Studio / offline 离线占位（无密钥时自动降级） |
+| `deepseek_base_url` | text | `https://api.deepseek.com` | 官方端点（OpenAI 兼容）；密钥走环境变量 `DEEPSEEK_API_KEY`，不落库 |
+| `deepseek_model` | text | `deepseek-flash` | 官方模型 id。flash 支持图像理解，v4-pro 纯文本 |
+| `local_llm_base_url` | text | `http://127.0.0.1:1234/v1` | 内网 LLM 端点 |
+| `local_llm_model` | text | `qwen2.5-coder-7b-instruct` | 内网模型名 |
+| `llm_thinking` | enum | `disabled` | 推理强度。官方默认开思考且 effort=high，问答必须显式关 |
+
+> 代理类网关（sensenova / discovery）已从枚举里下线，代码分支一并删除。
+> 旧的 `app_settings` 行如果还留着 `sensenova_model` / `discovery_model`，不影响读取
+> ——`get_all()` 只认 `DEFAULTS` 里存在的键。详见 [llm-channel-deepseek.md](llm-channel-deepseek.md)。
 
 ### 1.2 嵌入（5 项）
 

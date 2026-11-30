@@ -33,8 +33,9 @@ def test_get_llm_selection(monkeypatch):
     p = providers.get_llm()
     assert isinstance(p, providers.OpenAILikeLLMProvider) and p.model == "m1"
 
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
     monkeypatch.setattr(settings, "get_all",
-                        lambda: {**settings.DEFAULTS, "llm_provider": "sensenova", "sensenova_model": "deepseek-flash"})
+                        lambda: {**settings.DEFAULTS, "llm_provider": "deepseek", "deepseek_model": "deepseek-flash"})
     p = providers.get_llm()
     assert isinstance(p, providers.OpenAILikeLLMProvider) and p.model == "deepseek-flash"
 

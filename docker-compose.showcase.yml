@@ -27,18 +27,20 @@ services:
     ports:
       - "127.0.0.1:8765:8765"
     environment:
-      # 真实模型：默认走 Intern-AI 网关上的 DeepSeek V4.1 Flash。
-      # 这里刻意不再硬编码 offline —— 8765 之前之所以「回答全是拼接模板」，是因为
-      # 本段只写了 PROVIDER=offline，而 DISCOVERY_API_KEY 从没进过容器，
-      # 于是 get_llm() 拿到空 key，请求 401 后被 rag.stream_answer 吞成 model_error 降级。
-      # 现在密钥从项目根 .env 做变量替换后显式传入，端点/模型名也给默认值兜底。
-      WEBAPP_LLM_PROVIDER: ${WEBAPP_LLM_PROVIDER:-discovery}
+      # 主渠道：DeepSeek 官方 API。key 从项目根 .env 做变量替换后传入，不写进镜像。
+      # 空 key 时 get_llm() 会自动降级到离线占位，并在设置页标「未配置密钥」，不会 401 打穿问答。
+      WEBAPP_LLM_PROVIDER: ${WEBAPP_LLM_PROVIDER:-deepseek}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
+      # 内网 LM Studio：设置页可一键切过去做离线对比
+      LOCAL_LLM_BASE_URL: ${LOCAL_LLM_BASE_URL:-http://127.0.0.1:1234/v1}
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-qwen2.5-coder-7b-instruct}
+      # 旧网关：问答已不走这里。视觉默认也走官方，这一段只作回退端点。
+      # 注意能力边界：官方 deepseek-flash 支持图像理解，deepseek-v4-pro 不支持，别混用。
       DISCOVERY_BASE_URL: ${DISCOVERY_BASE_URL:-https://discovery-api.intern-ai.org.cn/v1}
       DISCOVERY_API_KEY: ${DISCOVERY_API_KEY:-}
       DISCOVERY_MODEL: ${DISCOVERY_MODEL:-deepseek-v4.1-flash-1017}
-      SENSENOVA_BASE_URL: ${SENSENOVA_BASE_URL:-https://token.sensenova.cn/v1}
-      SENSENOVA_API_KEY: ${SENSENOVA_API_KEY:-}
-      SENSENOVA_MODEL: ${SENSENOVA_MODEL:-deepseek-flash}
       # 关思考：不关的话 reasoning 会把 max_tokens 吃光，content 为 null
       WEBAPP_LLM_THINKING: ${WEBAPP_LLM_THINKING:-disabled}
       # 向量：硅基流动 BGE-M3。必须与库内 chunk_embeddings 的 model 名对齐，

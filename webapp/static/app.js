@@ -1232,18 +1232,21 @@ async function loadSettings() {
     const c = r.config;
     $('st-llm-provider').value = c.llm_provider;
     $('st-llm-thinking').value = c.llm_thinking || 'disabled';
+    $('st-deepseek-base').value = c.deepseek_base_url || '';
+    $('st-deepseek-model').value = c.deepseek_model || '';
     $('st-local-llm-base').value = c.local_llm_base_url;
     $('st-local-emb-base').value = c.local_embedding_base_url;
     $('st-external-emb-base').value = c.external_embedding_base_url;
     $('st-external-emb-model').value = c.external_embedding_model;
     $('st-external-rerank-base').value = c.external_rerank_base_url;
     $('st-external-rerank-model').value = c.external_rerank_model;
-    $('st-sensenova-model').textContent = c.sensenova_model;
+    const ds = r.deepseek || {};
+    $('st-deepseek-state').textContent = ds.configured ? '密钥已配置' : '未配置密钥，请求会降级为离线占位';
+    $('st-deepseek-state').style.color = ds.configured ? 'var(--success)' : 'var(--danger)';
     $('st-emb-provider').value = c.embedding_provider;
     $('st-rerank-provider').value = c.rerank_provider;
     fillModelSelect('st-local-llm-model', r.local.models, c.local_llm_model);
     fillModelSelect('st-local-emb-model', r.local.models, c.local_embedding_model);
-    fillModelSelect('st-discovery-model', (r.discovery || {}).models, c.discovery_model);
     // 三路取证开关
     $('st-route-vector').value = c.rag_route_vector || 'on';
     $('st-route-graph').value = c.rag_route_graph || 'off';
@@ -1280,9 +1283,9 @@ function fillModelSelect(id, models, current) {
 }
 function onLlmProviderChange() {
   const v = $('st-llm-provider').value;
+  $('st-deepseek-box').classList.toggle('hidden', v !== 'deepseek');
   $('st-local-llm-box').classList.toggle('hidden', v !== 'local');
-  $('st-external-box').classList.toggle('hidden', v !== 'sensenova');
-  $('st-discovery-box').classList.toggle('hidden', v !== 'discovery');
+  $('st-offline-note').style.display = v === 'offline' ? '' : 'none';
 }
 function onEmbProviderChange() {
   const v = $('st-emb-provider').value;
@@ -1306,9 +1309,10 @@ async function saveSettings() {
   const patch = {
     llm_provider: $('st-llm-provider').value,
     llm_thinking: $('st-llm-thinking').value,
+    deepseek_base_url: $('st-deepseek-base').value.trim(),
+    deepseek_model: $('st-deepseek-model').value.trim(),
     local_llm_base_url: $('st-local-llm-base').value.trim(),
     local_llm_model: $('st-local-llm-model').value.trim(),
-    discovery_model: $('st-discovery-model').value.trim(),
     embedding_provider: $('st-emb-provider').value,
     local_embedding_base_url: $('st-local-emb-base').value.trim(),
     local_embedding_model: $('st-local-emb-model').value.trim(),

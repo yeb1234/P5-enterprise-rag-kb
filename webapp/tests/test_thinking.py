@@ -78,8 +78,10 @@ def test_settings_rejects_invalid_thinking_value():
 # 装配层
 # --------------------------------------------------------------------------
 def _cfg(thinking="disabled"):
-    return {**settings.DEFAULTS, "llm_provider": "discovery",
-            "discovery_model": "deepseek-v4.1-flash-1017",
+    # 用内网渠道：它照旧下发 thinking 字段，正好验证档位传播；
+    # deepseek 官方渠道有意不发该字段（见 test_providers.test_deepseek_provider_uses_env）。
+    return {**settings.DEFAULTS, "llm_provider": "local",
+            "local_llm_model": "m1",
             "llm_thinking": thinking}
 
 
@@ -99,11 +101,11 @@ def test_get_llm_propagates_thinking_mode(monkeypatch):
 def test_model_label_and_thinking_mode_label(monkeypatch):
     """档位单独给一个 label，不污染 get_model_label()。"""
     monkeypatch.setattr(settings, "get_all", lambda: _cfg("disabled"))
-    assert providers.get_model_label() == "deepseek-v4.1-flash-1017"
+    assert providers.get_model_label() == "local:m1"
     assert providers.get_thinking_mode() == "低思考 · 快速"
     monkeypatch.setattr(settings, "get_all", lambda: _cfg("enabled"))
     assert providers.get_thinking_mode() == "完整推理"
-    assert providers.get_model_label() == "deepseek-v4.1-flash-1017"
+    assert providers.get_model_label() == "local:m1"
 
 
 def test_thinking_does_not_change_embedding_cache_key():

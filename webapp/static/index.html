@@ -846,7 +846,7 @@
       <!-- ---------- 模型设置（仅 admin） ---------- -->
       <section id="view-settings" class="hidden">
         <div class="page-head">
-          <div><h2>模型设置</h2><p>切换 LLM / 向量 / 重排提供者：本地 LM Studio、外部 DeepSeek 或离线占位。保存即时生效，无需重启。</p></div>
+          <div><h2>模型设置</h2><p>LLM 只保留两条真实渠道：DeepSeek 官方 API、内网 LM Studio。保存即时生效，无需重启。</p></div>
           <div class="head-actions"><button class="btn btn-sm" onclick="loadSettings()">刷新</button></div>
         </div>
 
@@ -855,10 +855,9 @@
             <div class="section-title">LLM 生成</div>
             <div class="field"><label>提供者</label>
               <select id="st-llm-provider" class="select" onchange="onLlmProviderChange()">
-                <option value="discovery">外部 DeepSeek（Intern-AI Discovery 网关）</option>
-                <option value="sensenova">外部 DeepSeek（Sensenova 代理）</option>
-                <option value="local">本地 LM Studio</option>
-                <option value="offline">离线占位</option>
+                <option value="deepseek">DeepSeek 官方 API</option>
+                <option value="local">内网 LM Studio</option>
+                <option value="offline">离线占位（降级）</option>
               </select>
             </div>
             <div class="field"><label>推理强度</label>
@@ -867,19 +866,17 @@
                 <option value="enabled">完整推理（慢，先输出思考过程）</option>
               </select>
             </div>
-            <p class="muted small" data-i18n="V4.1 系列默认会先输出思考过程；检索问答要低延迟，默认在请求里显式关闭。该字段经实测生效：推理 token 从 55 降到 0，耗时约减半；网关元数据里的布尔 reasoning 参数实测无效。">V4.1 系列默认会先输出思考过程；检索问答要低延迟，默认在请求里显式关闭。该字段经实测生效：推理 token 从 55 降到 0，耗时约减半；网关元数据里的布尔 reasoning 参数实测无效。</p>
-            <div id="st-discovery-box">
-              <div class="field"><label>网关模型</label>
-                <select id="st-discovery-model" class="select"></select>
-              </div>
-              <p class="muted small" style="margin:0">同一 key 下多模型可切（deepseek / glm / kimi / minimax / qwen / vision），密钥在 <code>.env</code> 的 <code>DISCOVERY_API_KEY</code>。</p>
+            <div id="st-deepseek-box">
+              <div class="field"><label>DeepSeek 端点</label><input id="st-deepseek-base" class="input" placeholder="https://api.deepseek.com" /></div>
+              <div class="field"><label>模型</label><input id="st-deepseek-model" class="input" placeholder="deepseek-flash" /></div>
+              <p class="muted small" style="margin:0">密钥在 <code>.env</code> 的 <code>DEEPSEEK_API_KEY</code>，不落库、不下发前端。 <span id="st-deepseek-state" class="muted small"></span></p>
             </div>
             <div id="st-local-llm-box">
-              <div class="field"><label>本地端点</label><input id="st-local-llm-base" class="input" placeholder="http://127.0.0.1:1234/v1" /></div>
-              <div class="field"><label>本地模型</label><select id="st-local-llm-model" class="select"></select></div>
+              <div class="field"><label>内网端点</label><input id="st-local-llm-base" class="input" placeholder="http://127.0.0.1:1234/v1" /></div>
+              <div class="field"><label>内网模型</label><select id="st-local-llm-model" class="select"></select></div>
               <p class="muted small" style="margin:0">提示：Qwen3 系列是推理模型，正文可能为空；建议选非推理的 coder 模型。</p>
             </div>
-            <div id="st-external-box" class="muted small">外部模型：<b id="st-sensenova-model">—</b>；密钥在 <code>.env</code>，不落库、不下发前端。</div>
+            <p class="muted small" id="st-offline-note" style="margin:0;display:none">离线占位：不外发任何请求，只用检索结果拼装答案，用于无网络/无密钥演示。</p>
             <div class="btns" style="margin-top:8px"><button class="btn btn-sm" onclick="testProvider('llm')">测试连接</button></div>
             <div id="st-llm-result" class="muted small"></div>
           </div>

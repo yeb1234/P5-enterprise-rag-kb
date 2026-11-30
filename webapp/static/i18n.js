@@ -529,18 +529,18 @@
       'Real APIs, UI framework, multi-tenant row-level permissions, load tests, quality baselines, physical isolation.',
 
     /* ---- 模型设置 ---- */
-    '切换 LLM / 向量 / 重排提供者：本地 LM Studio、外部 DeepSeek 或离线占位。保存即时生效，无需重启。':
-      'Switch LLM / embedding / rerank providers: local LM Studio, external DeepSeek, or offline stub. Applies immediately.',
+    'LLM 只保留两条真实渠道：DeepSeek 官方 API、内网 LM Studio。保存即时生效，无需重启。':
+      'LLM keeps only two real channels: DeepSeek official API and intranet LM Studio. Applies immediately.',
     'LLM 生成': 'LLM generation',
-    '外部 DeepSeek（Intern-AI Discovery 网关）': 'External DeepSeek (Intern-AI Discovery gateway)',
-    '外部 DeepSeek（Sensenova 代理）': 'External DeepSeek (Sensenova proxy)',
+    'DeepSeek 官方 API': 'DeepSeek official API',
+    '内网 LM Studio': 'Intranet LM Studio',
+    'DeepSeek 端点': 'DeepSeek endpoint',
+    '模型': 'Model',
+    '离线占位（降级）': 'Offline stub (fallback)',
     '本地 LM Studio': 'Local LM Studio',
     '离线占位': 'Offline stub',
-    '网关模型': 'Gateway model',
-    '同一 key 下多模型可切（deepseek / glm / kimi / minimax / qwen / vision），密钥在':
-      'Multiple models on one key (deepseek / glm / kimi / minimax / qwen / vision); key stored in',
-    '本地端点': 'Local endpoint',
-    '本地模型': 'Local model',
+    '内网端点': 'Intranet endpoint',
+    '内网模型': 'Intranet model',
     '提示：Qwen3 系列是推理模型，正文可能为空；建议选非推理的 coder 模型。':
       'Tip: Qwen3 series are reasoning models and may return an empty body; prefer a non-reasoning coder model.',
     '外部模型：': 'External model: ',
