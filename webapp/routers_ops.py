@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
 
-from webapp import db, queue, rag
+from webapp import db, perf, queue, rag
 from webapp.deps import get_current_user, require_admin
 
 router = APIRouter(prefix="/api", tags=["ops"])
@@ -84,6 +84,19 @@ def overview(user: dict = Depends(get_current_user)):
         "system": queue.get_busy_state(),
         "admin": extra,
     }
+
+
+@router.get("/system/latency")
+def system_latency(kind: str | None = Query(None, description="chat / retrieve；缺省返回全部"),
+                   window: int = Query(200, ge=10, le=500),
+                   _: dict = Depends(require_admin)):
+    """链路耗时分位表：回答「最近一批请求稳不稳」，不回答「这一次慢在哪」。
+
+    这一次的分段在 `/api/chat/stream` 的 `done.timings` 里，两个视角别混：
+    单次看阶段占比，聚合看尾部（p95/p99）。只给 admin：耗时分段会暴露内部实现，
+    包括哪一路检索在拖后腿。
+    """
+    return perf.report(kind=kind, window=window)
 
 
 @router.get("/search/preview")

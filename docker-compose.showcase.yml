@@ -24,6 +24,12 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     image: kb-webapp:dev
     container_name: kb-webapp
+    # 多 worker：单进程受 GIL 限制，一条 2337 token 的回答要写 2337 个 SSE 帧，
+    # 并发上来后这些写操作在一个进程里排队。压测实测 1 worker 时并发 1→16
+    # RPS 恒定在 0.95，加 worker 才真正涨。
+    # 代价：进程内状态（perf 环形缓冲）变成每 worker 一份，
+    # /api/system/latency 只能看到单个 worker 的样本——这是刻意的取舍，不是 bug。
+    command: python -m uvicorn webapp.main:app --host 0.0.0.0 --port 8765 --workers ${WEBAPP_WORKERS:-2}
     ports:
       - "127.0.0.1:8765:8765"
     environment:

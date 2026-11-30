@@ -164,6 +164,8 @@
 | [`troubleshooting.md`](troubleshooting.md) | 调试记录：埋点接了却看不见、端口错配、限流写脏数据、评测集解析 bug、缓存命中恒零、Langfuse v4 迁移四坑等 26 个坑的根因与修法 |
 | [`rate-limit-and-security-review.md`](rate-limit-and-security-review.md) | 限流设计与多部门权限安全复核 |
 | [`security-hardening.md`](security-hardening.md) | 安全加固落地：代码执行沙盒的四道隔离与实测、容器资源闸、Agent 步数与循环闸、密钥与数据库最小权限 |
+| [`perf/latency-report.md`](perf/latency-report.md) | 链路耗时与容量：单请求分段、并发曲线、worker 拐点，含改前改后实测与原始 JSON |
+| [`rbac-decision.md`](rbac-decision.md) | RBAC 选型：Casbin / OPA / OpenFGA 为什么不装、判定点现状、触发条件与接缝设计 |
 | [`frontend-audit.md`](frontend-audit.md) | 两套前端全面检查报告 |
 
 ## 六、变更记录与 PR

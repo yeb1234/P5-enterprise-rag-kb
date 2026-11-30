@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from guardrails import RULE_VERSION, default as guard_default
-from webapp import conversational, db, rag, security, tracer
+from webapp import conversational, db, perf, rag, security, tracer
 from webapp.deps import get_current_user
 from webapp.schemas import ChatIn
 
@@ -112,13 +112,23 @@ async def chat_stream(
     ctx_box: dict = {}
 
     async def _body():
+        # 分段计时：从进函数第一行开始算，所以 total 是用户真正等的那个数
+        # （含历史加载、检索、生成、落库），stages 只解释它花在哪。
+        timer = perf.StageTimer("chat")
+        # 检索内部分段（recall / rerank / post），由 rag.retrieve 填，这里只负责带出去
+        r_timings: dict = {}
         # 断线续传时这一轮早已落库、也早已检索过，不必重新加载历史再改写一遍
         history = [] if body.resume_from > 0 else _load_history(conv_id, user["id"])
 
         # 先用原问题检索。多数追问靠词法+向量也能兜住（「那个鼠标」往往还是命中鼠标手册），
         # 把改写挡在检索前面，等于让每一句追问都多等几秒换一个未必更好的结果。
         # 所以改写是「检索兜不住时的补丁」，只在命中不足时才动用。
-        retrieved = rag.retrieve(body.question)
+        #
+        # 检索是同步的（查库 + 向量打分），必须丢进线程池：直接在协程里调会阻塞事件循环，
+        # 单副本下所有并发请求串行排队——压测里表现为「并发 1→8，p95 从 200ms 涨到 800ms」。
+        with timer.stage("retrieve"):
+            with rag.capture_timings(r_timings):
+                retrieved = await asyncio.to_thread(rag.retrieve, body.question)
         ask_query = body.question
         rw_mode, rw_note = "skip", f"原问题检索命中 {len(retrieved)} 条，未改写"
 
@@ -126,7 +136,8 @@ async def chat_stream(
                 and conversational.needs_context(body.question, history)):
             cand, mode, note = conversational.condense(body.question, history)
             if cand and cand != body.question:
-                retried = rag.retrieve(cand)
+                with timer.stage("retrieve_rewrite"):
+                    retried = await asyncio.to_thread(rag.retrieve, cand)
                 # 只有改写真的多捞到东西才采用：改坏了要能退回原结果，
                 # 不能让一次糟糕的改写把本来能答的问题改没。
                 if len(retried) > len(retrieved):
@@ -184,29 +195,42 @@ async def chat_stream(
         # 否则断线续传 resume_from 的连续性契约会被打乱；被扣住的尾部由 done.tail 补齐。
         sr = g.stream()
         alive = True
-        for i, item in enumerate(rag.stream_answer(safe_question, safe_hits,
-                                                   body.resume_from, state,
-                                                   history=history)):
-            if await request.is_disconnected():
-                alive = False
-                break
-            safe_token = sr.push(item["token"])
-            full.append(safe_token)
-            yield (
-                "data: "
-                + json.dumps(
-                    {
-                        "index": item["index"],
-                        "token": safe_token,
-                        "degraded": item["degraded"],
-                        "degrade_reason": item["degrade_reason"],
-                    },
-                    ensure_ascii=False,
+        first_token_ms: float | None = None
+        gen_t0 = time.perf_counter()
+        try:
+            for i, item in enumerate(rag.stream_answer(safe_question, safe_hits,
+                                                       body.resume_from, state,
+                                                       history=history)):
+                if await request.is_disconnected():
+                    alive = False
+                    break
+                if first_token_ms is None:
+                    # 端到端首字：从进请求算到第一个正文 token。用户体感的就是这个数，
+                    # 不是「生成阶段耗时」——检索慢一样会让首字晚到。
+                    first_token_ms = timer.elapsed_ms()
+                safe_token = sr.push(item["token"])
+                full.append(safe_token)
+                yield (
+                    "data: "
+                    + json.dumps(
+                        {
+                            "index": item["index"],
+                            "token": safe_token,
+                            "degraded": item["degraded"],
+                            "degrade_reason": item["degrade_reason"],
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n\n"
                 )
-                + "\n\n"
-            )
-            if i % 40 == 0:
-                yield ": ping\n\n"  # SSE 保活心跳
+                if i % 40 == 0:
+                    yield ": ping\n\n"  # SSE 保活心跳
+        finally:
+            timer.add("generate", (time.perf_counter() - gen_t0) * 1000)
+        if first_token_ms is not None:
+            # 时刻而非时长：TTFT 与 generate 是同一段时间里的两个刻度，
+            # 都算进阶段占比会把总时长重复计算一次。
+            timer.point("ttft", first_token_ms)
         tail = sr.flush()
         full.append(tail)
         answer = "".join(full)
@@ -224,6 +248,7 @@ async def chat_stream(
             usage = dict(state.get("usage") or {})
             # 参考内容预算的实况：这次真正给模型看了多少字符、裁了几条。
             context_fit = dict(state.get("context_fit") or {})
+            timings = timer.snapshot()
             yield _sse(
                 "done",
                 {
@@ -240,11 +265,25 @@ async def chat_stream(
                     # 预估成本：元、含峰谷与缓存折价。前端不必自己乘单价，
                     # 也不该把「预估」当账单——真实计费以供应商账单为准。
                     "cost": dict(state.get("cost") or {}),
+                    # 链路耗时：total 是用户等的墙钟，stages 解释它花在哪。
+                    # 前端只在调试面板展示，不进主回答气泡。
+                    "timings": timings,
                 },
             )
+            # 落库放到线程池：psycopg 是同步的，留在事件循环里等于给下一个请求加队。
+            with timer.stage("persist"):
+                await asyncio.to_thread(
+                    _persist, conv_id, user["id"], safe_question, answer,
+                    final_degraded, sources, body.resume_from)
+            # 汇总视图：单次 timings 只在 done 里，这里的环形缓冲给 /api/system/latency。
+            perf.record("chat", timings)
+            if r_timings:
+                perf.record("retrieve", {
+                    "total_ms": round(sum(r_timings.values()), 1),
+                    "stages": dict(r_timings),
+                })
             # 流正常收尾才落库；断线续传也会走到这里，靠 resume_from 避免重复写
-            _persist(conv_id, user["id"], safe_question, answer, final_degraded, sources,
-                     resume_from=body.resume_from)
+            # （上面已经在线程池里落过，这里不再重复调用）
             db.log_action(user["username"], user["role"], "chat", conv_id[:8],
                           f"retrieved={len(retrieved)}, sources={len(sources)}, "
                           f"degraded={final_degraded}, reason={final_reason}, "

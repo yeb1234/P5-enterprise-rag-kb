@@ -14,6 +14,8 @@ import os
 import re
 import time
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from webapp import db, pricing, providers, settings, tracer, vectorstore
@@ -48,6 +50,22 @@ RERANK_DEPTH = 20
 ADAPTIVE_RERANK_MARGIN = float(os.environ.get("WEBAPP_ADAPTIVE_RERANK_MARGIN", "0.05"))
 
 _TEXT_EXT = {".txt", ".md", ".csv", ".json", ".py", ".log", ".yaml", ".yml"}
+
+# 分段计时的接收槽。用 ContextVar 而不是给 retrieve 加必填参数：
+# 调用方签名保持 `retrieve(question)` 不变，测试里那些 `lambda q: [...]` 的桩
+# 不会被多出来的关键字打断；`asyncio.to_thread` 会把当前 context 拷进线程，
+# 所以「事件循环里设、线程池里读」这条路是通的。
+_TIMINGS_SINK: ContextVar[dict | None] = ContextVar("rag_timings", default=None)
+
+
+@contextmanager
+def capture_timings(sink: dict):
+    """在 with 块内的 retrieve 调用会把 recall / rerank / post 三段毫秒写进 sink。"""
+    token = _TIMINGS_SINK.set(sink)
+    try:
+        yield sink
+    finally:
+        _TIMINGS_SINK.reset(token)
 
 
 def _now() -> str:
@@ -1001,7 +1019,8 @@ def _trace_retrieve_out(hits):
                inputs=_trace_retrieve_in, outputs=_trace_retrieve_out)
 def retrieve(question: str, top_k: int = TOP_K, with_meta: bool = False,
              rerank_depth: int | None = RERANK_DEPTH,
-             routes: list[str] | None = None):
+             routes: list[str] | None = None,
+             timings: dict | None = None):
     """检索：**各路召回 → （多路时）融合 → 可选 rerank → 可选新鲜度重排**。
 
     - 只开向量（默认）：轻量词法门禁 → 向量排序，与 P5F v1.3.4 的路径一致；
@@ -1013,8 +1032,24 @@ def retrieve(question: str, top_k: int = TOP_K, with_meta: bool = False,
     重排只能在最终几条里换顺序；传大于 top_k 才能让重排真正影响入选。
     `routes` 是可选显式指定（给 MCP 工具端点这类调用方用）：None 仍走配置开关，
     传列表则只跑列表里的路，且非法值一律过滤掉；`[]` 表示全关。默认参数行为不变。
+
+    `timings` 是可选出参：传入一个 dict 就会填上 `recall` / `rerank` / `post`
+    三段毫秒数。不传则读 `capture_timings()` 设的 ContextVar；两者都没有就一行不写、
+    不做任何额外计时——默认路径零成本。
+    分段粒度选粗不选细：embed / 查库 / 打分在 `recall` 里是串行的，
+    再往下切得到的数字会随实现细节漂，不适合当回归基线。
     """
     cfg = settings.get_all()
+    sink = timings if timings is not None else _TIMINGS_SINK.get()
+    _t = [time.perf_counter()]
+
+    def _mark(name: str) -> None:
+        if sink is None:
+            return
+        now = time.perf_counter()
+        sink[name] = round((now - _t[0]) * 1000, 1)
+        _t[0] = now
+
     emb = settings.effective_embedding(cfg)
     if routes is None:
         routes = settings.routes_on(cfg)
@@ -1031,6 +1066,7 @@ def retrieve(question: str, top_k: int = TOP_K, with_meta: bool = False,
                              "candidates": len(candidates), "mode": mode}
     else:
         candidates, mode, fallback_reason, reports, fusion_meta = _multi_route(question, cfg, routes)
+    _mark("recall")
 
     # rerank 候选池：单路按 rerank_depth 放宽；多路且开了重排再多留几倍给重排挑。
     depth = max(top_k, int(rerank_depth or top_k))
@@ -1069,6 +1105,7 @@ def retrieve(question: str, top_k: int = TOP_K, with_meta: bool = False,
             for h in hits:
                 h["score"] = round(h.get("_rerank", 0), 4)
             rerank_note = "applied:" + rp
+    _mark("rerank")
 
     # 候选池可能因 rerank_depth / 多路放宽过；最终一律只留 top_k，
     # 否则重排不可用时放宽的候选会原样漏到结果里，返回条数比 top_k 还多。
@@ -1103,6 +1140,7 @@ def retrieve(question: str, top_k: int = TOP_K, with_meta: bool = False,
     }
     if routes is not None and not routes:
         meta["note"] = "routes=[] 显式关闭全部检索路，返回空结果"
+    _mark("post")
     return (out, meta) if with_meta else out
 
 
