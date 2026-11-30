@@ -31,7 +31,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
-from webapp import db, providers, rag
+from webapp import db, modelstring, providers, rag
 from webapp.deps import get_current_user
 
 router = APIRouter(prefix="/api/docai", tags=["docai"])
@@ -632,6 +632,52 @@ async def analyze(file: UploadFile = File(...), user: dict = Depends(get_current
         except Exception as exc:
             overlay["note"] = f"图片回显失败（{type(exc).__name__}）"
 
+    # ---- ⑤ 型号提取：文本层与解析产物交叉校验 ----
+    # 依据 docs/model-recall-convergence.md 的实测：文本层字符 100% 保真但会丢表格结构，
+    # MinerU 结构好但会吞占位符（N5□06-131 认成 N506-131，召回从 100% 掉到 10%）。
+    # 两条来源都抽，取并集，并显式列出「只在文本层出现」的那些——那正是解析器弄丢的。
+    model_info: dict = {"count": 0, "items": [], "sources": {}, "note": ""}
+    if is_pdf:
+        layer_text = ""
+        try:
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(data))
+            layer_text = "\n".join((p.extract_text() or "") for p in reader.pages)
+        except Exception:
+            layer_text = ""
+        layer_models = modelstring.models_in(layer_text)
+        parser_models = modelstring.models_in(markdown)
+        merged = list(dict.fromkeys(layer_models + parser_models))
+        only_layer = [m for m in layer_models if m not in parser_models]
+        if only_layer:
+            lost = "、".join(only_layer[:6])
+            note = (f"文本层 {len(layer_models)} 个 / 解析产物 {len(parser_models)} 个，"
+                    f"合并去重 {len(merged)} 个。其中 {len(only_layer)} 个只在文本层出现，"
+                    f"解析产物把它们弄丢了：{lost}")
+        elif merged:
+            note = (f"文本层 {len(layer_models)} 个 / 解析产物 {len(parser_models)} 个，"
+                    f"合并去重 {len(merged)} 个，两条来源一致。")
+        else:
+            note = "没有识别到像型号的字符串。"
+        model_info = {
+            "count": len(merged),
+            "items": merged[:80],
+            "sources": {"text_layer": len(layer_models), "parser": len(parser_models),
+                        "only_in_layer": len(only_layer)},
+            "note": note,
+        }
+    else:
+        got = modelstring.models_in(markdown)
+        model_info = {
+            "count": len(got),
+            "items": got[:80],
+            "sources": {"vision": len(got)},
+            "note": ("图片没有文本层，型号只能来自视觉模型的描述，没法交叉校验；"
+                     "要更高保真得先把它当文档过一遍 OCR。" if got
+                     else "视觉描述里没有出现像型号的字符串。"),
+        }
+
     report = {
         "file": {"name": name, "bytes": len(data),
                  "kind": "pdf" if is_pdf else "image", "mime": mime},
@@ -639,6 +685,7 @@ async def analyze(file: UploadFile = File(...), user: dict = Depends(get_current
         "total_ms": sum(s["ms"] for s in stages),
         "stages": stages,
         "overlay": overlay,
+        "models": model_info,
         "markdown": markdown[:12000],
     }
 
