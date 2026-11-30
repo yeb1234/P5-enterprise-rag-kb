@@ -19,7 +19,7 @@ def test_retrieval_empty_degrades():
 
 def test_model_error_degradation(monkeypatch):
     class Boom(providers.LLMProvider):
-        def stream(self, q, r, usage_sink=None, fit_meta=None):
+        def stream(self, q, r, usage_sink=None, fit_meta=None, history=None):
             raise RuntimeError("model down")
 
     monkeypatch.setattr(providers, "get_llm", lambda: Boom())
@@ -35,7 +35,7 @@ def test_quota_exceeded_maps_to_own_reason(monkeypatch):
     """额度耗尽与普通报错分开：提示不同，且不暗示「等会儿重试就好」。"""
 
     class Quota(providers.LLMProvider):
-        def stream(self, q, r, usage_sink=None, fit_meta=None):
+        def stream(self, q, r, usage_sink=None, fit_meta=None, history=None):
             raise RuntimeError("quota_exceeded: 网关额度或墨点已用尽")
 
     monkeypatch.setattr(providers, "get_llm", lambda: Quota())
@@ -50,7 +50,7 @@ def test_stream_interrupted_does_not_append_fallback(monkeypatch):
     """已吐出正文后才中断：不把降级文案拼到真答案后面。"""
 
     class Half(providers.LLMProvider):
-        def stream(self, q, r, usage_sink=None, fit_meta=None):
+        def stream(self, q, r, usage_sink=None, fit_meta=None, history=None):
             yield "已经生成的"
             yield "部分回答"
             raise RuntimeError("conn reset")
@@ -74,7 +74,7 @@ def test_empty_model_output_degrades(monkeypatch):
     """模型正常收尾但零正文（如推理模型只吐 reasoning_content）不能给空白回答。"""
 
     class Silent(providers.LLMProvider):
-        def stream(self, q, r, usage_sink=None, fit_meta=None):
+        def stream(self, q, r, usage_sink=None, fit_meta=None, history=None):
             return iter(())  # 一个 token 都没有
 
     monkeypatch.setattr(providers, "get_llm", lambda: Silent())

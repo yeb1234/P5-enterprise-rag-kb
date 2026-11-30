@@ -1245,13 +1245,18 @@ def _llm_gen_cost(n, a, kw):
     usage=_llm_gen_usage,
     cost=_llm_gen_cost,
 )
-def stream_answer(question: str, retrieved: list[dict], resume_from: int = 0, state: dict | None = None):
+def stream_answer(question: str, retrieved: list[dict], resume_from: int = 0,
+                  state: dict | None = None, history: list[dict] | None = None):
     """生成器：逐 token 产出，支持断线重放（resume_from 跳过已发 token）。
 
     - 检索为空 → 永远用离线诚实话术（不调真实模型，避免编造），degraded=retrieval_empty；
     - 检索命中 → 交给当前 LLM 提供者流式生成（离线占位或真实 DeepSeek）；
     - 真实模型抛错（429 限流 / 超时 / 5xx）→ 优雅降级为离线拼接回答，
       不中断 SSE 流，degraded=model_error；state 回传最终降级状态供落库与 done 事件使用。
+
+    `history` 是最近几轮对话（role/content），只用于理解「它 / 那个 / 刚才」这类指代，
+    在 prompt 里明确标注「不是知识依据」。注意它**不参与检索**——
+    检索用的问句已经在 conversational.condense() 里改写过了。
     """
     if state is None:
         state = {}
@@ -1272,7 +1277,8 @@ def stream_answer(question: str, retrieved: list[dict], resume_from: int = 0, st
     try:
         for i, tok in enumerate(provider.stream(question, retrieved,
                                                 usage_sink=usage_sink,
-                                                fit_meta=fit_meta)):
+                                                fit_meta=fit_meta,
+                                                history=history)):
             if i < resume_from:
                 continue
             emitted += 1

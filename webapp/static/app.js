@@ -471,7 +471,7 @@ async function sendChat() {
   $('chat-q').value = '';
   S.streaming = true;
   $('chat-send').disabled = true;
-  appendMsg('user', q);
+  const userMsg = appendMsg('user', q);
   S.msgCount++;
   const bot = appendMsg('bot', '');
   bot.bubble.innerHTML = '<span class="cursor-blink"></span>';
@@ -519,6 +519,15 @@ async function sendChat() {
             convId = obj.conversation_id;
             S.conversationId = convId;
             $('conv-id').textContent = convId.slice(0, 8) + '…';
+            // 指代消解是「系统替你补全了一句话」，必须让用户看见改成了什么：
+            // 改对了是贴心，改错了用户能立刻纠正，藏在日志里就变成静默篡改。
+            if (obj.rewrite && obj.rewrite.mode === 'llm' && userMsg) {
+              const chip = document.createElement('div');
+              chip.className = 'rewrite-chip';
+              chip.innerHTML = `<span class="rw-k">按上下文理解为</span> ${esc(obj.rewrite.query)}`;
+              userMsg.body.appendChild(chip);
+              $('chat-log').scrollTop = $('chat-log').scrollHeight;
+            }
             // 流式过程中先渲染已命中的来源，让用户实时看到回答依据
             if (obj.sources && obj.sources.length) { lastSources = obj.sources; ensureSources(bot); renderSources(bot.sourcesEl, obj.sources); }
             if (obj.degraded) { degrade = true; if (obj.degrade_reason) reason = obj.degrade_reason; }

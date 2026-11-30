@@ -140,10 +140,13 @@ class LLMProvider:
 
     def stream(self, question: str, retrieved: list[dict],
                usage_sink: dict | None = None,
-               fit_meta: dict | None = None) -> Iterator[str]:
+               fit_meta: dict | None = None,
+               history: list[dict] | None = None) -> Iterator[str]:
         """`usage_sink` 是可选的出参容器：流式响应拿不到返回值，
         用量只能通过它带回去（命中率要靠它，否则永远是「未埋点」）。
-        `fit_meta` 同理，带回「参考内容被裁掉了多少」。"""
+        `fit_meta` 同理，带回「参考内容被裁掉了多少」。
+        `history` 是最近几轮对话（role/content），只用于理解指代，
+        实现方可以选择忽略（离线占位就忽略）。"""
         raise NotImplementedError
 
     def chat(self, question: str, retrieved: list[dict],
@@ -165,7 +168,8 @@ class OfflineLLMProvider(LLMProvider):
 
     def stream(self, question: str, retrieved: list[dict],
                usage_sink: dict | None = None,
-               fit_meta: dict | None = None) -> Iterator[str]:
+               fit_meta: dict | None = None,
+               history: list[dict] | None = None) -> Iterator[str]:
         if usage_sink is not None:
             usage_sink.update({"prompt_tokens": 0, "completion_tokens": 0,
                                "cached_tokens": 0, "cache_miss_tokens": 0,
@@ -390,7 +394,8 @@ class OpenAILikeLLMProvider(LLMProvider):
     )
 
     def _messages(self, question: str, retrieved: list[dict],
-                  fit_meta: dict | None = None) -> list[dict]:
+                  fit_meta: dict | None = None,
+                  history: list[dict] | None = None) -> list[dict]:
         # 顺序刻意是「参考 → 问题」而不是反过来：
         # 缓存只认 messages 第一段（system）里的固定前缀，user 里的长上下文基本不参与，
         # 但把稳定的片段排在前面、问题放在最末，至少不会让变化的问题把这之前的 token 全废掉，
@@ -402,25 +407,48 @@ class OpenAILikeLLMProvider(LLMProvider):
         for i, item in enumerate(items, 1):
             ctx.append(f"[参考 {i} · {item['doc_title']}]\n{item['text'].strip()}")
         system = self.SYSTEM_PROMPT
+
+        # 对话历史放在参考内容**之前**，并且明说它不是知识依据。
+        # 不放最后：最后是「本轮问题」，模型在生成位置附近看到的应该是问题本身。
+        # 为什么必须加那句免责：模型很容易把上一轮自己说过的话当资料复述，
+        # 多轮下来就成了自我引用，越聊越偏离知识库。
+        hist_block = ""
+        if history:
+            rows = []
+            for h in history[-6:]:
+                role = "用户" if h.get("role") == "user" else "助手"
+                text = (h.get("content") or "").strip().replace("\n", " ")
+                if not text:
+                    continue
+                if len(text) > 200:
+                    text = text[:200] + "…"
+                rows.append(f"{role}：{text}")
+            if rows:
+                hist_block = ("【对话历史（仅用于理解指代，不是知识依据，不得据此作答）】\n"
+                              + "\n".join(rows) + "\n\n")
+
         if ctx:
-            user = ("【参考内容】\n" + "\n\n".join(ctx)
+            user = (hist_block + "【参考内容】\n" + "\n\n".join(ctx)
                     + "\n\n【用户问题】\n" + question)
         else:
-            user = "【参考内容】\n（当前知识库无可用参考内容）\n\n【用户问题】\n" + question
+            user = (hist_block + "【参考内容】\n（当前知识库无可用参考内容）"
+                    + "\n\n【用户问题】\n" + question)
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
     def stream(self, question: str, retrieved: list[dict],
                usage_sink: dict | None = None,
-               fit_meta: dict | None = None) -> Iterator[str]:
+               fit_meta: dict | None = None,
+               history: list[dict] | None = None) -> Iterator[str]:
         # 个别模型（如 minimax-m3）把思考过程以 <mm:think>…</mm:think> 内联在 content 里，
         # 必须剥掉，否则用户会看到一堆英文思考。
         yield from _filter_inline_think(
-            self._stream_raw(question, retrieved, usage_sink, fit_meta))
+            self._stream_raw(question, retrieved, usage_sink, fit_meta, history))
 
     def _stream_raw(self, question: str, retrieved: list[dict],
                     usage_sink: dict | None = None,
-                    fit_meta: dict | None = None) -> Iterator[str]:
-        messages = self._messages(question, retrieved, fit_meta)
+                    fit_meta: dict | None = None,
+                    history: list[dict] | None = None) -> Iterator[str]:
+        messages = self._messages(question, retrieved, fit_meta, history)
         payload = {"model": self.model, "messages": messages, "stream": True,
                    "temperature": 0.3,
                    # 不开这个，流式响应**不会**返回 usage，缓存命中率永远是未知

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from guardrails import RULE_VERSION, default as guard_default
-from webapp import db, rag, security, tracer
+from webapp import conversational, db, rag, security, tracer
 from webapp.deps import get_current_user
 from webapp.schemas import ChatIn
 
@@ -112,8 +112,34 @@ async def chat_stream(
     ctx_box: dict = {}
 
     async def _body():
-        # 检索必须用原文：脱敏后的问题会破坏词法召回，顺序是「先检索、后脱敏」。
+        # 断线续传时这一轮早已落库、也早已检索过，不必重新加载历史再改写一遍
+        history = [] if body.resume_from > 0 else _load_history(conv_id, user["id"])
+
+        # 先用原问题检索。多数追问靠词法+向量也能兜住（「那个鼠标」往往还是命中鼠标手册），
+        # 把改写挡在检索前面，等于让每一句追问都多等几秒换一个未必更好的结果。
+        # 所以改写是「检索兜不住时的补丁」，只在命中不足时才动用。
         retrieved = rag.retrieve(body.question)
+        ask_query = body.question
+        rw_mode, rw_note = "skip", f"原问题检索命中 {len(retrieved)} 条，未改写"
+
+        if (len(retrieved) < conversational.REWRITE_TRIGGER
+                and conversational.needs_context(body.question, history)):
+            cand, mode, note = conversational.condense(body.question, history)
+            if cand and cand != body.question:
+                retried = rag.retrieve(cand)
+                # 只有改写真的多捞到东西才采用：改坏了要能退回原结果，
+                # 不能让一次糟糕的改写把本来能答的问题改没。
+                if len(retried) > len(retrieved):
+                    retrieved, ask_query = retried, cand
+                    rw_mode, rw_note = mode, note
+                else:
+                    rw_mode = "skip"
+                    rw_note = f"改写后未多命中（{len(retried)} 条），保留原检索"
+            else:
+                rw_mode, rw_note = mode, note
+
+        ctx_box["rewrite"] = {"mode": rw_mode, "note": rw_note,
+                              "original": body.question, "query": ask_query}
         degraded = len(retrieved) == 0
         degrade_reason = "retrieval_empty" if degraded else None
         state = {"degraded": degraded, "degrade_reason": degrade_reason}
@@ -142,6 +168,14 @@ async def chat_stream(
                 "degraded": degraded,
                 "degrade_reason": degrade_reason,
                 "resume_from": body.resume_from,
+                # 指代消解结果：让用户能看见「系统把你的话理解成了什么」。
+                # 改错了用户能立刻发现并纠正，比藏在日志里强。
+                "rewrite": {
+                    "mode": rw_mode,
+                    "note": rw_note,
+                    "original": body.question,
+                    "query": ask_query,
+                },
             },
         )
         full: list[str] = []
@@ -150,7 +184,9 @@ async def chat_stream(
         # 否则断线续传 resume_from 的连续性契约会被打乱；被扣住的尾部由 done.tail 补齐。
         sr = g.stream()
         alive = True
-        for i, item in enumerate(rag.stream_answer(safe_question, safe_hits, body.resume_from, state)):
+        for i, item in enumerate(rag.stream_answer(safe_question, safe_hits,
+                                                   body.resume_from, state,
+                                                   history=history)):
             if await request.is_disconnected():
                 alive = False
                 break
@@ -206,8 +242,9 @@ async def chat_stream(
                     "cost": dict(state.get("cost") or {}),
                 },
             )
-            # 流正常收尾才落库；断线续传也会走到这里，靠 conv_id 去重避免重复写
-            _persist(conv_id, user["id"], safe_question, answer, final_degraded, sources)
+            # 流正常收尾才落库；断线续传也会走到这里，靠 resume_from 避免重复写
+            _persist(conv_id, user["id"], safe_question, answer, final_degraded, sources,
+                     resume_from=body.resume_from)
             db.log_action(user["username"], user["role"], "chat", conv_id[:8],
                           f"retrieved={len(retrieved)}, sources={len(sources)}, "
                           f"degraded={final_degraded}, reason={final_reason}, "
@@ -285,17 +322,46 @@ async def chat_stream(
     )
 
 
+def _load_history(conv_id: str, user_id: str, limit: int = 6) -> list[dict]:
+    """取本会话最近几轮对话，供指代消解与生成参考。
+
+    - 按 user_id 过滤：conv_id 来自请求体，不校验就等于允许读别人会话的历史；
+    - 先倒序取 limit 条再反转，保证拿到的是「最近」而不是「最早」；
+    - 任何异常都返回空列表：历史读不到不该让整条问答挂掉，退化成单轮独立问答。
+    """
+    if not conv_id:
+        return []
+    try:
+        conn = db.get_conn()
+        try:
+            rows = conn.execute(
+                "SELECT role, content FROM chat_logs "
+                "WHERE conversation_id=? AND user_id=? "
+                "ORDER BY created_at DESC LIMIT ?",
+                (conv_id, user_id, limit),
+            ).fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        return []
+    return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+
 def _persist(conv_id: str, user_id: str, question: str, answer: str, degraded: bool,
-             sources: list[dict] | None = None) -> None:
+             sources: list[dict] | None = None, resume_from: int = 0) -> None:
+    """落一轮问答。
+
+    幂等靠 `resume_from`：断线续传时 >0，这一轮早就写过，跳过；
+    正常收尾时 =0，照写。
+
+    不要再用「该会话里已有 user 消息就跳过」当幂等键——那是按**会话**去重，
+    多轮里第二问起全部丢失，历史表里只剩第一轮，
+    `_load_history()` 拿不到上文，指代消解也就无从谈起。
+    """
+    if resume_from > 0:
+        return
     conn = db.get_conn()
     try:
-        # 幂等：断线续传可能多次收尾，同一会话只落一次用户/助手消息
-        exists = conn.execute(
-            "SELECT 1 FROM chat_logs WHERE conversation_id=? AND role='user' LIMIT 1",
-            (conv_id,),
-        ).fetchone()
-        if exists:
-            return
         now = _now()
         conn.execute(
             "INSERT INTO chat_logs(id,conversation_id,user_id,role,content,degraded,created_at)"
