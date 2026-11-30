@@ -303,6 +303,28 @@ $ docker logs kb-webapp | grep e3c0cb9a
 user 消息里的长上下文**基本不参与缓存**。用官方 DeepSeek 对照跑过：769 token 的固定 system 能命中
 635（82.6%），同样的内容放 user 里命中 0。所以「哪些内容该进 system」不是风格问题，是成本问题。
 
+## v1.6.1 · 2026-11-30 · Langfuse 补齐 token 与预估成本
+
+> 现象：trace 有、耗时对、树也能下钻，但 token 列空、成本恒为 0、列表里全是
+> 「Unnamed trace」、点进去 Input/Output 是 null。问答本身完全正常，所以一直没人发现。
+
+| 日期 | 改进项 | 改动说明 | 影响范围 | 备注 |
+|---|---|---|---|---|
+| 2026-11-30 | **修「token 从没上报过」** | `stream_answer(question, retrieved, resume_from, state)` 里 state 是**第 4 个位置参数**，埋点却写死取 `a[2]`——拿到的是 `resume_from` 这个整数，`or {}` 之后永远是空字典。改为「关键字优先 + 按类型在位置参数里找」 | `webapp/rag.py`（`_gen_state`） | 这是 token 列为空的真根因，不是 SDK 问题 |
+| 2026-11-30 | **`webapp/pricing.py`** | 成本估算独立成模块：峰谷分时（工作日 9-12/14-18 翻倍）、缓存命中折价（0.02 vs 1 元/百万）、单价可用 `WEBAPP_PRICE_*` 覆盖 | `webapp/pricing.py`（新增） | 官方价目 2026-09-10 起生效；不让 Langfuse 按 model tier 算，因为它不认时钟 |
+| 2026-11-30 | **上报 `usage_details` / `cost_details`** | `traced_gen` 增加 `usage` / `cost` 取值函数；命中缓存单列 `input_cached_tokens`；`cost_details` 按分项上报 | `webapp/tracer.py`、`webapp/rag.py` | 命中 token 按全价算会把 0.0009 元虚报成 0.0022 元（2.4 倍） |
+| 2026-11-30 | **币种：报美元，看人民币** | Langfuse 成本列符号写死 `$`。`cost_details` 按 `WEBAPP_PRICE_USD_RATE`（默认 7.1）折美元；`done` 事件与 `metadata.cost_cny` 保留人民币 | `webapp/pricing.py`、`webapp/routers_chat.py` | 直接报元会把 `$0.0009` 读成美元，差 7 倍 |
+| 2026-11-30 | **trace 抬头用 ingestion 补** | SDK 5.2.0 无 `update_current_trace`，root span 因 StreamingResponse 的异步上下文没成为真正的根。改用官方 `trace-create`（同 id upsert）补 name/input/output/metadata | `webapp/tracer.py::update_trace`、`webapp/routers_chat.py` | 只补字段不动拓扑；3 秒超时，失败静默 |
+| 2026-11-30 | **`done` 事件带 cost** | SSE 收尾事件返回 `{total, usd, currency, peak, unit_prices}`，前端不必自己乘单价 | `webapp/routers_chat.py` | 明确标注「预估」，不是账单 |
+| 2026-11-30 | **测试与脚本** | `test_pricing.py` 11 项（峰谷边界、缓存拆分、环境变量覆盖、坏值回退）；`probe_langfuse_cost.py` 跑真实问答并回查四项字段 | `webapp/tests/test_pricing.py`、`scripts/probe_langfuse_cost.py` | 全量 **535 passed / 0 failed**（13 套件逐进程） |
+
+**这一轮最值得记住的一条**：可观测的失败大多是**静默**的。token 列为空、成本为 0，
+页面照样能打开、问答照样出字，看日志也没有一条报错。所以这类改动不能靠「看起来对」验收，
+必须回到 API 里读 `usageDetails` / `costDetails` / trace 抬头，缺一项就判失败——
+`scripts/probe_langfuse_cost.py` 就是把这个判据固定下来。
+
+---
+
 ## v1.6.0 · 2026-11-30 · 本地 MinerU 解析接入（表格 / 公式 / 扫描件）
 
 > 上一版 PDF 只读文本层，扫描件直接不可用、表格压成散字。这一版把解析换成**本地 MinerU 常驻服务**，

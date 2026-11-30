@@ -376,6 +376,40 @@ llm = providers.OpenAILikeLLMProvider(base, key, model, thinking_disabled=True)
 **怎么确认**：`SELECT prompt_tokens, cached_tokens FROM usage_events ORDER BY ts DESC LIMIT 5`，
 `cached_tokens` 不是恒 0。
 
+### 3.7 Langfuse 上 token 列空、成本恒为 0、trace 叫 Unnamed
+
+**症状**：trace 有、耗时对、树能下钻，但 token 显示不了、成本 `$0`，列表里全是
+`Unnamed trace`，点进去 Input/Output 是 null。问答完全正常。
+
+**根因有三个，叠在一起**：
+
+1. **取值取错了下标**。`stream_answer(question, retrieved, resume_from, state)` 里
+   `state` 是第 4 个位置参数，埋点却写死 `a[2]`——拿到的是 `resume_from` 这个整数，
+   `or {}` 之后永远是空字典。于是 `usage_details` 从来没被传过。
+2. **Langfuse 不会自己算 token**。不传 `usage_details` 它就没有 token；不传
+   `cost_details`、model 也没配价目，成本就是 0。这两项都不是「接上 SDK 就有」。
+3. **trace 抬头来自 OTel 的 root span**。`chat.stream` 建在 StreamingResponse 的
+   async 生成器里，父 span 不会被导出，于是它不算根，name / input / output 全空。
+
+**修法**：
+
+- 取值改成「关键字优先 + 按类型在位置参数里找」，不写死下标（`rag._gen_state`）；
+- `traced_gen` 增加 `usage` / `cost` 取值函数，收尾时上报 `usage_details` /
+  `cost_details`，命中缓存单列 `input_cached_tokens`；
+- 抬头用官方 ingestion 发 `trace-create`（同 id upsert）补 name / input / output。
+
+**别被 `$` 骗了**：Langfuse 的成本列符号写死 `$`，没有币种配置。把人民币直接塞进去，
+`$0.0009` 会被读成美元。本项目改成 `cost_details` 报美元（汇率折算），
+`metadata.cost_cny` 留人民币。
+
+**怎么确认**：不要看截图，回 API 读数——
+
+```powershell
+.\.venv\Scripts\python.exe scripts\probe_langfuse_cost.py
+```
+
+四项（`usageDetails` / `costDetails` / trace 名 / trace IO）任一缺失就以非零码退出。
+
 ## 四、评测数据：22% 的题被自己的解析器判了零分
 
 这一段是整轮里最值得记的——**第一次跑出来的 36.2% 是假的**。

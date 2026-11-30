@@ -158,3 +158,86 @@ def analyze_document(doc_id, trace_id=None): ...
 - **trace 名可能取到子节点**：一次上传的 trace 名有时显示成 `rag.analyze_document`
   而不是 `docs.upload`——Langfuse 用**最先入库**的 observation 命名 trace，
   后台线程先 flush 就会这样。不影响检索与下钻。
+  （问答链路已用 `trace-create` 显式改写抬头，见第十节。）
+
+## 十、token 与成本
+
+> 为什么单独写一节：Langfuse 的 token 列和成本列**不会自己长出来**。不传
+> `usage_details` / `cost_details`，UI 上就是一条空 trace——问答完全正常，
+> 报表全是 0，这种坏法是静默的，看日志发现不了。
+
+### 字段怎么对上
+
+| Langfuse 字段 | 我们的口径 | 说明 |
+|---|---|---|
+| `usage_details.input` | `prompt_tokens − cached_tokens` | **未命中**的输入 |
+| `usage_details.input_cached_tokens` | `cached_tokens` | 命中缓存的输入，单价便宜 50 倍 |
+| `usage_details.output` | `completion_tokens` | |
+| `usage_details.total` | `prompt + completion` | prompt 已含命中部分，不重复加 |
+| `cost_details.*` | 按单价算出的钱 | 美元口径，见下 |
+
+**为什么必须把缓存命中拆出来**：命中 0.02 元/百万、未命中 1 元/百万。
+把 2176 个命中 token 按全价计，单次问答会从 0.0009 元虚报成 0.0022 元——
+差了 2.4 倍，而且看趋势时会把「缓存生效」这个优化彻底抹掉。
+
+### 定价（2026-09-10 起，元 / 百万 token）
+
+| | 空闲时段 | 高峰时段 |
+|---|---:|---:|
+| 输入·命中缓存 | 0.02 | 0.04 |
+| 输入·未命中 | 1.0 | 2.0 |
+| 输出 | 4.0 | 8.0 |
+
+峰谷按**请求完成时刻**的北京时间判定：工作日 9:00–12:00、14:00–18:00 为高峰，
+其余时段与周末全天是空闲价。
+
+**为什么不让 Langfuse 按 model 价目表算**：它的 pricing tier 只按 token 数分档，
+不认时钟。落在它那里，晚高峰的调用会按闲时记，单条看着便宜、月度对不上账。
+所以金额在 `webapp/pricing.py` 算准再上报；Langfuse 的 model 定义只用来在 UI 上
+给模型挂个名（`deepseek-v4.1-flash-1017`，输入 1e-6 / 输出 4e-6 每 token）。
+
+### 币种：报美元，看人民币
+
+Langfuse 的成本列符号写死 `$`，没有币种配置。直接把元塞进去，
+`$0.0009` 会被读成 0.0009 美元——实际是 0.0009 元，**差 7 倍**。
+
+所以两边分开：
+
+- `cost_details` → **美元**（`WEBAPP_PRICE_USD_RATE`，默认 7.1），UI 上的 `$` 才是对的；
+- `done` 事件、`trace.output.cost`、`trace.metadata.cost_cny` → **人民币**，业务口径。
+
+### trace 抬头为什么要单独补
+
+SDK 5.2.0 没有 `update_current_trace`，而 trace 的 name / input / output 取自 OTel 的
+root span。`chat.stream` 建在 Starlette 的 async 生成器里，拿到的父 span 不会被导出，
+于是列表里全是 `Unnamed trace`、点进去 Input/Output 全空——token 和成本都在，
+就是看不出这次问答在问什么。
+
+修法：在流收尾时用官方 ingestion 协议发一条 `trace-create`（同 id 即 upsert），
+只补 `name` / `input` / `output` / `metadata`，不动拓扑、不新建 trace。
+副作用是 `trace-create` 会带一个 `resourceAttributes` 之类的注入字段，可忽略。
+
+### 验证
+
+```powershell
+$env:WEBAPP_BASE='http://127.0.0.1:8765'
+.\.venv\Scripts\python.exe scripts\probe_langfuse_cost.py
+```
+
+脚本会跑一次真实问答，再回查 Langfuse 的 `usageDetails` / `costDetails` /
+trace 抬头，四项任一缺失就以非零码退出：
+
+```
+usageDetails        : {"input": 508, "input_cached_tokens": 1664, "output": 188, "total": 2360}
+costDetails         : {"input": 7.15e-05, ..., "total": 0.000182}
+trace name          : "chat: 散热温升怎么算"
+结论：usage_details OK | cost OK | trace 名 OK | trace IO OK
+```
+
+### 边界
+
+- **是预估价，不是账单**：单价抄自官方价目，实际以供应商账单为准；
+  换模型时用 `WEBAPP_PRICE_*` 覆盖，不要改代码；
+- **只算生成这一跳**：检索、嵌入不单独计费，不参与成本；
+- **离线兜底不报成本**：`degraded=true` 时没有真实 usage，报了就是编数字；
+- **`$` 只是符号**：看到 `$0.000182` 要知道它是美元口径，人民币看 `cost_cny`。
