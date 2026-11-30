@@ -145,7 +145,7 @@
 | [`operations.md`](operations.md) | 运维、安全与高可用：设计与边界 |
 | [`observability-langfuse.md`](observability-langfuse.md) | 可观测：Langfuse 自托管（数据不出厂）的部署、埋点覆盖范围与 payload 口径 |
 | [`prompt-caching.md`](prompt-caching.md) | 提示词缓存：命中率从 0 到 99% 的机制、实测与改法 |
-| [`troubleshooting.md`](troubleshooting.md) | 调试记录：埋点接了却看不见、端口错配、限流写脏数据、评测集解析 bug 等 22 个坑的根因与修法 |
+| [`troubleshooting.md`](troubleshooting.md) | 调试记录：埋点接了却看不见、端口错配、限流写脏数据、评测集解析 bug、缓存命中恒零等 24 个坑的根因与修法 |
 | [`rate-limit-and-security-review.md`](rate-limit-and-security-review.md) | 限流设计与多部门权限安全复核 |
 | [`frontend-audit.md`](frontend-audit.md) | 两套前端全面检查报告 |
 

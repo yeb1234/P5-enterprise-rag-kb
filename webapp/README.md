@@ -177,12 +177,24 @@ PostgreSQL 的 `app_settings`，即时生效、无需重启**，不动检索 / �
   （嵌入可用 `WEBAPP_EMBEDDING_API_KEY` 单独指定），不落库、不下发前端。
   **本轮真实配置复测**（见 `docs/evaluation-report.md`）：真相关 0.9686 / 关键词干扰 0.0168 /
   无关 0.0009，`rerank=applied:external`，区分度明显优于单用余弦（0.7296 vs 0.6023）。
+- **提示词缓存（DeepSeek Context Caching）**：缓存是**前缀匹配**——从第 0 个 token 起
+  逐字相同才命中，按 64 token 块对齐。所以 `_messages()` 排成「稳定 system → 参考内容 →
+  用户问题」，问题放最末；`SYSTEM_PROMPT` 写死回答原则 / 引用格式 / 边界（约 256 token，
+  逐字稳定，不掺时间戳、会话 ID 或用户名），这一段每次请求必命中。**可变内容一律进 user**。
+  **用量采集**：流式必须带 `stream_options.include_usage`，并把网关结尾 `choices: []` 的
+  纯 usage 块读出来；`parse_usage()` 同时认 `prompt_tokens_details.cached_tokens`
+  （OpenAI 兼容网关）与 `prompt_cache_hit_tokens`（官方 DeepSeek），只认一种会在换供应商时
+  静默归零。命中数只报真实值，拿不到就标 `estimated`，**不按字符数估算命中**。
+  **实测**：同问题重复 99.3%（1472/1482，延迟 678 → 26ms）；新问题短 prompt 60–65%；
+  3535 token 的长 prompt 仅 7.2%（命中量恒为 system 的 256，被检索片段稀释）。
+  机制、对照实验与复现步骤见 `docs/prompt-caching.md`。
 - **模型报错优雅降级**：5xx / 超时，提供者内部退避重试 3 次；仍失败则
   `rag.stream_answer` 捕获异常，不改 SSE 流、不丢本次问答，回退「本地拼接回答」并标记
   `degraded=model_error`。**已经吐出正文后才中断**的情形单独标 `stream_interrupted`，
   只提示「以上为已收到的部分内容」，**绝不把降级文案拼在真答案后面**。
-  兼容性：部分网关（如 Discovery）会在结尾发 `choices: []` 的纯 usage 块，
-  流式解析已跳过空 `choices`，不会因此把正常回答误判成 `model_error`。
+  兼容性：部分网关（如 Discovery）会在结尾发 `choices: []` 的纯 usage 块——它不带正文，
+  但**是缓存命中率的唯一来源**，流式解析会把它读进 `usage_sink` 而不是丢弃；
+  因为这一块不产生正文，也不会把正常回答误判成 `model_error`。
   **嵌入不可用**同理回退词法排序（`retrieval_mode=lexical(fallback)`）。
 - **限流与配额（按 TokenPlan 口径分开处理）**：网关限制 RPM 50（生成模型）/ TPM 2,000,000 /
   5 小时·7 天墨点额度，同一用户的全部 API Key 合并计算。**两种 429 必须区别对待**：

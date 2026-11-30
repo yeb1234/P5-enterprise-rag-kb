@@ -40,6 +40,7 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 | 知识治理 | 入库新鲜度（时间衰减 + 生效/过期窗口）、事实冲突检测与裁决 | 策略可切换，排序翻转与裁决可观测 |
 | 内容安全 | 规则级 PII/敏感信息检测，覆盖入库、进模型、输出、日志导出四个出口 | 命中台账只存类别与数量，不存原文 |
 | 缓存与恢复 | L1 内存 LRU + L2 PostgreSQL，13 段缓存 key，启动自检 7 项 | 版本递增做懒失效；TTL 不承担权限控制 |
+| 可观测与成本 | Langfuse 自托管 trace/span/generation 全埋点；DeepSeek 提示词缓存（稳定 system + 参考前置） | 未配 key 全 no-op；命中率只报真实值，不估算 |
 | 组织与权限 | JWT 刷新轮换、RBAC、部门树、显式授权、审计只追加 | 权限判定收敛到单一 `decide()` 函数 |
 | 评测 | `eval/` 离线契约体系 + `evalbench/` 真实 API 工作台 + 公开基准 | 冻结区零 diff，结果不可比就标 `NOT_COMPARABLE` |
 | 对外接口 | 只读 MCP 网关（JSON-RPC 2.0） | P5 保有入库、权限与索引维护职责 |
@@ -229,6 +230,7 @@ done
 | v1.3.2 | stdout 单行 JSON + trace_id 贯穿 | 请求、任务、审计可用同一 id 还原 |
 | v1.3.3 | 查询向量缓存（LRU 512 / TTL 1800s） | 同一问省 **325ms**，检索 p50 855 → 529ms |
 | v1.3.4 | 自适应重排（`s1−s2 ≥ 0.05` 跳过 rerank） | 检索 mean **814 → 701ms（−14%）**，R@5 −0.75~−1.0pt；p95 本轮复跑未见稳定下降 |
+| v1.3.5 | 提示词缓存修复（system 固化 + 参考前置 + usage 采集） | 同问题命中 **0 → 99.3%**，重复问 678 → 26ms；新问题 60–65%（长 prompt 7.2%） |
 
 参数收敛结论：公开集采纳 `temperature=0.2`（A 组）；重排深度 20 仍最优。2026-11-27 的 482 项全量测试、3000/12000 双池复核与公开基准复跑见 `docs/retrieval-param-review-2026-11-27.md`；历史方法与逐项推导见 `docs/retrieval-param-convergence.md`、`docs/cmrc-chain-evaluation.md`、`docs/cmedqa-retrieval-evaluation.md`。
 
@@ -246,6 +248,7 @@ done
 | 知识治理 | `docs/knowledge/01–02`、`docs/knowledge/04-design.md` |
 | 三路取证 | `docs/kb-routes/01–05` |
 | 缓存与恢复 | `docs/cache-recovery/01–02` |
+| 可观测与成本 | [`observability-langfuse.md`](docs/observability-langfuse.md)、[`prompt-caching.md`](docs/prompt-caching.md) |
 | 生产化 | `docs/production/00–08`、`docs/deployment-guide.md`、`docs/operations.md` |
 | 评测 | `docs/evaluation-plan.md`、`docs/evaluation-report.md`、`docs/retrieval-param-convergence.md`、`docs/retrieval-param-review-2026-11-27.md`、`docs/image-retrieval-baseline.md` |
 | 对外接口 | `docs/mcp.md` |

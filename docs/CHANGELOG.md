@@ -283,6 +283,26 @@ $ docker logs kb-webapp | grep e3c0cb9a
 
 ---
 
+## v1.5.0 · 2026-11-30 · 可观测自托管（数据不出厂）+ 提示词缓存命中修复
+
+> 两件事同属一条线：先把「模型到底花了多少、慢在哪」看见，再把「重复花的那部分」省掉。
+
+| 日期 | 改进项 | 改动说明 | 影响范围 | 备注 |
+|---|---|---|---|---|
+| 2026-11-29 | **Langfuse 自托管（`1160ee0`）** | `docker-compose.langfuse.yml` 起 ClickHouse + MinIO + web + worker 四容器，复用 `p5-kb-infra_default` 网络，UI `127.0.0.1:1275`；`webapp/tracer.py` 做**唯一埋点入口**（`traced` / `traced_gen` / `span` / `begin` / `end`），未配 key 全 no-op | `docker-compose.langfuse.yml`、`.env.langfuse`（gitignored）、`webapp/tracer.py`、`agentflow/` | 选自托管不选 SaaS：知识库正文不出本机。`LANGFUSE_PAYLOADS=0` 默认不记正文；SDK 5.2.0 |
+| 2026-11-29 | **主链路全量埋点** | 上传 → 解析 → 分块 → 检索（每路一个 span）→ 重排 → 生成（generation，带 model/tokens）→ 安全出口，全部挂同一 trace；`agentflow/tracing.py` 改为 **Langfuse 优先**探测 | `webapp/rag.py`、`webapp/routers_*.py`、`agentflow/runner.py` | 检索与生成的实际耗时、命中段数、token 量可逐条回看 |
+| 2026-11-29 | **可观测缺口：跨线程断链（`0923f1b`）** | 后台线程 / Celery 任务里的 span 拿不到父 trace，改为显式传递 trace 上下文续接 | `webapp/tracer.py`、`agentflow/runner.py` | 修前后台任务的 span 是孤立根节点，修后能挂回原请求 |
+| 2026-11-29 | **ClickHouse 保留期** | 四张表加 30 天 TTL：`traces`(timestamp) / `observations`(start_time) / `scores`(timestamp) / `event_log`(created_at) | ClickHouse（`ALTER TABLE … MODIFY TTL`） | 表达式必须是 `toDateTime(col) + INTERVAL 30 DAY DELETE`；直接写 `col + INTERVAL` 会因 DateTime64 报错（已记 troubleshooting 1.12） |
+| 2026-11-30 | **提示词缓存命中率修复（`e78ec2f`）** | 根因：DeepSeek 缓存是**前缀匹配**，原 `_messages()` 把每次都变的问题放在 user 开头，第一个字符就分叉，命中恒为 0。改法：①`SYSTEM_PROMPT` 固化回答原则/引用格式/边界（约 256 token，逐字稳定）；②user 重排为「参考内容 → 问题」；③流式补 `stream_options.include_usage`，并解析网关结尾 `choices: []` 的纯 usage 块（原来直接 `continue` 丢弃） | `webapp/providers.py`、`webapp/rag.py`、`webapp/routers_chat.py`、`webapp/observability.py` | 同问题重复 **0 → 99.3%**（1472/1482，678 → 26ms）；新问题短 prompt 60–65%，3535 token 长 prompt 7.2% |
+| 2026-11-30 | **缓存用量落库** | `usage_events` 加 `cached_tokens`（⊆ `prompt_tokens`，不是额外相加）；`parse_usage()` 同时认 `prompt_tokens_details.cached_tokens`（OpenAI 兼容网关）与 `prompt_cache_hit_tokens`（官方 DeepSeek）；拿不到真实值才 `estimated=true`，**不按字符估算命中** | `scripts/pg_init.sql`、`webapp/observability.py`、`webapp/routers_chat.py` | 只认一种字段会在换供应商时静默归零；`done` 事件与 Langfuse generation output 均带 `cache_hit_rate` |
+| 2026-11-30 | **文档** | 新增 `docs/prompt-caching.md`（机制 / 对照实验 / 改法 / 复现）；`troubleshooting.md` 补 3.5（动态内容放 prompt 开头）与 3.6（网关字段名不同）；README 核心能力表加「可观测与成本」、性能改造表加 v1.3.5 | `docs/prompt-caching.md`、`docs/troubleshooting.md`、`README.md`、`webapp/README.md` | 全量 **509 passed / 0 failed**（13 套件逐进程） |
+
+**这一轮最值得记住的一条**：单独看文档会以为「把参考资料塞进 prompt 就能被缓存」，实测不是——
+user 消息里的长上下文**基本不参与缓存**。用官方 DeepSeek 对照跑过：769 token 的固定 system 能命中
+635（82.6%），同样的内容放 user 里命中 0。所以「哪些内容该进 system」不是风格问题，是成本问题。
+
+---
+
 ## 2026-11-16 追加 · 向量存储选型（`production/08-vector-store-decision.md`）
 
 > 起因：被问「Milvus 和 pgvector 什么区别、中小企业是不是 pgvector 就够」。

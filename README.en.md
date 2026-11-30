@@ -40,6 +40,7 @@ Positioning: a **runnable enterprise knowledge-base prototype and engineering ba
 | Knowledge governance | Freshness decay, effective/expiry windows, fact-conflict detection and arbitration | Policies are switchable; ranking flips and arbitration are observable |
 | Content safety | Rule-based PII/sensitive-data detection at ingest, model input, output and log export | Audit records keep category and count, not raw text |
 | Cache and recovery | L1 in-memory LRU + L2 PostgreSQL, 13-segment cache keys, 7 startup checks | Version bump drives lazy invalidation; TTL is not an access-control mechanism |
+| Observability and cost | Self-hosted Langfuse with full trace/span/generation coverage; DeepSeek prompt cache (stable system prompt, references first) | No-op without keys; cache hit rates are measured, never estimated |
 | Organization and permissions | JWT refresh rotation, RBAC, department tree, explicit ACL grants, append-only audit | Permission decisions converge on a single `decide()` function |
 | Evaluation | `eval/` offline contracts + `evalbench/` live-API workbench + public benchmarks | Frozen areas stay diff-free; incomparable results are marked `NOT_COMPARABLE` |
 | External interface | Read-only MCP gateway (JSON-RPC 2.0) | P5 remains responsible for ingestion, permissions and index maintenance |
