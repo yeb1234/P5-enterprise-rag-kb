@@ -13,7 +13,10 @@
 3. **父子关系靠 contextvar**：`span()` 里的 `@traced` 调用自动成为子 observation，
    不需要手动传 parent；
 4. **流式流程用 `span()` 手动包**：SSE 的 observation 跨整个生成过程，
-   装饰器管不到「客户端断线提前 break」。
+   装饰器管不到「客户端断线提前 break」；
+5. **token 与成本走 Langfuse 的专用字段**：`usage_details` / `cost_details`。
+   塞进 `output` 只能在 JSON 里看到，UI 的 token 列、成本列、按模型聚合全是空。
+   成本怎么算（峰谷分时、缓存命中单价）在 `pricing.py`，这里只负责上报。
 """
 from __future__ import annotations
 
@@ -78,6 +81,7 @@ def current_trace_id() -> str | None:
 
 def span(name: str, as_type: str = "span", *, input: Any = None,
          metadata: dict | None = None, model: str | None = None,
+         usage: dict | None = None, cost: dict | None = None,
          trace_id: str | None = None):
     """手动 span，用于包装流式生成等跨 yield 的流程。
 
@@ -95,7 +99,7 @@ def span(name: str, as_type: str = "span", *, input: Any = None,
         ctx = {"trace_id": trace_id} if trace_id else None
         return get_client().start_as_current_observation(
             name=name, as_type=as_type, input=input, metadata=metadata,
-            model=model, trace_context=ctx)
+            model=model, usage_details=usage, cost_details=cost, trace_context=ctx)
     except Exception:              # noqa: BLE001 - 埋点不能拖垮业务
         return nullcontext(_NullObs())
 
@@ -146,12 +150,29 @@ def traced(as_type: str, name: str, *, inputs=None, outputs=None, model=None,
     return deco
 
 
-def traced_gen(as_type: str, name: str, *, inputs=None, outputs=None, model=None):
+def _eval(fn, n, a, kw):
+    """求值 usage/cost 取值函数；任何异常都退化成「不报」，埋点不许影响业务。"""
+    if fn is None:
+        return None
+    if not callable(fn):
+        return fn
+    try:
+        return fn(n, a, kw)
+    except Exception:              # noqa: BLE001
+        return None
+
+
+def traced_gen(as_type: str, name: str, *, inputs=None, outputs=None, model=None,
+               usage=None, cost=None):
     """生成器专用埋点：进入即开、迭代结束/被 close 时收尾。
 
     为什么不用 `traced`：普通装饰器会在函数**返回生成器对象**时就退出 with 块，
     observation 的耗时为 0、输出为空；而 SSE 的真实耗时在迭代过程里。
     `finally` 同时覆盖「正常迭代完」与「客户端断线导致 generator.close()」。
+
+    `usage` / `cost` 是 `(已产出条数, args, kwargs) -> dict` 的取值函数。
+    流式调用的 token 数在迭代过程中才陆续写进 `state`，所以只能在收尾时求值，
+    不能在进门时算。
     """
     def deco(fn):
         if not enabled():
@@ -167,19 +188,24 @@ def traced_gen(as_type: str, name: str, *, inputs=None, outputs=None, model=None
                     n += 1
                     yield item
             finally:
+                # 先算 usage/cost 再算 outputs：cost 会回写进 state，
+                # 反过来会导致 output 里永远是上一次的值（首次为空）。
+                u = _eval(usage, n, a, kw)
+                c = _eval(cost, n, a, kw)
                 out = {"items": n}
                 if outputs:
                     try:
                         out = outputs(n, a, kw)
                     except Exception:      # noqa: BLE001
                         pass
-                end(obs, out)
+                end(obs, out, usage=u, cost=c)
         return wrapper
     return deco
 
 
 def begin(name: str, as_type: str, inputs: dict[str, Any] | None = None,
-          model: str | None = None):
+          model: str | None = None, usage: dict | None = None,
+          cost: dict | None = None):
     """非上下文的手动 observation：开头开、finally 结束。
 
     用于生成器这类「进入与退出不在同一层」的流程；比装饰器好控制收尾时机。
@@ -189,21 +215,83 @@ def begin(name: str, as_type: str, inputs: dict[str, Any] | None = None,
     try:
         from langfuse import get_client
         return get_client().start_observation(name=name, as_type=as_type,
-                                              input=inputs or {}, model=model)
+                                              input=inputs or {}, model=model,
+                                              usage_details=usage, cost_details=cost)
     except Exception:              # noqa: BLE001
         return None
 
 
-def end(obs, outputs: dict[str, Any] | None = None, error: Any = None) -> None:
+def end(obs, outputs: dict[str, Any] | None = None, error: Any = None,
+        usage: dict | None = None, cost: dict | None = None) -> None:
     if obs is None:
         return None
     try:
         obs.update(output=outputs or {},
                    level="ERROR" if error else "DEFAULT",
-                   status_message=str(error)[:500] if error else None)
+                   status_message=str(error)[:500] if error else None,
+                   usage_details=usage or None,
+                   cost_details=cost or None)
         obs.end()
     except Exception:              # noqa: BLE001
         return None
+
+
+def update_trace(trace_id: str | None = None, *, name: str | None = None,
+                 input: Any = None, output: Any = None,
+                 metadata: dict | None = None) -> bool:
+    """补 trace 级的 name / input / output（upsert，不新建 trace）。
+
+    为什么不用 SDK：SDK 5.2.0 没有 `update_current_trace`，而 trace 的这三项取自
+    OTel 的 **root span**。本项目的 `chat.stream` 在 Starlette 的 async 生成器里
+    创建，拿到的 parent 指向一个不会被导出的 span，于是 UI 上永远是
+    「Unnamed trace」+ Input/Output 为空——token 和成本都在，就是上下文看不出来。
+    这里改用官方 ingestion 协议发一条 `trace-create`（同 id 即 upsert），
+    只补字段，不动拓扑。
+
+    失败一律静默：这是装饰性信息，不能因为它让问答收尾卡住或报错。
+    """
+    if not enabled():
+        return False
+    tid = trace_id or current_trace_id()
+    if not tid:
+        return False
+    try:
+        import base64
+        import json as _json
+        import urllib.request
+        from datetime import datetime, timezone
+
+        host = (os.environ.get("LANGFUSE_HOST") or os.environ.get("LANGFUSE_BASE_URL") or "").rstrip("/")
+        pub = os.environ.get("LANGFUSE_PUBLIC_KEY", "")
+        sec = os.environ.get("LANGFUSE_SECRET_KEY", "")
+        if not (host and pub and sec):
+            return False
+
+        body = {
+            "batch": [{
+                "id": f"trace-upsert-{tid}",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "type": "trace-create",
+                "body": {
+                    "id": tid,
+                    **({"name": name} if name else {}),
+                    **({"input": input} if input is not None else {}),
+                    **({"output": output} if output is not None else {}),
+                    **({"metadata": metadata} if metadata else {}),
+                },
+            }],
+        }
+        auth = base64.b64encode(f"{pub}:{sec}".encode()).decode()
+        req = urllib.request.Request(
+            f"{host}/api/public/ingestion",
+            data=_json.dumps(body, ensure_ascii=False).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json", "Authorization": f"Basic {auth}"},
+        )
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            return 200 <= resp.status < 300
+    except Exception:              # noqa: BLE001
+        return False
 
 
 def flush() -> None:

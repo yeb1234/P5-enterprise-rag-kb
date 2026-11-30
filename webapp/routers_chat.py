@@ -192,6 +192,9 @@ async def chat_stream(
                     "safety": sr.summary(),
                     "usage": usage,
                     "context_fit": context_fit,
+                    # 预估成本：元、含峰谷与缓存折价。前端不必自己乘单价，
+                    # 也不该把「预估」当账单——真实计费以供应商账单为准。
+                    "cost": dict(state.get("cost") or {}),
                 },
             )
             # 流正常收尾才落库；断线续传也会走到这里，靠 conv_id 去重避免重复写
@@ -236,16 +239,42 @@ async def chat_stream(
                 async for chunk in _body():
                     yield chunk
             finally:
+                cost = state.get("cost") or {}
+                usage_now = state.get("usage") or {}
                 obs.update(output={
                     "answer_chars": trace_out.get("answer_chars", 0),
                     "retrieved": len(retrieved),
                     "sources": len(sources),
                     "degraded": state.get("degraded"),
                     "degrade_reason": state.get("degrade_reason"),
-                    "prompt_tokens": (state.get("usage") or {}).get("prompt_tokens"),
-                    "cache_hit_tokens": (state.get("usage") or {}).get("cached_tokens"),
-                    "cache_hit_rate": (state.get("usage") or {}).get("cache_hit_rate"),
+                    "prompt_tokens": usage_now.get("prompt_tokens"),
+                    "cache_hit_tokens": usage_now.get("cached_tokens"),
+                    "cache_hit_rate": usage_now.get("cache_hit_rate"),
+                    # 根 span 只把金额写进 output 供人看，不写 cost_details：
+                    # trace 的 totalCost 由子 generation 汇总，根再报一次就是重复计费。
+                    "cost": cost.get("total"),
+                    "cost_currency": cost.get("currency"),
+                    "peak": cost.get("peak"),
                 })
+                # trace 抬头：SDK 5.x 没有 update_current_trace，root span 又因
+                # StreamingResponse 的异步上下文没能成为真正的根，于是列表里全是
+                # 「Unnamed trace」、点进去 Input/Output 为空。用 ingestion 补一次。
+                tracer.update_trace(
+                    name=f"chat: {tracer.brief(body.question, 40)}",
+                    input={"question": tracer.brief(body.question, 160),
+                           "retrieved": len(retrieved),
+                           "sources": len(sources)},
+                    output={"answer_chars": trace_out.get("answer_chars", 0),
+                            "degraded": state.get("degraded"),
+                            "prompt_tokens": usage_now.get("prompt_tokens"),
+                            "completion_tokens": usage_now.get("completion_tokens"),
+                            "cache_hit_rate": usage_now.get("cache_hit_rate"),
+                            "cost": cost.get("total")},
+                    metadata={"cost_currency": cost.get("currency"),
+                              "cost_cny": cost.get("total"),
+                              "peak": cost.get("peak"),
+                              "model": rag.get_model_label()},
+                )
 
     return StreamingResponse(
         gen(),

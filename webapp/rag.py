@@ -16,7 +16,7 @@ import time
 import uuid
 from pathlib import Path
 
-from webapp import db, providers, settings, tracer
+from webapp import db, pricing, providers, settings, tracer
 
 UPLOAD_DIR = db.DATA_DIR / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -1155,12 +1155,30 @@ def _tokenize(text: str) -> list[str]:
     return re.findall(r"[\u4e00-\u9fff]|[A-Za-z0-9]+|\s+|[^\s]", text)
 
 
+def _gen_state(a, kw):
+    """取流式生成的 `state`。
+
+    踩过的坑：`stream_answer(question, retrieved, resume_from, state)` 里 state 是
+    **第 4 个位置参数**，而这里曾经写死取 `a[2]`——拿到的是 `resume_from` 这个整数，
+    `or {}` 之后永远是空字典，于是 token 一直没上报、Langfuse 的 token 列常年为空，
+    但问答本身完全正常，没人发现。所以按「关键字优先、再按类型在位置参数里找」取，
+    不写死下标。
+    """
+    st = kw.get("state")
+    if isinstance(st, dict):
+        return st
+    for arg in a:
+        if isinstance(arg, dict) and ("usage" in arg or "degraded" in arg):
+            return arg
+    return {}
+
+
 def _llm_gen_outputs(n, a, kw):
     """流式生成的观测出口：token 数、降级状态与缓存命中。
 
     缓存命中是这里最值得看的一项——它决定这次调用贵不贵。
     """
-    st = (a[2] if len(a) > 2 else kw.get("state")) or {}
+    st = _gen_state(a, kw)
     usage = st.get("usage") or {}
     return {
         "tokens": n,
@@ -1169,7 +1187,53 @@ def _llm_gen_outputs(n, a, kw):
         "prompt_tokens": usage.get("prompt_tokens"),
         "cache_hit_tokens": usage.get("cached_tokens"),
         "cache_hit_rate": usage.get("cache_hit_rate"),
+        "cost": st.get("cost"),
     }
+
+
+def _llm_gen_usage(n, a, kw):
+    """Langfuse 的 usage_details：命中缓存的输入必须单列。
+
+    只报 `input` 会把命中部分按全价计，成本虚高 50 倍；
+    只报 `total` 则拆不出输入输出，UI 的成本分项是空的。
+    """
+    st = _gen_state(a, kw)
+    usage = st.get("usage") or {}
+    if not usage.get("prompt_tokens") and not usage.get("completion_tokens"):
+        return None
+    return pricing.estimate(
+        usage.get("prompt_tokens") or 0,
+        usage.get("cached_tokens") or 0,
+        usage.get("completion_tokens") or 0,
+    )["usage"]
+
+
+def _llm_gen_cost(n, a, kw):
+    """Langfuse 的 cost_details：金额在这里算准，别指望服务端按价目表推。
+
+    峰谷分时与缓存命中折价都发生在这一层（见 pricing.py），
+    并且把结果写回 `state["cost"]`，供落库与日志复用，避免同一笔钱算两遍不一致。
+    """
+    st = _gen_state(a, kw)
+    usage = st.get("usage") or {}
+    if not usage.get("prompt_tokens") and not usage.get("completion_tokens"):
+        return None
+    if not pricing.enabled():
+        return None
+    est = pricing.estimate(
+        usage.get("prompt_tokens") or 0,
+        usage.get("cached_tokens") or 0,
+        usage.get("completion_tokens") or 0,
+    )
+    st["cost"] = {
+        "total": round(est["cost"]["total"], 8),      # 人民币，业务口径
+        "usd": round(est["cost_usd"]["total"], 8),    # 报给 Langfuse 的口径
+        "currency": est["currency"],
+        "peak": est["peak"],
+        "unit_prices": est["unit_prices"],
+    }
+    # 上报美元：Langfuse 的成本列符号固定是 $，报元会被读成美元
+    return est["cost_usd"]
 
 
 @tracer.traced_gen(
@@ -1178,6 +1242,8 @@ def _llm_gen_outputs(n, a, kw):
     inputs=lambda q, *a, **kw: {"retrieved": len(a[0]) if a else 0},
     model=lambda *a, **kw: get_model_label(),
     outputs=_llm_gen_outputs,
+    usage=_llm_gen_usage,
+    cost=_llm_gen_cost,
 )
 def stream_answer(question: str, retrieved: list[dict], resume_from: int = 0, state: dict | None = None):
     """生成器：逐 token 产出，支持断线重放（resume_from 跳过已发 token）。
