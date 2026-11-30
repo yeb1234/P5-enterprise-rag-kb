@@ -6,8 +6,8 @@
 
 **面向企业内部多部门的知识库系统：文档接入 → 解析分块 → 检索重排 → 带引用生成，一条链路跑通，权限、审计、降级与评测都在主链路里。**
 
-![version](https://img.shields.io/badge/version-v1.7.0-2563EB?style=flat-square)
-![tests](https://img.shields.io/badge/tests-610%20passed-16A34A?style=flat-square)
+![version](https://img.shields.io/badge/version-v1.7.1-2563EB?style=flat-square)
+![tests](https://img.shields.io/badge/tests-667%20passed-16A34A?style=flat-square)
 ![python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
@@ -37,14 +37,20 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 | 解析与分块 | `parsing/` 三级策略（自研 / 收费 OCR / 多模态兜底） | 质量门禁逐页升级，预算闸门限制最贵链路占比 |
 | 检索 | 向量检索 + 可选图谱 / LLM Wiki 三路取证，RRF 融合后重排 | 默认只开向量；单路失败只缺席，不拖垮主链路 |
 | 问答 | SSE 流式输出、引用回溯到页码/段落、检索为空明确拒答 | 不编造；降级可见、留痕 |
+| 多轮对话 | 指代改写（「那个鼠标」补全成带型号的完整问句）、会话历史注入、断线续传 | 改写结果作为 chip 展示，原问题不被静默替换 |
+| 文档结构化（DocAI） | 四段流水线：版面分析 → 文字识别 → 结构还原 → 语义结构化，左原图右标注 | ①③ 是规则级、只有 ②④ 碰模型，能力上限写在页面上 |
 | 知识治理 | 入库新鲜度（时间衰减 + 生效/过期窗口）、事实冲突检测与裁决 | 策略可切换，排序翻转与裁决可观测 |
 | 内容安全 | 规则级 PII/敏感信息检测，覆盖入库、进模型、输出、日志导出四个出口 | 命中台账只存类别与数量，不存原文 |
 | 缓存与恢复 | L1 内存 LRU + L2 PostgreSQL，13 段缓存 key，启动自检 7 项 | 版本递增做懒失效；TTL 不承担权限控制 |
-| 可观测与成本 | Langfuse 自托管 trace/span/generation 全埋点；DeepSeek 提示词缓存（稳定 system + 参考前置） | 未配 key 全 no-op；命中率只报真实值，不估算 |
+| 可观测与成本 | Langfuse 自托管：一次问答的检索 / 生成 / 脱敏各段 span，带 token、成本、prompt 缓存命中率 | 数据不出厂；默认只记计数不记正文；未配 key 全 no-op |
 | 文档解析 | 本地 MinerU 常驻服务（3070 Ti / DirectML）：版面分析、表格、公式转 LaTeX、扫描件 OCR；失败自动回退 pypdf | 3 页 1.7 s；每份文档的解析路径与降级原因写进 `parse_meta` |
+| 解析队列 | Celery + Redis 消费，`auto/celery/inline` 三后端；Redis ZSET 登记排队与活跃，`SET NX EX` 幂等锁 | `documents` 仍是唯一事实源；投递失败当场降级 inline |
 | 组织与权限 | JWT 刷新轮换、RBAC、部门树、显式授权、审计只追加 | 权限判定收敛到单一 `decide()` 函数 |
-| 评测 | `eval/` 离线契约体系 + `evalbench/` 真实 API 工作台 + 公开基准 | 冻结区零 diff，结果不可比就标 `NOT_COMPARABLE` |
-| 对外接口 | 只读 MCP 网关（JSON-RPC 2.0） | P5 保有入库、权限与索引维护职责 |
+| 评测 | `eval/` 离线契约体系 + `evalbench/` 真实 API 工作台 + 分层公开基准 | 冻结区零 diff，结果不可比就标 `NOT_COMPARABLE` |
+| 对外接口 | 只读 MCP 网关（JSON-RPC 2.0）+ per-client scope | P5 保有入库、权限与索引维护职责 |
+| 工具层 | 8 个工具（4 检索 + 建单/查单/触发重解析 + 沙箱执行），每个必须声明 `input_schema` / `required_role` / `timeout_s` / `side_effect` | 先判权限再校验参数；写工具进审批闸，重试不重复建单 |
+| 代码沙箱 | `sandbox/` 受限容器跑 `python_interpreter`：无外网、只读根、CPU/内存/时长配额 | 返回内容打数据边界标记，不当 system 指令用 |
+| 提示词与参数 | 22 个参数出结构化清单，13 段提示词入 PG 版本化，设置页可改可回滚 | 调用点按 key 取版本，提示词不再散落在代码字符串里 |
 | Agent 编排 | `agentflow/` LangGraph 状态图：检索 → 判定 → 改写重试 → 生成 → 安全出口 → 人工审批 | 可选挂载；PG checkpointer 支持跨进程恢复，不进主链路 |
 
 ## 系统架构
@@ -88,7 +94,7 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 
 ## 运行界面
 
-以下截图来自本地启动的 webapp 与解析工作台，使用演示库数据，不是设计稿。
+以下截图来自本地启动的 webapp、文档结构化页与解析工作台，使用演示库数据，不是设计稿。
 
 <p align="center">
   <img src="docs/assets/webapp-search.png" width="100%" alt="检索调试页面">
@@ -101,9 +107,34 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 <p align="center"><sub>缓存与恢复：L1/L2 容量、缓存 key 逐段拆解，以及 7 项启动自检结果。</sub></p>
 
 <p align="center">
+  <img src="docs/assets/chat-rewrite-chip.png" width="100%" alt="多轮指代改写">
+</p>
+<p align="center"><sub>多轮指代：上一轮说的「那个鼠标」，这一轮问「怎么看」，被补全成带型号的完整问句；改写结果以 chip 展示，可对照原话核对。</sub></p>
+
+<p align="center">
+  <img src="docs/assets/docai-result.png" width="100%" alt="文档结构化页面">
+</p>
+<p align="center"><sub>文档结构化：表格还原到 cell 级并标「结构稳定」，右侧是语义结构化段落的抽取方式、模型与耗时。</sub></p>
+
+<p align="center">
   <img src="docs/assets/showcase-parsing.png" width="100%" alt="解析工作台页面">
 </p>
 <p align="center"><sub>解析工作台：页级解析轨迹、参数面板与入库 JSON 同屏对照。</sub></p>
+
+## 可观测：Langfuse 实时运行页面
+
+<p align="center">
+  <img src="docs/assets/langfuse-token-cost.png" width="100%" alt="Langfuse trace 页面">
+</p>
+<p align="center"><sub>自托管 Langfuse（<code>127.0.0.1:1275</code>）：左侧 trace 列表，中间一次问答的 span 树，右侧是这次生成的真实 token、成本与缓存命中率。</sub></p>
+
+图里这一条 trace 就是一次真实问答，没有合成数据：
+
+- **span 树自己长出来**：`chat.stream` 是根，`rag.retrieve`（0.33 s）和 `llm.stream_answer`（6.95 s）自动成为子节点。父子关系靠 contextvar 挂，业务代码里不传 `parent_id`；只有 Celery worker、后台线程这类跨线程场景才显式带上 `trace_id`。
+- **成本是真算的**：2,172 prompt → 188 completion，折 ¥0.0013，`cache_hit_rate` 记在 output 里。报给 Langfuse 的 cost 是美元（它的列符号固定 `$`），按 `.env` 里的汇率折算。
+- **覆盖面**：主链路 10 类 observation —— 问答 / 检索 / 流式生成 / 上传 / 后台解析 / AgentFlow（含 10 个节点）/ 出口脱敏 / 工具调用 / 图谱同步 / Wiki 构建。
+- **默认不记正文**：`LANGFUSE_PAYLOADS=0` 时只记计数与标识（问题长度、命中条数、token 数），要排查具体内容才临时打开。
+- **不接受外部 SaaS**：web、worker、ClickHouse、MinIO、PG、Redis 全在本机 compose 里，凭证只写 `.env.langfuse` 与 `.env`，两个文件都不入库。未配 key 时装饰器退化成原函数，主链路零开销。
 
 ## 快速开始
 
@@ -141,6 +172,14 @@ docker compose exec api alembic upgrade head
 ```bash
 docker compose -f docker-compose.infra.yml --profile milvus up -d   # 对照用 Milvus
 docker compose --profile parsing up -d --build parser               # 独立解析服务
+
+# 可观测：Langfuse 自托管，UI 在 1275；首次启动自动建组织/项目/账号/API key
+docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml up -d
+# 登录：admin@p5f.local，口令见 .env.langfuse；应用侧上报用 .env 的 LANGFUSE_HOST + 双 key
+
+# 代码沙箱：python_interpreter 的执行容器，只在 showcase 栈里，默认关闭
+docker compose -f docker-compose.showcase.yml up -d sandbox
+# 再在设置页或 .env 把 WEBAPP_SANDBOX_ENABLED 设 on
 
 # 图谱检索：Neo4j 只在 graphrag profile 启动，默认不进主链路
 docker compose -f docker-compose.infra.yml --profile graphrag up -d neo4j
@@ -265,8 +304,13 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 | 知识治理 | `docs/knowledge/01–02`、`docs/knowledge/04-design.md` |
 | 三路取证 | `docs/kb-routes/01–05` |
 | 缓存与恢复 | `docs/cache-recovery/01–02` |
-| 可观测与成本 | [`observability-langfuse.md`](docs/observability-langfuse.md)、[`prompt-caching.md`](docs/prompt-caching.md) |
+| 可观测与成本 | [`observability-langfuse.md`](docs/observability-langfuse.md)、[`prompt-caching.md`](docs/prompt-caching.md)、[`latency-report.md`](docs/perf/latency-report.md) |
 | 生产化 | `docs/production/00–08`、`docs/deployment-guide.md`、`docs/operations.md` |
+| 队列 | [`celery-queue.md`](docs/celery-queue.md) |
+| 多轮与结构化 | [`conversational-context.md`](docs/conversational-context.md)、[`docai-pipeline.md`](docs/docai-pipeline.md) |
+| 工具与沙箱 | [`tool-layer.md`](docs/tool-layer.md)、[`security-hardening.md`](docs/security-hardening.md) |
+| 设置与提示词 | [`settings-and-prompts.md`](docs/settings-and-prompts.md)、[`llm-channel-deepseek.md`](docs/llm-channel-deepseek.md) |
+| 选型决策 | [`rbac-decision.md`](docs/rbac-decision.md)、[`vector-backend.md`](docs/vector-backend.md)、[`model-recall-convergence.md`](docs/model-recall-convergence.md) |
 | 评测 | `docs/evaluation-plan.md`、`docs/evaluation-report.md`、[`multimodal-retrieval-strata.md`](docs/multimodal-retrieval-strata.md)、`docs/retrieval-param-convergence.md`、`docs/retrieval-param-review-2026-11-27.md`、`docs/image-retrieval-baseline.md` |
 | 测试 | 本文件 §测试（一条命令跑 13 个套件）、[`pytest.ini`](pytest.ini)、`scripts/run_all_tests.ps1` / `.sh` |
 | 对外接口 | `docs/mcp.md` |
@@ -283,7 +327,9 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 | 应用 | `APP_NAME`、`ENV`、`DEBUG`、`LOG_LEVEL`、`CORS_ORIGINS` | 运行模式与日志 |
 | 认证 | `JWT_SECRET_KEY`、`JWT_ALGORITHM`、`ACCESS_TOKEN_EXPIRE_MINUTES`、`REFRESH_TOKEN_EXPIRE_DAYS` | 生产环境禁止默认密钥启动 |
 | 数据库 | `POSTGRES_*`、`DB_POOL_SIZE`、`DB_MAX_OVERFLOW`、`WEBAPP_DATABASE_URL`、`WEBAPP_DB_SCHEMA` | pgvector 扩展需在建库镜像中预装 |
-| 缓存/队列 | `REDIS_*`、`REDIS_CACHE_DB`、`REDIS_BROKER_DB`、`REDIS_RESULT_DB` | 多 DB 隔离 |
+| 缓存/队列 | `REDIS_*`、`REDIS_CACHE_DB`、`REDIS_BROKER_DB`、`REDIS_RESULT_DB`、`WEBAPP_REDIS_URL`、`WEBAPP_QUEUE_BACKEND` | 多 DB 隔离；队列后端 `auto/celery/inline` |
+| 可观测 | `LANGFUSE_HOST`、`LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_PAYLOADS`、`LANGFUSE_TRACING` | 未配 key 全 no-op；`PAYLOADS=0` 只记计数不记正文 |
+| 沙箱 | `WEBAPP_SANDBOX_ENABLED`、`WEBAPP_SANDBOX_URL`、`WEBAPP_SANDBOX_TIMEOUT_S` | 默认 off；开则 `python_interpreter` 可用，需 sandbox 容器在线 |
 | 存储 | `STORAGE_BACKEND`、`MINIO_*`、`LOCAL_STORAGE_DIR` | MinIO 或本地 |
 | 模型 | `DEEPSEEK_*`、`EMBEDDING_*`、`LLM_FALLBACK_TO_EXTRACTIVE` | 无 Key 时降级 |
 | 上传 | `MAX_UPLOAD_SIZE_MB`、`UPLOAD_CHUNK_SIZE_MB`、`MAX_BATCH_FILES`、`MAX_CHUNK_CONCURRENCY` | 分片与并发 |

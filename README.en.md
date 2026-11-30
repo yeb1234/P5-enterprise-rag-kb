@@ -6,7 +6,7 @@
 
 **A multi-department enterprise knowledge base: document ingestion → parsing and chunking → retrieval and reranking → grounded answers with citations. Permissions, audit, graceful degradation and evaluation stay on the main path.**
 
-![version](https://img.shields.io/badge/version-v1.4.0-2563EB?style=flat-square)
+![version](https://img.shields.io/badge/version-v1.7.1-2563EB?style=flat-square)
 ![tests](https://img.shields.io/badge/tests-667%20passed-16A34A?style=flat-square)
 ![python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi)
@@ -37,13 +37,20 @@ Positioning: a **runnable enterprise knowledge-base prototype and engineering ba
 | Parsing and chunking | `parsing/` three-level strategy (in-house / paid OCR / multimodal fallback) | Per-page quality gate escalates gradually; budget gate caps the most expensive path |
 | Retrieval | Vector retrieval + optional graph / LLM Wiki routes, RRF fusion, reranking | Vector route is on by default; a failed optional route is absent, not fatal |
 | Q&A | SSE streaming, citations back to page/paragraph, explicit refusal on empty retrieval | No fabrication; degradation is visible and recorded |
+| Multi-turn | Coreference rewrite ("that mouse" → the full question with model number), history injection, resume after a dropped stream | The rewrite is shown as a chip; the original question is never silently replaced |
+| Document structuring (DocAI) | Four stages: layout → recognition → structure → semantic extraction, original page beside annotations | Only stages ② and ④ call models; ①③ are rule-level and say so on the page |
 | Knowledge governance | Freshness decay, effective/expiry windows, fact-conflict detection and arbitration | Policies are switchable; ranking flips and arbitration are observable |
 | Content safety | Rule-based PII/sensitive-data detection at ingest, model input, output and log export | Audit records keep category and count, not raw text |
 | Cache and recovery | L1 in-memory LRU + L2 PostgreSQL, 13-segment cache keys, 7 startup checks | Version bump drives lazy invalidation; TTL is not an access-control mechanism |
-| Observability and cost | Self-hosted Langfuse with full trace/span/generation coverage; DeepSeek prompt cache (stable system prompt, references first) | No-op without keys; cache hit rates are measured, never estimated |
+| Observability and cost | Self-hosted Langfuse: per-question spans for retrieval / generation / redaction, with tokens, cost and prompt-cache hit rate | Data never leaves the host; payloads off by default; fully no-op without keys |
+| Parsing | Local MinerU service (3070 Ti / DirectML): layout, tables, formulas to LaTeX, scanned OCR; falls back to pypdf | 1.7 s for 3 pages; every document records its parse path and degradation reason |
+| Ingest queue | Celery + Redis, `auto/celery/inline` backends; Redis ZSET tracks queued and active jobs, `SET NX EX` idempotency lock | `documents` stays the single source of truth; a failed enqueue degrades to inline immediately |
 | Organization and permissions | JWT refresh rotation, RBAC, department tree, explicit ACL grants, append-only audit | Permission decisions converge on a single `decide()` function |
-| Evaluation | `eval/` offline contracts + `evalbench/` live-API workbench + public benchmarks | Frozen areas stay diff-free; incomparable results are marked `NOT_COMPARABLE` |
-| External interface | Read-only MCP gateway (JSON-RPC 2.0) | P5 remains responsible for ingestion, permissions and index maintenance |
+| Evaluation | `eval/` offline contracts + `evalbench/` live-API workbench + layered public benchmarks | Frozen areas stay diff-free; incomparable results are marked `NOT_COMPARABLE` |
+| External interface | Read-only MCP gateway (JSON-RPC 2.0) with per-client scope | P5 remains responsible for ingestion, permissions and index maintenance |
+| Tool layer | 8 tools (4 retrieval + ticket create/status + reparse + sandboxed execution); each must declare `input_schema` / `required_role` / `timeout_s` / `side_effect` | Permission check precedes argument validation; write tools sit behind an approval gate, retries never duplicate a ticket |
+| Code sandbox | `sandbox/` runs `python_interpreter` in a restricted container: no egress, read-only root, CPU/memory/time quotas | Tool output is tagged as data, never treated as system instructions |
+| Prompts and parameters | 22 parameters exposed as a structured catalog; 13 prompts versioned in PostgreSQL, editable and rollback-able from the settings page | Call sites resolve a prompt by key; prompts are no longer scattered string literals |
 
 ## Architecture
 
@@ -83,6 +90,33 @@ Only the vector route is on by default. Set `WEBAPP_RAG_ROUTE_GRAPH` / `WEBAPP_R
 - **Fusion** — results hit by multiple routes rank first; within a group, RRF (Σ 1/(60+rank)) is used. Cosine scores, hop decay and page-match scores are not added across different scales.
 - **Reranking** — cross-encoder or LLM reranking. When top-1 leads top-2 by ≥ 0.05, reranking is skipped adaptively; failures degrade gracefully and leave a trace.
 
+## Observability: Langfuse live traces
+
+<p align="center">
+  <img src="docs/assets/langfuse-token-cost.png" width="100%" alt="Langfuse trace view">
+</p>
+<p align="center"><sub>Self-hosted Langfuse on <code>127.0.0.1:1275</code>: trace list on the left, the span tree of one question in the middle, real token count, cost and cache hit rate on the right.</sub></p>
+
+The trace above is a real question, not sample data:
+
+- **The span tree builds itself.** `chat.stream` is the root; `rag.retrieve` (0.33 s) and `llm.stream_answer` (6.95 s) attach as children through a contextvar — business code never passes `parent_id`. Only cross-thread cases (Celery worker, background thread) carry an explicit `trace_id`.
+- **Cost is computed, not guessed.** 2,172 prompt → 188 completion tokens, ¥0.0013, with `cache_hit_rate` recorded on the output. Langfuse's column is dollars, so the value is converted with the rate in `.env`.
+- **Coverage**: 10 observation types on the main path — chat / retrieval / streaming generation / upload / background parsing / AgentFlow (10 nodes inside) / output redaction / tool calls / graph sync / Wiki build.
+- **Payloads off by default.** With `LANGFUSE_PAYLOADS=0` only counts and identifiers are stored; turn it on temporarily when you need to inspect content.
+- **No external SaaS.** Web, worker, ClickHouse, MinIO, PostgreSQL and Redis all run in local compose; credentials live in `.env.langfuse` and `.env`, both gitignored. Without keys the decorators collapse to plain functions.
+
+## Screens
+
+<p align="center">
+  <img src="docs/assets/chat-rewrite-chip.png" width="100%" alt="Coreference rewrite chip">
+</p>
+<p align="center"><sub>Multi-turn: "that mouse" from the previous turn is resolved into the full question with the model number; the rewrite is shown as a chip you can check against the original.</sub></p>
+
+<p align="center">
+  <img src="docs/assets/docai-result.png" width="100%" alt="Document structuring">
+</p>
+<p align="center"><sub>Document structuring: tables restored to cell level with a stability marker, plus how each semantic block was extracted.</sub></p>
+
 ## Quick start
 
 ### Run the webapp only
@@ -119,6 +153,15 @@ docker compose exec api alembic upgrade head
 ```bash
 docker compose -f docker-compose.infra.yml --profile milvus up -d   # comparison-only Milvus
 docker compose --profile parsing up -d --build parser                # standalone parser service
+
+# Observability: self-hosted Langfuse, UI on 1275; first boot creates org/project/account/API keys
+docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml up -d
+# login admin@p5f.local, password in .env.langfuse; the app reports with LANGFUSE_HOST + key pair from .env
+
+# Code sandbox: execution container for python_interpreter, off by default, showcase stack only
+docker compose -f docker-compose.showcase.yml up -d sandbox
+# then set WEBAPP_SANDBOX_ENABLED=on in settings or .env
+
 docker compose -f docker-compose.infra.yml --profile graphrag up -d neo4j
 # Enable routes in .env: WEBAPP_RAG_ROUTE_GRAPH=on, WEBAPP_RAG_ROUTE_WIKI=on
 # Wiki also needs WEBAPP_WIKI_SCENARIO=<scenario>; it stays off without one.
@@ -130,6 +173,7 @@ docker compose -f docker-compose.infra.yml --profile graphrag up -d neo4j
 backend/            FastAPI service: core / db / models / schemas / api / services / integrations / tasks / agent
 frontend/           React admin UI (Vite + AntD)
 webapp/             Single-process full slice: routes, retrieval, providers, cache, evaluation, static pages
+agentflow/          Stateful agent orchestration (LangGraph): retrieval, rewrite retry, human approval, cross-process resume
 parsing/            Document parsing: page metadata, quality gate, budget gate, multimodal fallback
 knowledge/          Knowledge governance: freshness, fact-conflict detection and arbitration
 kgraph/             Graph retrieval: term co-occurrence graph, multi-hop queries, Text2Cypher guards
@@ -137,15 +181,18 @@ llmwiki/            LLM Wiki: three gates, pages and claim-level evidence chains
 guardrails/         Content safety: PII rules, checksum validation, four-egress redaction
 cache/              Cache and recovery: L1/L2, 13-segment keys, startup checks
 eval/               Offline evaluation contracts (frozen objects, metrics, incomparability marker)
+eval/benchmarks/    Public and self-built sets: FailureSensorIQ sample, industrial instructions, multimodal strata
 evalbench/          Live-API evaluation workbench: prompts / params / models, iterative convergence
 evalfmt/            Evaluation result formatting and comparison
 showcase/           Parser workbench (standalone page + contract tests)
 nginx/              Reverse proxy, SSE buffering off, security headers
-scripts/            DDL, initialization and operations scripts
+scripts/            DDL, initialization and operations scripts; run_all_tests.ps1 / .sh is the test entry
 docs/               Design, review, delivery and operations documents
 docs/assets/        Architecture diagrams, retrieval diagram and UI screenshots
 demo/               Frozen demo scenario
 ```
+
+Root files: `pytest.ini` (the single test entry), four `docker-compose*.yml` stacks (main / infra / langfuse / showcase), `pgkit.py` and `shared_infra.py` (early shared modules still imported by several test suites), and the two Dockerfiles referenced by compose by path.
 
 ## Tests
 
@@ -212,4 +259,4 @@ The full documentation map is [`docs/README.md`](docs/README.md). Most design do
 
 ## Version
 
-Current **v1.4.0** (2026-11-27, merged): P5F retrieval performance / MCP / public benchmark work merged with the three-route retrieval line (vector / graph / LLM Wiki). Version coordinates and per-item changes are in `docs/CHANGELOG.md`; measured performance and parameter convergence are in `docs/retrieval-param-convergence.md`.
+Current **v1.7.1** (2026-11-30): on top of the v1.7.0 Celery ingest queue, the whole test suite now runs as one command (667 passed) and CI runs the full suite. Version coordinates and per-item changes are in `docs/CHANGELOG.md`; measured performance and parameter convergence are in `docs/retrieval-param-convergence.md`.

@@ -28,6 +28,7 @@
 | `.github/workflows/ci.yml` | 测试步从三个目录改为 `pytest` 全量，补 `PARSING_OFFLINE=1` | CI | 目录列表写死在 CI 里会跟代码脱节 |
 | `kgraph/tests/test_kgraph.py` | 修 `test_match_entities_longest_first_and_capped` | 测试 | `match_entities` 默认上限在 `384b16a` 由 3 改 5（docstring 写明原因），用例仍按 3 断言属陈旧；改为显式传 `limit=3` 验截断语义，另加一条断言默认值下四条全留 |
 | `README.md` / `README.en.md` / `docs/README.md` | 测试段改单命令口径与 667 实测；结构段补 `eval/benchmarks/`、`pytest.ini`、脚本入口；索引补多模态分层检索 | 文档 | 原「必须逐目录跑」的说明已失效 |
+| `README.md` / `README.en.md` | 补齐 v1.5–v1.7 的能力表（多轮指代、DocAI 四段、工具层、沙箱、提示词版本化、Celery 队列）；新增「Langfuse 实时运行页面」章节与三张真实截图；快速开始补 Langfuse / sandbox 起法 | 文档 | 截图分别是 trace 页、指代改写 chip、DocAI 表格还原，均来自本地实跑 |
 
 **实测**：`pytest`（单进程）= **667 passed / 0 failed，35.84s**。分套件：webapp 346、kgraph 60、backend 38、agentflow 36、guardrails 34、llmwiki 25、knowledge 23、parsing 22、evalfmt 22、cache 19、evalbench 16、eval 14、showcase 12。
 
