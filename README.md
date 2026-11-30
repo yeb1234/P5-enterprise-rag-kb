@@ -249,6 +249,7 @@ done
 | 生产化 | `docs/production/00–08`、`docs/deployment-guide.md`、`docs/operations.md` |
 | 评测 | `docs/evaluation-plan.md`、`docs/evaluation-report.md`、`docs/retrieval-param-convergence.md`、`docs/retrieval-param-review-2026-11-27.md` |
 | 对外接口 | `docs/mcp.md` |
+| 排障记录 | `docs/troubleshooting.md` |
 | 工程规范 | `docs/HARNESS.md`、`docs/git-conventions.md` |
 | 组织模型 | `docs/org-model-change-plan.md`、`docs/multi-user-hardening.md` |
 

@@ -1,0 +1,315 @@
+# 调试记录：踩过的坑与解法
+
+> 只记「花时间才找出来」的问题。每条给**症状 / 根因 / 修法 / 怎么确认修好了**，
+> 便于下次直接检索，不用从头猜。
+>
+> 时间范围：2026-11-29 ~ 11-30，`feat/manufacturing-fde` 分支上做
+> LangGraph 编排、LangSmith 接入、Industrial-Instruction 端到端评测时踩到的。
+
+## 一、可观测性：LangSmith 明明接了，控制台却「一点都不动」
+
+### 1.1 有 trace，但 Models / Tools 永远是 No model calls
+
+**症状**：控制台 `p5f-agentflow` 项目里 `Trace count = 1`、`Tracing 7 minutes ago`
+说明上报是通的，但 Models 一栏 `No model calls`、Tools 一栏 `No tool calls`。
+看起来像 SDK 没接进去。
+
+**根因**：两件事叠在一起。
+
+1. LangGraph 的节点会被记成 `chain` 类型的 run，但节点内部**用 `http.client` 直接
+   打裸 HTTP** 的模型调用、`rag.retrieve` 调用，LangSmith 完全看不见——它只认
+   LangChain `Runnable` / `@traceable` 包过的东西。
+2. 一次 `graph.invoke` 在 LangSmith 里**只算 1 条 trace**，下面的节点是挂在这条
+   trace 下的 N 个 run。只跑过一次，所以 Trace count 就是 1，不是"没上报"。
+
+**修法**：给三个真实依赖各套一层 `@traceable`，用 `run_type` 区分类型：
+
+```python
+try:
+    from langsmith import traceable
+except Exception:                      # 没装 langsmith 也要能跑
+    def traceable(*_a, **_kw):
+        def _wrap(fn):
+            return fn
+        return _wrap
+
+@traceable(run_type="retriever", name="rag.retrieve")
+def _real_retriever(query, top_k): ...
+
+@traceable(run_type="llm", name="llm.chat")
+def _real_generator(question, hits): ...
+
+@traceable(run_type="tool", name="guardrails.output")
+def _real_guard(text): ...
+```
+
+**怎么确认**：用 API 查，不看页面。
+
+```python
+Client().list_runs(project_name="p5f-agentflow", limit=100)
+```
+
+修好后类型分布变成 `{'chain': 44, 'tool': 3, 'llm': 1, 'retriever': 3}`，
+`llm.chat success` 独立出现——四类 run 齐了才算真接上。
+
+### 1.2 只设 `LANGCHAIN_*`，新版 SDK 静默不生效
+
+**症状**：环境变量都设了，一条 trace 都不来，且没有任何报错。
+
+**根因**：`langsmith 0.16` 起主推 `LANGSMITH_*` 前缀，`LANGCHAIN_*` 是旧名。
+只设旧名时不会报错，就是不上报——这类"静默失效"排查成本最高。
+
+**修法**：两套都写，互不覆盖。
+
+```python
+project = _env("LANGSMITH_PROJECT") or _env("LANGCHAIN_PROJECT", "p5f-agentflow")
+os.environ.setdefault("LANGSMITH_TRACING", "true")
+os.environ.setdefault("LANGCHAIN_TRACING_V2", "true")
+os.environ.setdefault("LANGSMITH_PROJECT", project)
+os.environ.setdefault("LANGCHAIN_PROJECT", project)
+```
+
+### 1.3 `list_runs` 的 limit 上限是 100
+
+**症状**：`limit=500` 直接报 400 —— `Limit exceeds maximum allowed value of 100`。
+
+**修法**：分页拉，别想着一次拿完。
+
+### 1.4 LangGraph 的 PG checkpointer：连接被 GC 关掉
+
+**症状**：`psycopg.OperationalError: the connection is closed`。
+
+**根因**：`PostgresSaver.from_conn_string()` 返回的是**上下文管理器**。
+写成 `PostgresSaver.from_conn_string(dsn).__enter__()` 取到 saver 后，
+那个 CM 对象没有变量持有，被 GC 回收时顺手把连接关了。
+
+**修法**：自己持连接，别让 CM 成为临时对象。
+
+```python
+conn = psycopg.connect(dsn, autocommit=True, prepare_threshold=0,
+                       row_factory=dict_row)
+saver = PostgresSaver(conn)
+```
+
+顺带用 `AGENTFLOW_PG_SCHEMA=agentflow` + `SET search_path` 建独立 schema，
+避免 checkpoint 表混进业务库的 `public`。
+
+## 二、数据库与容器
+
+### 2.1 `.env` 里的端口连不通（55432 vs 5432）
+
+**症状**：检索调用报错 → AgentFlow 直接走 `degraded` 分支，LangSmith 里
+`rag.retrieve` 状态是 `error`。
+
+**根因**：`.env` 写的是
+
+```
+WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:55432/kb
+WEBAPP_REDIS_URL=redis://127.0.0.1:56379/0
+```
+
+这是"项目号 5 + 原端口"的想法（5-5432 / 5-6379），但 compose 的默认映射是
+**标准端口**（`127.0.0.1:${KB_PG_PORT:-5432}:5432`）。想法和配置没对齐。
+
+**怎么确认**：
+
+```bash
+docker ps --format "{{.Names}}\t{{.Ports}}" | grep p5-
+# p5-kb-infra-postgres-1  127.0.0.1:5432->5432/tcp
+# p5-kb-infra-redis-1     127.0.0.1:6379->6379/tcp
+```
+
+**修法（临时）**：所有脚本显式覆盖，不改 `.env`（改了会影响主服务）。
+
+```bash
+WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb
+```
+
+**修法（根治，未做）**：要么把 compose 的 `KB_PG_PORT`/`KB_REDIS_PORT` 改成
+55432/56379，要么把 `.env` 改回标准端口。**两边只能选一个**，
+否则永远有第二个 55432。
+
+### 2.2 `load_env()` 的优先级是「已存在优先」
+
+`.env` 加载器只补「当前 `os.environ` 里不存在」的键：
+
+```python
+if k and k not in os.environ:
+    os.environ[k] = v
+```
+
+所以临时换 key / 换 DSN 只需在**子进程启动前**设环境变量，不用改 `.env`。
+这个特性救了很多次——评测脚本换模型全靠它。
+
+## 三、模型调用
+
+### 3.1 429 限流把失败写成了空记录
+
+**症状**：跑到 100 题左右开始 `HTTP 429: User rate limit reached on requests per min`。
+更麻烦的是，失败题被当成 `pred=[]` 写进了结果文件。
+
+**根因**：脚本里 `except` 之后没有 `continue`，直接落盘了空预测。
+
+**代价**：续跑时这些题在 `done` 字典里，会被跳过——**永久停留在"答错"状态**，
+把准确率从 40% 白拉到 36%。
+
+**修法**：
+
+1. 退避重试 6 次，只对可恢复错误（429 / 5xx / 超时 / 连接错误）重试；
+2. **失败题不落盘**，下次续跑自动重试。
+
+```python
+retryable = any(t in msg for t in ("429", "500", "502", "503", "504",
+                                   "timed out", "Connection"))
+if retryable and attempt < 5:
+    time.sleep(min(2 ** attempt * 2, 30))
+    continue
+```
+
+### 3.2 备用 key 不是同一家的，401 才知道
+
+**症状**：被告知「限流就换这个 key」，换上后 `401 invalid API key`。
+
+**根因**：那个 key 属于**官方 DeepSeek**（`api.deepseek.com`），
+不是项目在用的 discovery 网关（`discovery-api.intern-ai.org.cn`）。
+同一个模型名字，不同渠道，key 不通用。
+
+**怎么快速判定**：探 `/models`，能列出来就是这家的。
+
+```python
+providers.probe_models("https://api.deepseek.com/v1", key)
+# -> ['deepseek-flash', 'deepseek-v4-pro']
+```
+
+### 3.3 官方 DeepSeek：关掉思考反而吐推理片段
+
+**症状**：`thinking_disabled=False` 时，`max_tokens=16` 的请求返回
+`'We need answer only letter. Question Chinese'`——不是答案，是思考的开头。
+
+**根因**：`max_tokens` 太小，被思考过程吃光了，正式答案还没开始生成就截断。
+
+**修法**：**必须保持 `thinking_disabled=True`**（发 `{"thinking":{"type":"disabled"}}`）。
+实测这个字段官方 API 接受，且能把 `reasoning_tokens` 压到 0。
+
+代价是这类题只能靠"一次想对"，没有反思机会——但评测要的是稳定可复现，
+不是单题最优，这个取舍是对的。
+
+### 3.4 换模型不要改 `.env`
+
+评测要对比不同模型，改 `.env` 会污染主服务配置（`get_llm()` 从 settings 读）。
+做法是脚本支持 `--llm-base / --llm-model / --llm-key`，直接构造 provider 绕开 settings：
+
+```python
+llm = providers.OpenAILikeLLMProvider(base, key, model, thinking_disabled=True)
+```
+
+## 四、评测数据：22% 的题被自己的解析器判了零分
+
+这一段是整轮里最值得记的——**第一次跑出来的 36.2% 是假的**。
+
+### 4.1 选项分隔符有三种写法
+
+**症状**：1,000 题里有 122 题解析出的选项数为 0，这些题全被记成答错。
+
+**根因**：这批语料的选项写法不统一：
+
+```
+A. The output remains ...        ← 点号
+A temperature B flow C ...       ← 空格（无分隔符）
+P) vibration                     ← 右括号，且从 P 开始
+```
+
+第一版正则只认 `[A-F]\.\s`，遇到后两种直接返回空选项列表。
+模型其实答对了，是评测器读不懂题。
+
+**修法**：不靠固定分隔符，改成按 **A、B、C… 连续递增**找边界。
+
+```python
+for code in range(ord("A"), ord("Z") + 1):
+    ch = chr(code)
+    m = re.compile(r"(?<=\s)" + ch + r"[.)]?\s").search(tail, pos)
+    if not m:
+        break
+    bounds.append((m.start(), m.end()))
+    pos = m.end()
+```
+
+**为什么要求递增**：选项正文里会出现大写字母，比如
+`A. S, K, T, and C`、`EKM-B (Through Hole, ...)`。
+只按"空格+大写字母+空格"切会把这些误当分隔符；要求 A→B→C 连续就不会跑偏。
+
+**效果**：有效题从 778 升到 877，准确率从 36.2% 升到 40.6%（+4.4pt）。
+**这 4.4pt 不是模型变强了，是评测器修好了。**
+
+### 4.2 gold 里混进了选项正文的大写字母
+
+**症状**：`[297]` 的 gold 是 `['S','K','T','C']`，但这题只有 A–E 五个选项。
+
+**根因**：正确答案是 A，选项 A 的正文是「S, K, T, and C」（指安全距离公式里的四个量）。
+数据生成时把正文里的字母当成了答案。
+
+`[179]` 同类：gold `['Q','T']`，实际只有一个正确项。
+
+**修法**：清洗时校验 `gold ⊆ 该题选项字母集`，不满足的剔除并计数。
+本题库只污染 1 题（另 1 题因选项解析失败先被剔了），但**校验必须做**——
+不然永远不知道自己错在哪。
+
+### 4.3 数据残缺：题干根本没有选项
+
+`[6]` 这类题只有设问和条件，`Options:` 后面是空的。共 122 题（含在 4.1 的统计里）。
+**剔除，不要算错。**
+
+> 剔除 123 题、保留 877 题，比"硬凑 1,000 题分母"诚实。
+> 报告里必须写清剔了多少、为什么剔。
+
+### 4.4 原始语料 990MB，99% 是 base64 图片
+
+**症状**：下载下来 990MB，单页最大 5,090,002 字符，p90 400KB。
+
+**根因**：Markdown 里内联了页面的 base64 图片。直接向量化，成本和噪声都会失控。
+
+**修法**：落盘前剥掉 base64，990MB → 13.3MB，页面中位数从 7,481 字符回到 1,732，
+保留 7,495/7,525 页。
+
+### 4.5 `np.memmap` 落的是裸二进制，不能用 `np.load`
+
+**症状**：`np.load("chunk_vectors.npy")` 报格式错。
+
+**根因**：文件是 `np.memmap` 直接写的裸 float32，**没有 `.npy` 头**。
+
+**修法**：按已知形状手动构造。
+
+```python
+vecs = np.memmap(path, dtype="float32", mode="r", shape=(23617, 1024))
+```
+
+形状从 `embed_progress.json` 读（`{"done": 23617, "dim": 1024}`），别硬编码。
+
+### 4.6 HuggingFace 直连 SSL 失败
+
+**修法**：`export HF_ENDPOINT=https://hf-mirror.com`。国内环境必须。
+
+## 五、测试工程
+
+### 5.1 一次传 13 个测试目录会挂
+
+**症状**：`pytest webapp backend knowledge ...` 报
+`ModuleNotFoundError: No module named 'tests.xxx'`。
+
+**根因**：多个子项目各有 `tests/` 目录（且都是包），一次收集会因同名包冲突串味。
+
+**修法**：**逐套件独立进程跑**，一个套件一个 `pytest` 调用。
+全量 13 套 509 项，只能这样统计。
+
+## 六、一条共性
+
+这一轮踩的坑，**代价最高的都不是"报错"，而是"没报错"**：
+
+- 只设旧前缀的 LangSmith → 不上报，不报错
+- `except` 后没 `continue` → 失败写成空记录，不报错
+- 解析器读不出选项 → 返回空列表，不报错
+- `.env` 端口写错 → 只在真正查库时才炸，而且被上层 `degraded` 兜住，看起来像"检索没结果"
+
+对应的做法只有一条：**每个环节都要有独立的、能被查询的产物**。
+LangSmith 用 `list_runs` 查类型分布，评测用逐题落盘的结果文件查 `pred` 是否为空，
+数据用有效题数查剔除率。只看最终那个百分比，永远不知道它是怎么来的。
