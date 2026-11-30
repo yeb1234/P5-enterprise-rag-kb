@@ -1,0 +1,40 @@
+{
+  "tag": "p-ev2400",
+  "model": "deepseek-v4.1-flash-1017",
+  "top_k": 5,
+  "n": 40,
+  "wall_s": 112.1,
+  "overall": {
+    "n": 40,
+    "exact": 0.6,
+    "evidence_hit": 0.775,
+    "exact_given_hit": 0.6129,
+    "errors": 0,
+    "latency_p50_ms": 16130.4
+  },
+  "by_stratum": {
+    "T": null,
+    "I": null,
+    "P": {
+      "n": 40,
+      "exact": 0.6,
+      "evidence_hit": 0.775,
+      "exact_given_hit": 0.6129,
+      "errors": 0,
+      "latency_p50_ms": 16130.4
+    },
+    "H": null
+  },
+  "by_difficulty": {
+    "easy": null,
+    "medium": {
+      "n": 40,
+      "exact": 0.6,
+      "evidence_hit": 0.775,
+      "exact_given_hit": 0.6129,
+      "errors": 0,
+      "latency_p50_ms": 16130.4
+    },
+    "hard": null
+  }
+}

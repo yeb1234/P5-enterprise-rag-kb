@@ -1,0 +1,92 @@
+{
+  "tag": "gw-on-n40",
+  "model": "gateway",
+  "model_id": "deepseek-v4.1-flash-1017",
+  "thinking": "on",
+  "data": "data/fsiq_sample_v1.jsonl",
+  "n": 40,
+  "wall_s": 227.9,
+  "overall": {
+    "n": 40,
+    "exact": 0.6,
+    "f1": 0.6,
+    "over_select": 0,
+    "empty": 0.275,
+    "errors": 0,
+    "latency_p50_ms": 39049.6,
+    "latency_p95_ms": 56642.1
+  },
+  "by_kind": {
+    "single": {
+      "n": 40,
+      "exact": 0.6,
+      "f1": 0.6,
+      "over_select": 0,
+      "empty": 0.275,
+      "errors": 0,
+      "latency_p50_ms": 39049.6,
+      "latency_p95_ms": 56642.1
+    },
+    "multi": null
+  },
+  "by_asset": {
+    "aero gas turbine": {
+      "n": 8,
+      "exact": 0.75,
+      "f1": 0.75,
+      "over_select": 0,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 38583.1,
+      "latency_p95_ms": 39550.6
+    },
+    "compressor": {
+      "n": 8,
+      "exact": 0.375,
+      "f1": 0.375,
+      "over_select": 0,
+      "empty": 0.5,
+      "errors": 0,
+      "latency_p50_ms": 39343.8,
+      "latency_p95_ms": 45767.3
+    },
+    "electric generator": {
+      "n": 8,
+      "exact": 0.625,
+      "f1": 0.625,
+      "over_select": 0,
+      "empty": 0.25,
+      "errors": 0,
+      "latency_p50_ms": 39061.9,
+      "latency_p95_ms": 56642.1
+    },
+    "electric motor": {
+      "n": 8,
+      "exact": 0.75,
+      "f1": 0.75,
+      "over_select": 0,
+      "empty": 0.25,
+      "errors": 0,
+      "latency_p50_ms": 41138.4,
+      "latency_p95_ms": 48770.2
+    },
+    "fan": {
+      "n": 8,
+      "exact": 0.5,
+      "f1": 0.5,
+      "over_select": 0,
+      "empty": 0.375,
+      "errors": 0,
+      "latency_p50_ms": 38739.7,
+      "latency_p95_ms": 51662.7
+    }
+  },
+  "exact_ci95": [
+    0.45,
+    0.75
+  ],
+  "f1_ci95": [
+    0.45,
+    0.75
+  ]
+}

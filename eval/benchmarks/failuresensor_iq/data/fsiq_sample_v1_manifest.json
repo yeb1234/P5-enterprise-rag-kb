@@ -1,0 +1,31 @@
+{
+  "seed": 20261130,
+  "per_asset_single": 8,
+  "per_asset_multi": 4,
+  "n": 124,
+  "n_by_kind": {
+    "single": 80,
+    "multi": 44
+  },
+  "n_by_asset": {
+    "aero gas turbine": 12,
+    "compressor": 12,
+    "electric generator": 12,
+    "electric motor": 12,
+    "fan": 12,
+    "industrial gas turbine": 12,
+    "power transformer": 12,
+    "pump": 12,
+    "reciprocating internal combustion engine": 12,
+    "steam turbine": 12,
+    "unknown": 4
+  },
+  "n_10opt": 80,
+  "sha256": "642b08642832ba364a6090700a7ba4621f18ba6b7fa1bb13dc6a1341cbd0a78b",
+  "sha256_10opt": "91b44be5786a50a93b827bcc601b40326073d9ffb6182cfa4a9c0ed09427f4f2",
+  "source_rows": {
+    "single": 2667,
+    "multi": 5629,
+    "single10": 2667
+  }
+}

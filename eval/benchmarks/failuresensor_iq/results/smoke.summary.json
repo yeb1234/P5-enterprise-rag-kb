@@ -1,0 +1,52 @@
+{
+  "tag": "smoke",
+  "model": "gateway",
+  "model_id": "deepseek-v4.1-flash-1017",
+  "thinking": "off",
+  "data": "data/fsiq_sample_v1.jsonl",
+  "n": 4,
+  "wall_s": 67.4,
+  "overall": {
+    "n": 4,
+    "exact": 0.5,
+    "f1": 0.5,
+    "over_select": 0,
+    "empty": 0,
+    "errors": 0,
+    "latency_p50_ms": 67159.1,
+    "latency_p95_ms": 67229.1
+  },
+  "by_kind": {
+    "single": {
+      "n": 4,
+      "exact": 0.5,
+      "f1": 0.5,
+      "over_select": 0,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 67159.1,
+      "latency_p95_ms": 67229.1
+    },
+    "multi": null
+  },
+  "by_asset": {
+    "aero gas turbine": {
+      "n": 4,
+      "exact": 0.5,
+      "f1": 0.5,
+      "over_select": 0,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 67159.1,
+      "latency_p95_ms": 67229.1
+    }
+  },
+  "exact_ci95": [
+    0.0,
+    1.0
+  ],
+  "f1_ci95": [
+    0.0,
+    1.0
+  ]
+}

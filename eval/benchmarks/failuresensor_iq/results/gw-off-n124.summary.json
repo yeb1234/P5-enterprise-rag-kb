@@ -1,0 +1,161 @@
+{
+  "tag": "gw-off-n124",
+  "model": "gateway",
+  "model_id": "deepseek-v4.1-flash-1017",
+  "thinking": "off",
+  "data": "data/fsiq_sample_v1.jsonl",
+  "n": 124,
+  "wall_s": 393.4,
+  "overall": {
+    "n": 124,
+    "exact": 0.4597,
+    "f1": 0.5866,
+    "over_select": 0.0484,
+    "empty": 0,
+    "errors": 0,
+    "latency_p50_ms": 34225.9,
+    "latency_p95_ms": 60738.4
+  },
+  "by_kind": {
+    "single": {
+      "n": 80,
+      "exact": 0.625,
+      "f1": 0.625,
+      "over_select": 0,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 35966.1,
+      "latency_p95_ms": 61028.4
+    },
+    "multi": {
+      "n": 44,
+      "exact": 0.1591,
+      "f1": 0.5168,
+      "over_select": 0.1364,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 27198.8,
+      "latency_p95_ms": 40417.7
+    }
+  },
+  "by_asset": {
+    "aero gas turbine": {
+      "n": 12,
+      "exact": 0.5,
+      "f1": 0.6167,
+      "over_select": 0.0833,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 48681.1,
+      "latency_p95_ms": 61173.1
+    },
+    "compressor": {
+      "n": 12,
+      "exact": 0.5,
+      "f1": 0.625,
+      "over_select": 0,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 38853.2,
+      "latency_p95_ms": 61032.7
+    },
+    "electric generator": {
+      "n": 12,
+      "exact": 0.5,
+      "f1": 0.6167,
+      "over_select": 0.0833,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 35897.7,
+      "latency_p95_ms": 38927.2
+    },
+    "electric motor": {
+      "n": 12,
+      "exact": 0.5,
+      "f1": 0.631,
+      "over_select": 0.0833,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 38738.1,
+      "latency_p95_ms": 45857.0
+    },
+    "fan": {
+      "n": 12,
+      "exact": 0.4167,
+      "f1": 0.4917,
+      "over_select": 0.0833,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 34079.9,
+      "latency_p95_ms": 51697.6
+    },
+    "industrial gas turbine": {
+      "n": 12,
+      "exact": 0.4167,
+      "f1": 0.6222,
+      "over_select": 0.0833,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 34650.5,
+      "latency_p95_ms": 39179.5
+    },
+    "power transformer": {
+      "n": 12,
+      "exact": 0.5,
+      "f1": 0.6389,
+      "over_select": 0,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 33018.0,
+      "latency_p95_ms": 44326.3
+    },
+    "pump": {
+      "n": 12,
+      "exact": 0.3333,
+      "f1": 0.4722,
+      "over_select": 0.0833,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 28192.8,
+      "latency_p95_ms": 34928.6
+    },
+    "reciprocating internal combustion engine": {
+      "n": 12,
+      "exact": 0.5,
+      "f1": 0.6806,
+      "over_select": 0,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 35391.2,
+      "latency_p95_ms": 43269.8
+    },
+    "steam turbine": {
+      "n": 12,
+      "exact": 0.5,
+      "f1": 0.5417,
+      "over_select": 0,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 26973.0,
+      "latency_p95_ms": 34789.6
+    },
+    "unknown": {
+      "n": 4,
+      "exact": 0.25,
+      "f1": 0.375,
+      "over_select": 0,
+      "empty": 0,
+      "errors": 0,
+      "latency_p50_ms": 23786.2,
+      "latency_p95_ms": 24148.4
+    }
+  },
+  "exact_ci95": [
+    0.371,
+    0.5484
+  ],
+  "f1_ci95": [
+    0.5094,
+    0.6635
+  ]
+}
