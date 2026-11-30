@@ -54,11 +54,34 @@ def _clean_type(value) -> str:
     return kind or "related"
 
 
-def extract_llm(chunks: list[dict], llm, *, batch_size: int = 8, cap: int = 80) -> dict:
+SYSTEM_PROMPT = "你是实体关系抽取器，只输出 JSON。"
+
+# `{listing}` 是唯一占位符。调用方可以把库里的版本化模板传进来覆盖它
+# （见 webapp/prompts.py），本包不依赖 webapp，只用 replace 填这一个洞。
+PROMPT_TEMPLATE = (
+    "你在为知识库抽取实体关系。逐段阅读下面的文本，对每一段输出它提到的实体，"
+    "以及实体之间**这段文本明确说出**的关系。\n"
+    "规则：\n"
+    "1. **每段最多 3 个实体、2 条关系**；只挑最有信息量的，宁少勿多；\n"
+    "2. 实体名必须是原文里出现过的原词（可以是短语），不要自己改写或翻译；\n"
+    "3. 关系类型用简短动词或短语（如：长按进入、属于、会导致），文本没说就不要编；\n"
+    "4. 只输出 JSON，不要解释，不要 Markdown 代码块。格式：\n"
+    '{"chunks":[{"index":0,"entities":[{"name":"复位键","kind":"部件"}],'
+    '"relations":[{"src":"复位键","dst":"配网模式","type":"长按进入"}]}]}\n\n'
+    "文本：\n{listing}"
+)
+
+
+def extract_llm(chunks: list[dict], llm, *, batch_size: int = 8, cap: int = 80,
+                prompt_template: str | None = None,
+                system_prompt: str | None = None) -> dict:
     """返回 {entities, mentions, relations, stats}，可直接交给 builder.plan(llm_extra=...)。
 
     `llm=None` 表示当前没有可用模型（离线占位）——返回空结果且 `stats.available=False`，
     调用方据此在同步报告里写明「本次没有语义边」。
+
+    `prompt_template` / `system_prompt` 给了就用传入的（版本化模板），
+    不给就用本模块常量：本包不认识数据库。
     """
     out: dict = {"entities": [], "mentions": [], "relations": [],
                  "stats": {"available": llm is not None, "batches": 0, "failed_batches": 0,
@@ -86,21 +109,10 @@ def extract_llm(chunks: list[dict], llm, *, batch_size: int = 8, cap: int = 80) 
         batch = selected[start:start + batch_size]
         listing = "\n\n".join(
             f"[{i}] chunk_id={c['chunk_id']}\n{(c.get('text') or '')[:500]}" for i, c in enumerate(batch))
-        prompt = (
-            "你在为知识库抽取实体关系。逐段阅读下面的文本，对每一段输出它提到的实体，"
-            "以及实体之间**这段文本明确说出**的关系。\n"
-            "规则：\n"
-            "1. **每段最多 3 个实体、2 条关系**；只挑最有信息量的，宁少勿多；\n"
-            "2. 实体名必须是原文里出现过的原词（可以是短语），不要自己改写或翻译；\n"
-            "3. 关系类型用简短动词或短语（如：长按进入、属于、会导致），文本没说就不要编；\n"
-            "4. 只输出 JSON，不要解释，不要 Markdown 代码块。格式：\n"
-            '{"chunks":[{"index":0,"entities":[{"name":"复位键","kind":"部件"}],'
-            '"relations":[{"src":"复位键","dst":"配网模式","type":"长按进入"}]}]}\n\n'
-            f"文本：\n{listing}"
-        )
+        prompt = (prompt_template or PROMPT_TEMPLATE).replace("{listing}", listing)
         out["stats"]["batches"] += 1
         try:
-            raw = llm.complete(prompt, system="你是实体关系抽取器，只输出 JSON。",
+            raw = llm.complete(prompt, system=system_prompt or SYSTEM_PROMPT,
                                max_tokens=1500, temperature=0.0)
         except Exception as exc:  # noqa: BLE001 - 单批失败不该让整次同步失败
             out["stats"]["failed_batches"] += 1

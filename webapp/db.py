@@ -153,6 +153,10 @@ def init_db() -> None:
         try:
             conn.executescript(ddl)
             _seed(conn)
+            # 提示词模板：表建好后把 DEFAULT_PROMPTS 落库（幂等，已有 key 不动）。
+            # 局部 import 避免 prompts → db 的顶层互引。
+            from webapp import prompts
+            prompts.seed(conn)
             conn.commit()
         finally:
             conn.close()

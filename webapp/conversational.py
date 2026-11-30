@@ -18,6 +18,8 @@ from __future__ import annotations
 import os
 import re
 
+from webapp import prompts
+
 # 改写开关。默认开：指代失败是这一层最刺眼的体验问题（见 badcase「对，就是那个鼠标」）。
 ENABLED = (os.getenv("WEBAPP_QUERY_REWRITE") or "1").strip().lower() not in (
     "0", "false", "off", "no")
@@ -154,8 +156,8 @@ def condense(question: str, history: list[dict]) -> tuple[str, str, str]:
         payload = {
             "model": label,
             "messages": [
-                {"role": "system", "content": SYSTEM},
-                {"role": "user", "content": PROMPT.format(history=hist, question=q)},
+                {"role": "system", "content": prompts.text("qa.rewrite.system")},
+                {"role": "user", "content": prompts.render("qa.rewrite.user", history=hist, question=q)},
             ],
             "stream": False, "temperature": 0, "max_tokens": 120,
             **providers.thinking_fields(disabled=True),

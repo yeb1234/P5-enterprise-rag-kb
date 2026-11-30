@@ -87,12 +87,15 @@ def match_entities(question: str, names: list[str], *, limit: int = 5) -> list[s
     return out[:limit]
 
 
-def _text2cypher(question: str, store, llm, params: dict) -> str:
+CYPHER_SYSTEM = "你是 Cypher 查询生成器，只输出一条只读 Cypher 语句。"
+
+
+def _text2cypher(question: str, store, llm, params: dict, *, system: str | None = None) -> str:
     """模型生成 → 校验 → 补 LIMIT → EXPLAIN 预检。任何一步不过都抛异常交给调用方回退。"""
     if llm is None:
         raise RuntimeError("llm_unavailable")
     raw = llm.complete(cypher.build_prompt(question, hops=int(params.get("hops") or 2)),
-                       system="你是 Cypher 查询生成器，只输出一条只读 Cypher 语句。",
+                       system=system or CYPHER_SYSTEM,
                        max_tokens=400, temperature=0.0)
     if not (raw or "").strip():
         raise RuntimeError("llm_unavailable")
@@ -137,7 +140,7 @@ def _has_typed(store) -> bool:
 
 
 def search(question: str, store, *, hops: int = 2, mode: str = "template",
-            llm=None, top_n: int = 5) -> tuple[list[GraphCandidate], dict]:
+            llm=None, top_n: int = 5, cypher_system: str | None = None) -> tuple[list[GraphCandidate], dict]:
     """返回 (候选分块, 路由报告)。报告里的每个字段都能直接进检索调试页。"""
     if hops not in HOP_SCORE:
         raise ValueError(f"hops 只支持 {sorted(HOP_SCORE)}，收到 {hops!r}")
@@ -161,7 +164,7 @@ def search(question: str, store, *, hops: int = 2, mode: str = "template",
     if mode == "llm":
         report["llm_calls"] = 1
         try:
-            q = _text2cypher(question, store, llm, params)
+            q = _text2cypher(question, store, llm, params, system=cypher_system)
             got = store.read(q, params)
             if not got:
                 raise ValueError("模型生成的查询返回 0 行")

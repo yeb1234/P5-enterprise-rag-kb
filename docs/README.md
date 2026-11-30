@@ -60,6 +60,7 @@
 | [`kb-routes/05-mcp-integration.md`](kb-routes/05-mcp-integration.md) | 三路取证的 MCP 风格工具端点与传输边界 |
 | [`vector-backend.md`](vector-backend.md) | 向量后端适配层：pgvector / python / Milvus 三实现、接入清单、三级降级留痕 |
 | [`retrieval-routes-verification.md`](retrieval-routes-verification.md) | 四路检索实测：自造制造业语料走完上传→建图→建 Wiki→四路，17/24 与两条弱路的归因 |
+| [`settings-and-prompts.md`](settings-and-prompts.md) | 配置与提示词：23 个参数的清单与 schema 接口、13 段提示词的版本化（PG 存储、发布、回滚、渲染口径） |
 
 ### 3.2 知识治理
 

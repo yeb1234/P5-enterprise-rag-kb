@@ -31,7 +31,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
-from webapp import db, modelstring, providers, rag
+from webapp import db, modelstring, prompts, providers, rag
 from webapp.deps import get_current_user
 
 router = APIRouter(prefix="/api/docai", tags=["docai"])
@@ -374,13 +374,7 @@ def _vision_describe(b64: str, mime: str) -> tuple[str, str]:
         "messages": [{
             "role": "user",
             "content": [
-                {"type": "text", "text": (
-                    "你是文档结构化引擎。读这张图，按下面四段输出，不要寒暄：\n"
-                    "TYPE: 图类型（示意图/产品照片/折线图/表格/扫描文档/其他）\n"
-                    "LAYOUT: 版面结构，按阅读顺序列出区块（标题/正文/表格/图例）\n"
-                    "CONTENT: 图中所有可读文字与数据，表格用 Markdown 管道表还原\n"
-                    "KEYS: 型号、参数名、单位，逗号分隔，没有就写 none"
-                )},
+                {"type": "text", "text": prompts.text("docai.vision.user")},
                 {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
             ],
         }],
@@ -446,8 +440,8 @@ def semantic_struct(md: str) -> tuple[dict, str, str]:
         payload = {
             "model": label,
             "messages": [
-                {"role": "system", "content": SEMANTIC_SYSTEM},
-                {"role": "user", "content": SEMANTIC_PROMPT.format(content=content)},
+                {"role": "system", "content": prompts.text("docai.semantic.system")},
+                {"role": "user", "content": prompts.text("docai.semantic.user").format(content=content)},
             ],
             "stream": False, "temperature": 0, "max_tokens": 900,
             **providers.thinking_fields(disabled=True),

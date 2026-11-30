@@ -406,3 +406,19 @@ CREATE TABLE IF NOT EXISTS reparse_requests (
     status      text NOT NULL DEFAULT 'queued'
 );
 CREATE INDEX IF NOT EXISTS ix_reparse_requests_status ON reparse_requests(status, created_at DESC);
+
+-- prompt_templates：提示词模板的版本库。代码里保留 DEFAULT_PROMPTS 作为兜底与首次 seed
+-- 来源，库表是「可改、可回滚、可审计」的那一层；运行时按 key 取 active 版本。
+-- 一条 (key, version) 只能有一版；active 由部分唯一索引保证「每 key 只有一个生效版」。
+CREATE TABLE IF NOT EXISTS prompt_templates (
+    key        text NOT NULL,
+    version    integer NOT NULL,
+    body       text NOT NULL,
+    note       text NOT NULL DEFAULT '',
+    active     boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by text NOT NULL DEFAULT 'system',
+    PRIMARY KEY (key, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_prompt_templates_active
+    ON prompt_templates(key) WHERE active;

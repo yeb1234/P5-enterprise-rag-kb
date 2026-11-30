@@ -423,7 +423,10 @@ class OpenAILikeLLMProvider(LLMProvider):
                 f"{body}\n"
                 f"<<<END_DOC id={doc_id}>>>"
             )
-        system = self.SYSTEM_PROMPT
+        # 走版本化模板：库里有 active 版本就用它，没有回落 DEFAULT_PROMPTS。
+        # 局部 import 是为了不让 providers（最底层）在 import 期就把 db 拖进来。
+        from webapp import prompts
+        system = prompts.text("qa.answer.system")
 
         # 对话历史放在参考内容**之前**，并且明说它不是知识依据。
         # 不放最后：最后是「本轮问题」，模型在生成位置附近看到的应该是问题本身。
@@ -921,13 +924,10 @@ def rerank_with_llm(question: str, documents: list[str], llm: LLMProvider) -> li
     if not documents or isinstance(llm, OfflineLLMProvider):
         return None
     listing = "\n".join(f"[{i}] {d.strip()[:280]}" for i, d in enumerate(documents))
-    prompt = (
-        f"问题：{question}\n\n候选文档：\n{listing}\n\n"
-        "请评估每个候选与问题的相关性，给出 0-10 的分数（越高越相关）。"
-        "只输出 JSON 数组，例如 [{\"index\":0,\"score\":8}]，不要输出多余文字。"
-    )
+    from webapp import prompts
+    prompt = prompts.render("rerank.user", question=question, listing=listing)
     try:
-        txt = llm.complete(prompt, system="你是检索重排器，只输出 JSON。",
+        txt = llm.complete(prompt, system=prompts.text("rerank.system"),
                            max_tokens=400, temperature=0.0)
     except Exception:
         return None

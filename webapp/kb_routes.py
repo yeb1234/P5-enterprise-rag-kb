@@ -32,7 +32,7 @@ from llmwiki import builder as wiki_builder
 from llmwiki import gate as wiki_gate_mod
 from llmwiki import relevancy
 from llmwiki import retriever as wiki_retriever
-from webapp import db, providers, settings, tracer
+from webapp import db, prompts, providers, settings, tracer
 
 log = logging.getLogger("webapp.kb_routes")
 
@@ -374,7 +374,9 @@ def wiki_build(mode: str = "full", on_batch=None) -> dict:
 
     started = time.perf_counter()
     result = wiki_builder.build(scenario, build_picked["chunks"], _llm_or_none(cfg),
-                                on_batch=on_batch)
+                                on_batch=on_batch,
+                                prompt_template=prompts.text("wiki.build.user"),
+                                system_prompt=prompts.text("wiki.build.system"))
     if not result["available"]:
         if not build_picked["chunks"]:
             # 变化的文档整篇消失了：没有分块可送，不需要模型产出，只删旧页面。
@@ -500,7 +502,9 @@ def graph_sync(doc_ids: list[str] | None = None) -> dict:
         target = chunks if not doc_ids else [c for c in chunks if c["doc_id"] in set(doc_ids)]
         # cap=0 表示不限：演示默认 80 控制模型调用次数，全量建图可从设置里放开。
         llm_extra = extract_llm.extract_llm(target, _llm_or_none(cfg),
-                                           cap=int(cfg.get("rag_graph_cap") or 0))
+                                           cap=int(cfg.get("rag_graph_cap") or 0),
+                                           prompt_template=prompts.text("kgraph.extract.user"),
+                                           system_prompt=prompts.text("kgraph.extract.system"))
     # plan 永远看全量：共现权重是跨文档的全局量；apply 才按 doc_ids 限定要重写的节点
     plan = graph_builder.plan(
         chunks, [{"doc_id": d["doc_id"], "title": d.get("title") or ""} for d in docs],
@@ -532,7 +536,8 @@ def graph_candidates(question: str, cfg: dict) -> tuple[list[dict], dict]:
         cands, rep = graph_retriever.search(
             question, graph_store.get_store(),
             hops=int(cfg.get("rag_graph_hops", "2")), mode=mode,
-            llm=_llm_or_none(cfg) if mode == "llm" else None)
+            llm=_llm_or_none(cfg) if mode == "llm" else None,
+            cypher_system=prompts.text("kgraph.cypher.system"))
         report.update(rep)
         if not cands and report["status"] == "ok":
             report["status"] = "empty"

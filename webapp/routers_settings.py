@@ -38,6 +38,17 @@ def _effective(cfg: dict) -> dict:
     }
 
 
+@router.get("/settings/schema")
+def get_settings_schema(_: dict = Depends(require_admin)):
+    """配置项清单：键、默认值、分组、类型、枚举/区间/长度上限、一句话说明。
+
+    与 `GET /settings` 分开：那条返回的是**当前生效值**（还要探本地模型与网关），
+    慢且依赖外部；这条是纯静态元数据，管理页开屏就能拿，不碰任何探活。
+    """
+    items = settings.schema()
+    return {"count": len(items), "items": items}
+
+
 @router.get("/settings")
 def get_settings(_: dict = Depends(require_admin)):
     cfg = settings.get_all()

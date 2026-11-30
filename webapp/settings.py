@@ -89,6 +89,75 @@ ROUTE_KEYS: dict[str, str] = {
     "vector": "rag_route_vector", "graph": "rag_route_graph", "wiki": "rag_route_wiki",
 }
 
+# 配置项的分组与一句话说明：`GET /api/settings/schema` 与管理页据此渲染。
+# 只放展示用的元数据，**不参与校验**——校验仍由 ENUMS / RANGES / TEXT_MAX 负责，
+# 避免同一件事有两个事实源。
+META: dict[str, dict] = {
+    # ---- 模型 ----
+    "llm_provider": {"group": "模型", "type": "enum",
+                     "desc": "LLM 提供者：offline 离线占位 / sensenova 外部代理 / discovery Intern-AI 网关 / local LM Studio"},
+    "local_llm_base_url": {"group": "模型", "type": "text", "desc": "本地 LLM 端点（LM Studio 的 OpenAI 兼容接口）"},
+    "local_llm_model": {"group": "模型", "type": "text", "desc": "本地 LLM 模型名"},
+    "sensenova_model": {"group": "模型", "type": "text", "desc": "sensenova 代理侧模型名"},
+    "discovery_model": {"group": "模型", "type": "text", "desc": "discovery 网关模型名（如 deepseek-v4.1-flash-1017）"},
+    "llm_thinking": {"group": "模型", "type": "enum",
+                     "desc": "推理强度：disabled 关闭思考（默认，检索问答要低延迟）/ enabled 打开"},
+    # ---- 嵌入 ----
+    "embedding_provider": {"group": "嵌入", "type": "enum",
+                           "desc": "向量化提供者：offline 词法 / local 本地 / external 硅基流动等 OpenAI 兼容"},
+    "local_embedding_base_url": {"group": "嵌入", "type": "text", "desc": "本地嵌入端点"},
+    "local_embedding_model": {"group": "嵌入", "type": "text", "desc": "本地嵌入模型名"},
+    "external_embedding_base_url": {"group": "嵌入", "type": "text", "desc": "外部嵌入端点"},
+    "external_embedding_model": {"group": "嵌入", "type": "text", "desc": "外部嵌入模型名（如 BAAI/bge-m3）"},
+    # ---- 重排 ----
+    "rerank_provider": {"group": "重排", "type": "enum",
+                        "desc": "重排提供者：off 关 / llm 用当前模型打分 / external Cohere 风格 /rerank"},
+    "external_rerank_base_url": {"group": "重排", "type": "text", "desc": "外部重排端点"},
+    "external_rerank_model": {"group": "重排", "type": "text", "desc": "外部重排模型名"},
+    # ---- 检索路由 ----
+    "rag_route_vector": {"group": "检索路由", "type": "enum", "desc": "向量检索开关：从原文找证据"},
+    "rag_route_graph": {"group": "检索路由", "type": "enum", "desc": "图谱检索开关：沿关系多跳，依赖 Neo4j"},
+    "rag_route_wiki": {"group": "检索路由", "type": "enum", "desc": "LLM Wiki 开关：读整理好的业务知识，另有过门禁"},
+    # ---- 图谱 ----
+    "rag_graph_hops": {"group": "图谱", "type": "enum", "desc": "多跳上限：从命中实体走到分块经过的边数（1/2/3）"},
+    "rag_graph_cypher": {"group": "图谱", "type": "enum",
+                         "desc": "查询怎么来：template 手写模板（确定、零模型调用）/ llm 模型写 Text2Cypher"},
+    "rag_graph_extractor": {"group": "图谱", "type": "enum",
+                            "desc": "建图怎么抽实体：offline 词法共现（零成本）/ llm 带类型语义关系（每批一次模型调用）"},
+    "rag_graph_cap": {"group": "图谱", "type": "int",
+                      "desc": "建图时交给模型的分块上限：默认 80 控成本，0 = 不限（全量）"},
+    # ---- LLM Wiki ----
+    "wiki_scenario": {"group": "Wiki", "type": "text",
+                      "desc": "业务场景。**同时是硬过滤条件**：换语料必须同时换场景，否则会建出正确但无关的页面。空 = 未确定 = Wiki 不启动"},
+    "wiki_stale_ratio_max": {"group": "Wiki", "type": "float",
+                             "desc": "门禁阈值：过期分块占比超过这个值就拦下 Wiki 检索"},
+}
+
+
+def schema() -> list[dict]:
+    """所有配置项的结构化清单，按分组排序；供管理页与 `/api/settings/schema` 使用。"""
+    order = ["模型", "嵌入", "重排", "检索路由", "图谱", "Wiki", "其他"]
+    out: list[dict] = []
+    for key, default in DEFAULTS.items():
+        m = META.get(key, {})
+        group = m.get("group", "其他")
+        item = {
+            "key": key,
+            "default": default,
+            "group": group,
+            "type": m.get("type", "text"),
+            "desc": m.get("desc", ""),
+        }
+        if key in ENUMS:
+            item["enum"] = sorted(ENUMS[key])
+        if key in RANGES:
+            item["range"] = list(RANGES[key])
+        if key in TEXT_MAX:
+            item["text_max"] = TEXT_MAX[key]
+        out.append(item)
+    out.sort(key=lambda x: (order.index(x["group"]) if x["group"] in order else 99, x["key"]))
+    return out
+
 
 def routes_on(cfg: dict | None = None) -> list[str]:
     """当前开了哪几路（按固定顺序）。检索主链路与状态接口都从这里取，不各读各的。"""

@@ -122,9 +122,31 @@ def _validate_batch(data: dict, batch: list[dict], scenario: str,
     return pages
 
 
+SYSTEM_PROMPT = "你是知识整理员，只输出 JSON。"
+
+# 占位符：{scenario} {instruction} {sections} {listing}
+# 字面 JSON 的花括号用 replace 填充，不走 str.format —— 免得模板里每个 { 都要写两遍。
+PROMPT_TEMPLATE = """你是企业知识库的「知识整理员」。业务场景：{scenario}。
+管理员给的整理要求：{instruction}
+
+页面目录分组只能取这四种之一：{sections}。
+
+下面是知识库里的一批原文分块（已脱敏）。请把它们整理成 LLM Wiki 页面：
+1. **本批最多 2 页**；每页 Markdown **不超过 350 字**，只写与本业务场景有关的内容；
+2. 与场景无关的分块直接忽略；这一批没有值得整理的内容时输出 {"pages":[]}；
+3. 每页最多 4 条 claim，每条 statement 不超过 60 字，并给出证据：出自哪个分块（chunk_id），附上该分块里**连续的原话**作 quote（不超过 40 字）；
+4. 不要写原文里没有的规则；拿不准的结论不要写；
+5. 只输出 JSON，不要解释。格式：
+{"pages":[{"title":"…","section":"业务流程","markdown":"…","claims":[{"statement":"…","evidence":[{"chunk_id":"…","quote":"…"}]}]}]}
+
+原文分块：
+{listing}"""
+
+
 def build(scenario: str, chunks: list[dict], llm, *, instruction: str = "",
           batch_size: int = 6, max_batches: int | None = None,
-          on_batch=None) -> dict:
+          on_batch=None, prompt_template: str | None = None,
+          system_prompt: str | None = None) -> dict:
     """返回 {available, pages, stats}。`llm=None` 或离线占位时 `available=False`。
 
     `instruction` 是管理员写的整理要求（对应视频里「人要准备的提示词」），
@@ -163,23 +185,16 @@ def build(scenario: str, chunks: list[dict], llm, *, instruction: str = "",
         listing = "\n\n".join(
             f"[chunk_id={c['chunk_id']}] ({(c.get('title') or '')[:40]})\n{(c.get('text') or '')[:700]}"
             for c in batch)
-        prompt = (
-            f"你是企业知识库的「知识整理员」。业务场景：{scenario}。\n"
-            f"管理员给的整理要求：{instruction.strip() or '（无，按通用口径整理）'}\n\n"
-            f"页面目录分组只能取这四种之一：{' / '.join(contracts.SECTIONS)}。\n\n"
-            "下面是知识库里的一批原文分块（已脱敏）。请把它们整理成 LLM Wiki 页面：\n"
-            "1. **本批最多 2 页**；每页 Markdown **不超过 350 字**，只写与本业务场景有关的内容；\n"
-            "2. 与场景无关的分块直接忽略；这一批没有值得整理的内容时输出 {\"pages\":[]}；\n"
-            "3. 每页最多 4 条 claim，每条 statement 不超过 60 字，并给出证据：出自哪个分块"
-            "（chunk_id），附上该分块里**连续的原话**作 quote（不超过 40 字）；\n"
-            "4. 不要写原文里没有的规则；拿不准的结论不要写；\n"
-            "5. 只输出 JSON，不要解释。格式：\n"
-            '{"pages":[{"title":"…","section":"业务流程","markdown":"…","claims":'
-            '[{"statement":"…","evidence":[{"chunk_id":"…","quote":"…"}]}]}]}\n\n'
-            f"原文分块：\n{listing}"
-        )
+        prompt = prompt_template or PROMPT_TEMPLATE
+        for name, value in (
+            ("scenario", scenario),
+            ("instruction", instruction.strip() or "（无，按通用口径整理）"),
+            ("sections", " / ".join(contracts.SECTIONS)),
+            ("listing", listing),
+        ):
+            prompt = prompt.replace("{" + name + "}", value)
         try:
-            raw = llm.complete(prompt, system="你是知识整理员，只输出 JSON。",
+            raw = llm.complete(prompt, system=system_prompt or SYSTEM_PROMPT,
                                max_tokens=1500, temperature=0.0)
         except Exception as exc:  # noqa: BLE001 - 单批失败不该让整次构建失败
             stats["failed_batches"] += 1
