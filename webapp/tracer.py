@@ -61,31 +61,54 @@ class _NullObs:
         return None
 
 
+def current_trace_id() -> str | None:
+    """当前上下文里的 trace_id；不在 trace 里或没启用时返回 None。
+
+    用于把后台任务（线程池 / 队列）挂回触发它的那次请求：
+    线程不继承 contextvar，必须显式把 trace_id 传下去。
+    """
+    if not enabled():
+        return None
+    try:
+        from langfuse import get_client
+        return get_client().get_current_trace_id()
+    except Exception:              # noqa: BLE001
+        return None
+
+
 def span(name: str, as_type: str = "span", *, input: Any = None,
-         metadata: dict | None = None, model: str | None = None):
+         metadata: dict | None = None, model: str | None = None,
+         trace_id: str | None = None):
     """手动 span，用于包装流式生成等跨 yield 的流程。
 
         with tracer.span("chat.stream", "chain", input={...}) as obs:
             ...
             obs.update(output={...})
+
+    `trace_id` 用于跨线程续接：后台任务拿不到父 span 的 contextvar，
+    传 trace_id 让新 span 落进同一条 trace，而不是另起一条。
     """
     if not enabled():
         return nullcontext(_NullObs())
     try:
         from langfuse import get_client
+        ctx = {"trace_id": trace_id} if trace_id else None
         return get_client().start_as_current_observation(
-            name=name, as_type=as_type, input=input, metadata=metadata, model=model)
+            name=name, as_type=as_type, input=input, metadata=metadata,
+            model=model, trace_context=ctx)
     except Exception:              # noqa: BLE001 - 埋点不能拖垮业务
         return nullcontext(_NullObs())
 
 
-def traced(as_type: str, name: str, *, inputs=None, outputs=None, model=None):
+def traced(as_type: str, name: str, *, inputs=None, outputs=None, model=None,
+           trace_id=None):
     """函数级埋点。未启用时返回原函数，零开销。
 
     `inputs` / `outputs` 是**裁剪函数**：只把可外发的字段算出来再交给 Langfuse。
     不传则记空字典（默认保守，宁可少记也不误记原文）。
     `model` 可传字符串或「从入参算模型名」的函数——generation 类型不带 model，
     Langfuse 的模型维度统计就退化成一个 Other。
+    `trace_id` 同理可传函数：后台任务用它把 span 挂回触发方的 trace。
     """
     def deco(fn):
         if not enabled():
@@ -95,7 +118,8 @@ def traced(as_type: str, name: str, *, inputs=None, outputs=None, model=None):
             async def awrapper(*a, **kw):
                 data = inputs(*a, **kw) if inputs else {}
                 mdl = model(*a, **kw) if callable(model) else model
-                with span(name, as_type, input=data, model=mdl) as obs:
+                tid = trace_id(*a, **kw) if callable(trace_id) else trace_id
+                with span(name, as_type, input=data, model=mdl, trace_id=tid) as obs:
                     result = await fn(*a, **kw)
                     if outputs:
                         try:
@@ -109,7 +133,8 @@ def traced(as_type: str, name: str, *, inputs=None, outputs=None, model=None):
         def wrapper(*a, **kw):
             data = inputs(*a, **kw) if inputs else {}
             mdl = model(*a, **kw) if callable(model) else model
-            with span(name, as_type, input=data, model=mdl) as obs:
+            tid = trace_id(*a, **kw) if callable(trace_id) else trace_id
+            with span(name, as_type, input=data, model=mdl, trace_id=tid) as obs:
                 result = fn(*a, **kw)
                 if outputs:
                     try:

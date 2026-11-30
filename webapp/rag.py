@@ -286,9 +286,15 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
 
 
 @tracer.traced("chain", "rag.analyze_document",
-               inputs=lambda doc_id: {"doc_id": doc_id})
-def analyze_document(doc_id: str) -> None:
-    """由 queue 调用：读文件、提取、分块、落库，并更新文档状态（含降级标记）。"""
+               inputs=lambda doc_id, trace_id=None: {"doc_id": doc_id},
+               # 后台线程拿不到上传请求的 contextvar，靠调用方显式传 trace_id 续接
+               trace_id=lambda doc_id, trace_id=None: trace_id)
+def analyze_document(doc_id: str, trace_id: str | None = None) -> None:
+    """由 queue 调用：读文件、提取、分块、落库，并更新文档状态（含降级标记）。
+
+    `trace_id` 只用于观测：传了就挂进上传那次请求的 trace，不传就自成一条。
+    它不参与任何业务逻辑，也不落库。
+    """
     time.sleep(ANALYZE_SIM_SECONDS)  # 演示排队体感
     conn = db.get_conn()
     try:

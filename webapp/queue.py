@@ -19,20 +19,22 @@ _active: dict[str, str] = {}   # doc_id -> filename（正在分析）
 _queued: list[dict] = []        # [{id, filename}]（排队中）
 
 
-def enqueue(doc_id: str, filename: str) -> None:
+def enqueue(doc_id: str, filename: str, trace_id: str | None = None) -> None:
     with _lock:
         _queued.append({"id": doc_id, "filename": filename})
-    t = threading.Thread(target=_run, args=(doc_id, filename), daemon=True)
+    # trace_id 只为可观测：线程不继承上传请求的 contextvar，必须显式带过去，
+    # 否则解析会在 Langfuse 里另起一条没有前因的 trace。
+    t = threading.Thread(target=_run, args=(doc_id, filename, trace_id), daemon=True)
     t.start()
 
 
-def _run(doc_id: str, filename: str) -> None:
+def _run(doc_id: str, filename: str, trace_id: str | None = None) -> None:
     _sem.acquire()
     try:
         with _lock:
             _queued[:] = [q for q in _queued if q["id"] != doc_id]
             _active[doc_id] = filename
-        rag.analyze_document(doc_id)
+        rag.analyze_document(doc_id, trace_id=trace_id)
     finally:
         with _lock:
             _active.pop(doc_id, None)

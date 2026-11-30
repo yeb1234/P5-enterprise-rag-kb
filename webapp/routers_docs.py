@@ -43,7 +43,8 @@ def upload(file: UploadFile = File(...), user: dict = Depends(get_current_user))
     finally:
         conn.close()
     # 进入繁忙调度（进程内信号量即 Celery+Redis 的演示替身）
-    queue.enqueue(doc_id, file.filename)
+    # 带上当前 trace_id：解析在后台线程跑，不传就会在观测里断成两条无关的 trace
+    queue.enqueue(doc_id, file.filename, tracer.current_trace_id())
     # 数据版本递增：旧检索缓存 key 含旧 data_version，自然失效（懒失效）
     try:
         from webapp import recovery
@@ -196,6 +197,6 @@ def seed_sample(user: dict = Depends(get_current_user)):
         conn.commit()
     finally:
         conn.close()
-    queue.enqueue(doc_id, fname)
+    queue.enqueue(doc_id, fname, tracer.current_trace_id())
     db.log_action(user["username"], user["role"], "upload", fname, "一键生成示例说明书")
     return get_doc(doc_id)

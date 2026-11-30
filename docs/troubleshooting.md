@@ -184,6 +184,45 @@ PG 只存元数据，少一个都起不来——这是架构要求，不是性�
 
 **怎么确认**：一条 trace 里每个 observation 名只出现一次。
 
+### 1.11 后台线程的 trace 和触发它的请求断成两条
+
+**症状**：上传文档后，Langfuse 里有 `docs.upload` 和 `rag.analyze_document` 两条独立 trace，
+看不出「谁触发的解析」。
+
+**根因**：解析在 `threading.Thread` 里跑，线程不继承上传请求的 contextvar，
+所以新建的 span 找不到父节点，Langfuse 只能给它开一条新 trace。
+
+**修法**：把 trace_id 显式带过去。
+
+```python
+queue.enqueue(doc_id, file.filename, tracer.current_trace_id())   # 上传侧取
+rag.analyze_document(doc_id, trace_id=trace_id)                   # 解析侧用
+# 内部走 start_as_current_observation(trace_context={"trace_id": tid})
+```
+
+**怎么确认**：一条 trace 下同时出现 `docs.upload` 与 `rag.analyze_document`，
+时间轴上能看到上传先结束、解析稍后开始。
+
+### 1.12 ClickHouse 的 TTL 不接受 DateTime64
+
+**症状**：`ALTER TABLE ... MODIFY TTL timestamp + INTERVAL 30 DAY DELETE` 报
+`Code: 450. BAD_TTL_EXPRESSION: TTL expression result column should have DateTime
+or Date type, but has DateTime64(3)`。
+
+**根因**：Langfuse 的时间列是 `DateTime64(3)`，而 ClickHouse 24.3 要求 TTL 表达式
+的结果列是 `DateTime`/`Date`。
+
+**修法**：套一层转换。
+
+```sql
+ALTER TABLE default.traces MODIFY TTL toDateTime(timestamp) + INTERVAL 30 DAY DELETE;
+```
+
+**怎么确认**：`SHOW CREATE TABLE default.traces` 末尾出现
+`TTL toDateTime(timestamp) + toIntervalDay(30)`。
+
+额外提醒：这是 ALTER 上去的，不在 Langfuse 的 migration 里，`down -v` 重建卷后要重放。
+
 ## 二、数据库与容器
 
 ### 2.1 `.env` 里的端口连不通（55432 vs 5432）
