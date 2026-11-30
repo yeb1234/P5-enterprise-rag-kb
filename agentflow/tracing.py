@@ -156,10 +156,17 @@ def _langfuse_handler() -> Any | None:
 
 
 def _enable_langsmith() -> None:
-    """LangSmith 走 LangChain 的环境变量埋点，没有 callback 对象。"""
+    """LangSmith 走 LangChain 的环境变量埋点，没有 callback 对象。
+
+    langsmith 0.16 起主推 `LANGSMITH_*` 前缀，`LANGCHAIN_*` 是旧名。
+    两套都设：只设旧名在新版 SDK 上可能静默不生效，那只会在控制台表现为
+    「一条 trace 都不来」，排查成本很高。
+    """
+    project = _env("LANGSMITH_PROJECT") or _env("LANGCHAIN_PROJECT", "p5f-agentflow")
+    os.environ.setdefault("LANGSMITH_TRACING", "true")
     os.environ.setdefault("LANGCHAIN_TRACING_V2", "true")
-    os.environ.setdefault("LANGCHAIN_PROJECT",
-                          _env("LANGCHAIN_PROJECT", "p5f-agentflow"))
+    os.environ.setdefault("LANGSMITH_PROJECT", project)
+    os.environ.setdefault("LANGCHAIN_PROJECT", project)
 
 
 @dataclass
