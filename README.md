@@ -43,6 +43,7 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 | 组织与权限 | JWT 刷新轮换、RBAC、部门树、显式授权、审计只追加 | 权限判定收敛到单一 `decide()` 函数 |
 | 评测 | `eval/` 离线契约体系 + `evalbench/` 真实 API 工作台 + 公开基准 | 冻结区零 diff，结果不可比就标 `NOT_COMPARABLE` |
 | 对外接口 | 只读 MCP 网关（JSON-RPC 2.0） | P5 保有入库、权限与索引维护职责 |
+| Agent 编排 | `agentflow/` LangGraph 状态图：检索 → 判定 → 改写重试 → 生成 → 安全出口 → 人工审批 | 可选挂载；PG checkpointer 支持跨进程恢复，不进主链路 |
 
 ## 系统架构
 
@@ -161,6 +162,7 @@ eval/               离线评测契约（冻结区：对象、口径、结果不
 evalbench/          真实 API 评估工作台：多提示词/多参数/多模型，逐轮分支收敛
 evalfmt/            评测结果格式化与对照
 showcase/           解析工作台（独立页面 + 契约测试）
+agentflow/          状态化 Agent 编排（LangGraph）：检索、改写重试、人工审批、跨进程恢复
 nginx/              反代、SSE 关缓冲、安全响应头
 scripts/            DDL、初始化、运维脚本
 docs/               设计、复核、交付与运维文档

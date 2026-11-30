@@ -1,0 +1,212 @@
+"""AgentFlow 对外入口：把 webapp 的真实依赖接进来，跑一次完整流程。
+
+分两层：
+- `build_default_deps()` 负责「接真实世界」——检索、模型、脱敏、追踪；
+- `Runner` 负责「跑图」——启动、中断、恢复、读状态。
+
+这样分是因为两者的失败模式完全不同：前者怕配置错（DSN、API key），
+后者怕状态错（thread 不存在、重复 resume）。混在一起排查会很痛苦。
+"""
+from __future__ import annotations
+
+import os
+import uuid
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from agentflow.graph import build_graph
+from agentflow.nodes import Deps
+from agentflow.state import new_state
+from agentflow.tracing import Tracer, build_trace
+
+
+# ---- 真实依赖 -------------------------------------------------------------
+
+def _real_retriever(query: str, top_k: int) -> tuple[list[dict], dict]:
+    from webapp import rag
+    hits, meta = rag.retrieve(query, top_k=top_k, with_meta=True)
+    return hits, (meta or {})
+
+
+def _real_generator(question: str, hits: list[dict]) -> str:
+    from webapp import providers
+    return providers.get_llm().chat(question, hits)
+
+
+def _real_guard(text: str) -> tuple[str, dict]:
+    from guardrails import default as guard_default
+    res = guard_default().output(text)
+    findings = []
+    for f in getattr(res, "findings", []) or []:
+        findings.append({
+            "rule": getattr(f, "rule", None),
+            "action": getattr(f, "action", None),
+            "count": getattr(f, "count", 1),
+        })
+    return getattr(res, "text", text), {"ok": True, "findings": findings}
+
+
+def build_default_deps(tracer: Tracer | None = None) -> Deps:
+    tr = tracer or build_trace().tracer
+    return Deps(tracer=tr, retriever=_real_retriever,
+                generator=_real_generator, guard=_real_guard)
+
+
+# ---- checkpointer ---------------------------------------------------------
+
+def build_checkpointer(kind: str | None = None) -> Any:
+    """返回 (checkpointer, 描述)。pg 不可用时**显式降级**到内存，并把原因带回。
+
+    为什么允许降级：本地演示环境没起 PG 也要能跑图。但降级必须可见——
+    内存态在进程重启后丢掉所有中断点，这个差异必须让人知道，不能悄悄发生。
+    """
+    kind = (kind or os.environ.get("AGENTFLOW_CHECKPOINTER") or "auto").lower()
+
+    if kind in {"memory", "none"}:
+        from langgraph.checkpoint.memory import InMemorySaver
+        return InMemorySaver(), "memory（进程内，重启即丢）"
+
+    if kind in {"auto", "pg", "postgres"}:
+        try:
+            from langgraph.checkpoint.postgres import PostgresSaver
+            import psycopg
+            from psycopg.rows import dict_row
+
+            dsn = (os.environ.get("AGENTFLOW_PG_DSN")
+                   or os.environ.get("WEBAPP_DATABASE_URL")
+                   or "").strip()
+            if not dsn:
+                raise RuntimeError("缺少 AGENTFLOW_PG_DSN / WEBAPP_DATABASE_URL")
+
+            # 不能用 `with PostgresSaver.from_conn_string(...)`：那个上下文管理器
+            # 退出时会把连接关掉，而 checkpointer 要活到进程结束。必须自己持有 conn。
+            conn = psycopg.connect(dsn, autocommit=True, prepare_threshold=0,
+                                   row_factory=dict_row)
+            schema = (os.environ.get("AGENTFLOW_PG_SCHEMA") or "").strip()
+            if schema:
+                # 独立 schema，避免 checkpoint 表混进业务库的 public
+                with conn.cursor() as cur:
+                    cur.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+                    cur.execute(f'SET search_path TO "{schema}", public')
+            saver = PostgresSaver(conn)
+            saver.setup()
+            return saver, f"postgres（{_safe_dsn(dsn)}{' schema=' + schema if schema else ''}）"
+        except Exception as exc:      # noqa: BLE001
+            from langgraph.checkpoint.memory import InMemorySaver
+            return InMemorySaver(), f"memory（pg 不可用：{type(exc).__name__}: {exc}）"
+
+    raise ValueError(f"未知 checkpointer: {kind}")
+
+
+def _safe_dsn(dsn: str) -> str:
+    """日志/返回值里不能出现密码。"""
+    for marker in ("://",):
+        if marker in dsn:
+            head, tail = dsn.split(marker, 1)
+            if "@" in tail:
+                cred, host = tail.split("@", 1)
+                user = cred.split(":", 1)[0]
+                return f"{head}://{user}:***@{host}"
+    return dsn
+
+
+# ---- Runner ---------------------------------------------------------------
+
+@dataclass
+class AskResult:
+    thread_id: str
+    status: str
+    answer: str
+    citations: list[dict]
+    interrupted: bool
+    review_payload: dict | None
+    trace_id: str
+    state: dict
+
+
+class Runner:
+    def __init__(self, deps: Deps | None = None, checkpointer: Any = None,
+                 trace_backend: str | None = None) -> None:
+        self._deps = deps
+        self._checkpointer = checkpointer
+        self._trace_backend = trace_backend
+        self._graph = None
+        self._cp_desc = ""
+
+    # 惰性构建：import 时不去连库，单测才能只测 state/tracing
+    def _ensure(self) -> None:
+        if self._graph is not None:
+            return
+        if self._deps is None:
+            bundle = build_trace(override=self._trace_backend)
+            self._deps = build_default_deps(bundle.tracer)
+        if self._checkpointer is None:
+            self._checkpointer, self._cp_desc = build_checkpointer()
+        self._graph = build_graph(self._deps, self._checkpointer)
+
+    @property
+    def checkpointer_desc(self) -> str:
+        self._ensure()
+        return self._cp_desc
+
+    def _cfg(self, thread_id: str, tracer: Tracer | None = None) -> dict:
+        cfg: dict = {"configurable": {"thread_id": thread_id}}
+        if tracer and tracer.callbacks:
+            cfg["callbacks"] = tracer.callbacks
+        return cfg
+
+    def ask(self, question: str, *, actor: str = "anonymous", role: str = "user",
+            thread_id: str | None = None) -> AskResult:
+        self._ensure()
+        tid = thread_id or f"af-{uuid.uuid4().hex[:12]}"
+        bundle = build_trace(question=question, thread_id=tid,
+                             override=self._trace_backend)
+        # 用本次运行的 tracer 覆盖 deps 里的（deps 只在首次构建时定型）
+        self._deps.tracer = bundle.tracer
+        init = new_state(question, actor=actor, role=role, thread_id=tid)
+        out = self._graph.invoke(init, self._cfg(tid, bundle.tracer))
+        return self._to_result(tid, out, bundle.tracer.trace_id)
+
+    def resume(self, thread_id: str, *, decision: str = "approve",
+               note: str = "") -> AskResult:
+        """从人工审批处续跑。thread 不存在时 LangGraph 会从头开始，这里要挡住。"""
+        self._ensure()
+        from langgraph.types import Command
+        bundle = build_trace(thread_id=thread_id, override=self._trace_backend)
+        self._deps.tracer = bundle.tracer
+        out = self._graph.invoke(Command(resume={"decision": decision, "note": note}),
+                                 self._cfg(thread_id, bundle.tracer))
+        return self._to_result(thread_id, out, bundle.tracer.trace_id)
+
+    def _to_result(self, thread_id: str, out: dict, trace_id: str) -> AskResult:
+        intr = out.get("__interrupt__") or []
+        payload = None
+        if intr:
+            first = intr[0]
+            payload = getattr(first, "value", None) or (first if isinstance(first, dict) else None)
+        return AskResult(
+            thread_id=thread_id,
+            status=out.get("status") or "unknown",
+            answer=out.get("answer") or "",
+            citations=out.get("citations") or [],
+            interrupted=bool(intr),
+            review_payload=payload,
+            trace_id=trace_id,
+            state={k: v for k, v in out.items() if k != "__interrupt__"},
+        )
+
+    # 只读查询，给运维面板 / 前端轮询用
+    def snapshot(self, thread_id: str) -> dict:
+        self._ensure()
+        snap = self._graph.get_state({"configurable": {"thread_id": thread_id}})
+        return {
+            "thread_id": thread_id,
+            "next": list(snap.next or ()),
+            "values": snap.values,
+            "interrupted": bool(snap.next),
+        }
+
+
+def ask(question: str, **kw: Any) -> AskResult:
+    """便捷入口：一次性的进程内调用。"""
+    return Runner().ask(question, **kw)

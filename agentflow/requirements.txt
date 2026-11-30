@@ -1,0 +1,6 @@
+# AgentFlow 的依赖（可选模块）
+# 主链路 webapp 不依赖以下任何一项；不装则 /api/agentflow/* 路由不挂载。
+langgraph>=1.2.0
+langgraph-checkpoint-postgres>=2.0.0
+# 可观测：不填 key 时不会启用，装着只是为了让适配器可实例化
+langfuse>=5.0.0

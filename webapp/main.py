@@ -445,6 +445,17 @@ def create_app() -> FastAPI:
     app.include_router(mcp_router)
     app.include_router(safety_router)
 
+    # AgentFlow：LangGraph 编排层（多步 / 可中断 / 可恢复 / 可审批）。
+    # 它是**可选能力**——依赖缺失或初始化失败只跳过挂载，绝不拖垮主服务；
+    # 主链路 /api/chat 不依赖它，两条路径可以独立演进、独立回滚。
+    try:
+        from agentflow.routers import router as agentflow_router
+        app.include_router(agentflow_router)
+    except Exception as exc:      # noqa: BLE001
+        import logging
+        logging.getLogger("webapp.agentflow").warning(
+            "agentflow 未挂载：%s: %s", type(exc).__name__, exc)
+
     @app.get("/metrics", include_in_schema=False)
     def metrics(request: Request) -> PlainTextResponse:
         """Prometheus 文本指标；不登录可读，可用 WEBAPP_METRICS_ALLOW_IPS 做白名单（仅内网）。
