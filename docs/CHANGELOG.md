@@ -16,6 +16,35 @@
 
 ---
 
+## v1.7.2 · 2026-11-30 · 检索/答题复测：修基线 bug，三件优化全是零结果
+
+> 一句话：换 embedding、表级索引、证据打包/去重各跑一遍，端到端一分没涨；
+> 顺带发现旧检索基线的 query 向量和语料块不在同一向量空间，40.2%/45.1% 作废。
+
+| 项 | 改动 | 影响范围 | 备注 |
+|---|---|---|---|
+| `eval/benchmarks/multimodal_retrieval/embed_alt.py` | **新增**：换模型重嵌（`--model/--tag/--batch-size/--conc/--limit`），产出 `vec_<tag>_{chunks,queries}.npy` | 评测 | 冒烟时 `limit` 未截断 texts 会写坏 memmap，已修 |
+| `table_index.py` | **新增**：`<table>` → 表级 chunk（表头随行、超 1,800 字符按 12 行开窗），7,454 条 / 7,385 张表 | 评测 | 支持 `--build` / `--embed <tag>` |
+| `eval_table_retrieval.py` | **新增**：页级 vs 表级 vs RRF，页级口径 | 评测 | 表级 H@1 0.343 vs 页级 0.402，负结果 |
+| `eval_retrieval.py` | 加 `--tag`；非 bge 不读旧重排缓存；输出带 tag 文件名 | 评测 | 基线必须 `np.memmap(shape=(done,dim))`，`np.load(mmap_mode)` 会报 pickled object |
+| `run_gen.py` | 加 `--pack {plain,table}`、`--detail-tag`、`--system {base,multi,cautious,audit}`；页级去重后补位；`page_label` 带 `page=N/M` | 评测 | table 模式按预算保整表、截断时留表头并注「余 N 行」 |
+| `compare_retrieval.py` / `compare_gen.py` | **新增**：配对比较 + McNemar；后者剔除任一侧 429 | 评测 | McNemar 的 `max(0, |b-c|-1)` 修正，否则小差异会输出 p>1 |
+| `docs/multimodal-retrieval-strata.md` | 新增第九节：基线错位、Qwen A/B、表级负结果、打包/去重零结果、多选瓶颈；顶部旧结论加更正提示 | 文档 | 旧 40.2%/45.1%、125 题 56% 口径停止引用 |
+| 向量产物（gitignore） | `vec_bge-m3-cloud_*`（公平基线）、`vec_qwen3-8b_*`（4096 维 / 369 MB） | 本地数据 | 均不入库 |
+
+**关键数字**
+
+- 基线对齐：同端点重嵌 bge-m3，块 cos 0.9994–0.9999（对齐），旧 query cos 0.775–0.841（错位）；
+  公平基线 H@1 **0.503** / H@10 0.758 / MRR 0.590。
+- 换模型：Qwen3-Embedding-8B H@1 0.544（+4.1pt，p=0.022）/ H@10 0.882（+12.4pt）；
+  但 305 题端到端 0.502 vs bge+重排 0.472，配对 −0.4pt（p=1.0），证据命中 78.0% → 86.9%。
+- 表级检索：H@1 0.343 / H@10 0.678（页级 0.402 / 0.789），RRF H@1 0.234。
+- 打包：305 题 plain 0.485 / table 0.459（配对 +1.5pt，p=0.45）；页去重 0.472（+1.1pt，p=0.55）。
+- 多选瓶颈：命中题里单选 63.3% / 多选 38.9%；三版提示词总体 0.472–0.511，全不显著；
+  113 道多选题 107 道题干无任何多选提示。
+
+---
+
 ## v1.7.1 · 2026-11-30 · 测试入口收敛：一条命令跑全量，CI 跟上
 
 > 一句话：13 个 `tests/` 目录原本要靠 `for` 循环逐目录跑（四家都有 `__init__.py`，同进程会重名冲突），

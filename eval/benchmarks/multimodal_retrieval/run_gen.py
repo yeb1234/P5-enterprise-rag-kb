@@ -29,7 +29,90 @@ sys.path.insert(0, str(ROOT))
 DATA = ROOT / ".data" / "industrial-instruction"
 
 SYSTEM = "You are an industrial technical assistant. Answer only from the given evidence and reply with option letters only."
+SYSTEM_MULTI = (
+    "You are an industrial technical assistant. Answer only from the given evidence. "
+    "Many questions have more than one correct option: judge every option separately against the evidence, "
+    "then reply with all supported letters in order, e.g. A or A,C. Never stop at the first correct option."
+)
+SYSTEM_CAUTIOUS = (
+    "You are an industrial technical assistant. Answer only from the given evidence. "
+    "Most questions have exactly one correct option: reply with that single letter. "
+    "Add further letters only when the evidence explicitly states that another option is also true; "
+    "do not add a letter just because it sounds plausible. Reply with letters only, e.g. A or A,C."
+)
+SYSTEM_AUDIT = (
+    "You are an industrial technical assistant. Answer only from the given evidence. "
+    "Judge each option separately against the evidence, one line per option, e.g.\n"
+    "A: YES - short quote or reason\nB: NO - short reason\n"
+    "Then finish with one final line and nothing after it:\n"
+    "ANSWER: A,C"
+)
 LETTERS = "ABCDEFGH"
+
+_TABLE_RE = re.compile(r"<table[^>]*>.*?</table>", re.I | re.S)
+_PAGE_RE = re.compile(r"^(?P<doc>.*)_p(?P<page>\d+)$")
+
+
+def page_label(page_id: str, total_pages: dict[str, int]) -> str:
+    m = _PAGE_RE.match(page_id)
+    if not m:
+        return page_id
+    doc, page = m.group("doc"), int(m.group("page")) + 1
+    total = total_pages.get(doc)
+    return f"doc={doc} page={page}/{total}" if total else f"doc={doc} page={page}"
+
+
+def _truncate_table(table_html: str, budget: int) -> str:
+    """把表格截到 budget 内，但保留表头与「还有多少行」的说明。"""
+    from table_index import _rows_of, _cell_text  # 同目录复用解析
+
+    rows = _rows_of(table_html)
+    if not rows:
+        return table_html[:budget]
+    head, body = rows[0], rows[1:] or rows
+    lines, used = [], 0
+    for i, r in enumerate([head] + body if len(rows) > 1 else body):
+        line = " | ".join(c for c in r)
+        if used + len(line) + 1 > budget and i > 1:
+            lines.append(f"…（表未完整，余 {len(body) - (i - 1)} 行）")
+            break
+        lines.append(line)
+        used += len(line) + 1
+    return "\n".join(lines)[:budget]
+
+
+def pack_page(md: str, budget: int, keep_table: bool) -> str:
+    """按预算打包一页：keep_table=True 时优先保住表格，宁可砍正文尾巴。"""
+    if not keep_table:
+        return md[:budget]
+    pieces, pos = [], 0
+    for m in _TABLE_RE.finditer(md):
+        pieces.append(("text", md[pos:m.start()]))
+        pieces.append(("table", m.group(0)))
+        pos = m.end()
+    pieces.append(("text", md[pos:]))
+
+    out, used = [], 0
+    for kind, seg in pieces:
+        if not seg.strip():
+            continue
+        remain = budget - used
+        if remain <= 80:
+            break
+        if len(seg) <= remain:
+            out.append(seg)
+            used += len(seg)
+        elif kind == "table":
+            piece = _truncate_table(seg, remain)
+            out.append(piece)
+            used = budget
+            break
+        else:
+            out.append(seg[:remain])
+            used = budget
+            break
+    return "".join(out)
+
 
 
 def parse_letters(text: str, valid: list[str]) -> list[str]:
@@ -63,7 +146,12 @@ def main() -> None:
     ap.add_argument("--tag", default="v41-top5")
     ap.add_argument("--evidence-chars", type=int, default=1200)
     ap.add_argument("--only-stratum", default="", help="只跑某几层，逗号分隔，如 P,H")
+    ap.add_argument("--pack", choices=("plain", "table"), default="plain",
+                    help="plain=原口径按字符硬截；table=保表格完整、表头随行、带 doc/page 标签")
     ap.add_argument("--seed", type=int, default=20261130)
+    ap.add_argument("--detail-tag", default="", help="用哪套检索明细，空=bge-m3 默认；如 qwen3-8b")
+    ap.add_argument("--system", choices=("base", "multi", "cautious", "audit"), default="base",
+                    help="base=原提示词；multi=显式要求逐项判断多选题；cautious=默认单选、有明证才多选；audit=逐项判定+ANSWER 行")
     args = ap.parse_args()
 
     from webapp.envfile import load_env
@@ -72,6 +160,7 @@ def main() -> None:
     base = os.environ["DISCOVERY_BASE_URL"].rstrip("/")
     key = os.environ["DISCOVERY_API_KEY"]
     model = os.environ["DISCOVERY_MODEL"]
+    sys_prompt = {"multi": SYSTEM_MULTI, "cautious": SYSTEM_CAUTIOUS, "audit": SYSTEM_AUDIT}.get(args.system, SYSTEM)
 
     strata = [json.loads(x) for x in (HERE / "data" / "strata_v1.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
     qa = [json.loads(x) for x in (DATA / "qa_test_pana_v1.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
@@ -80,8 +169,14 @@ def main() -> None:
         for x in (DATA / "corpus_pages_clean.jsonl").read_text(encoding="utf-8").splitlines()
         if x.strip()
     }
-    detail = [json.loads(x) for x in (HERE / "results" / "retrieval_strata_detail.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+    detail_name = f"retrieval_strata_detail_{args.detail_tag}.jsonl" if args.detail_tag else "retrieval_strata_detail.jsonl"
+    detail = [json.loads(x) for x in (HERE / "results" / detail_name).read_text(encoding="utf-8").splitlines() if x.strip()]
     order_by_index = {d["index"]: d for d in detail}
+    total_pages: dict[str, int] = {}
+    for pid in pages:
+        m = _PAGE_RE.match(pid)
+        if m:
+            total_pages[m.group("doc")] = max(total_pages.get(m.group("doc"), 0), int(m.group("page")) + 1)
 
     rng = random.Random(args.seed)
     picked = []
@@ -98,15 +193,24 @@ def main() -> None:
         d = order_by_index[idx]
         # 用重排后的页序（若可用），否则退回向量序 —— 生产里就是用重排后的结果
         pages_rank = d.get("rr_pages") or d.get("vec_pages") or []
-        ev = [p for p in pages_rank[: args.top_k] if p in pages]
-        blocks = "\n\n".join(f"[{p}]\n{pages[p][: args.evidence_chars]}" for p in ev)
+        # 同一页会被多个 chunk 命中，按页去重后再补位，否则 top5 可能只剩 1 页
+        ev = []
+        for p in pages_rank:
+            if p in pages and p not in ev:
+                ev.append(p)
+            if len(ev) >= args.top_k:
+                break
+        blocks = "\n\n".join(
+            f"[{page_label(p, total_pages)} rank={i}]\n{pack_page(pages[p], args.evidence_chars, args.pack == 'table')}"
+            for i, p in enumerate(ev, 1)
+        )
         q = qa[idx]["question"]
         prompt = f"Evidence:\n{blocks}\n\nQuestion:\n{q}\n\nReply with the correct option letter(s) only, e.g. A or A,C."
         body = {
             "model": model,
-            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
+            "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": prompt}],
             "temperature": 0,
-            "max_tokens": 512,
+            "max_tokens": 1024 if args.system == "audit" else 512,
             "thinking": {"type": "disabled"},
         }
         req = urllib.request.Request(
@@ -137,6 +241,9 @@ def main() -> None:
         n_opts = len(re.findall(r"\b[A-H]\.", q))
         valid = [chr(65 + i) for i in range(max(n_opts, 4))]
         pred = parse_letters(txt, valid)
+        if args.system == "audit":
+            m = re.findall(r"ANSWER\s*[:：]\s*([A-H][A-H,\s]*)", txt.upper())
+            pred = sorted(set(re.findall(r"[A-H]", m[-1]))) if m else pred
         gold = gold_letters(qa[idx]["answer"])
         gold_set = set(item["gold_pages"])
         hit = bool(gold_set & set(ev))
@@ -178,6 +285,9 @@ def main() -> None:
         "tag": args.tag,
         "model": model,
         "top_k": args.top_k,
+        "pack": args.pack,
+        "system": args.system,
+        "evidence_chars": args.evidence_chars,
         "n": len(rows),
         "wall_s": round(wall, 1),
         "overall": agg(rows),

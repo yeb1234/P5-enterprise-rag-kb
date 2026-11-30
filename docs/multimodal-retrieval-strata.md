@@ -15,6 +15,12 @@
 4. **两个参数是拐点：** 证据截断 1200 → 2400 字符让表格层从 45.0% 跳到 60.0%（全层 52.0% → 56.0%）；
    top_k 5 → 10 命中 +4.8pt 但答案 −2.4pt（干扰变多）。收敛值见第四节。
 
+> **2026-11-30 复核修正（先看第九节）**：上面第 2 条的 40.2% / 45.1% 作废。复核发现旧
+> `query_vectors.npy` 与语料块向量不是同一套实现（同文本 cos 仅 0.775–0.841），基线被系统性压低。
+> 用同一端点重嵌后，bge-m3 纯向量本身就有 **H@1 50.3%**，比旧的「向量+重排」还高。
+> 第九节同时给出：换 Qwen3-Embedding-8B 的公平 A/B、表级 chunk 的负结果、证据打包/去重的零结果，
+> 以及真正的瓶颈——多选题的选项数校准。
+
 ## 一、样本集怎么分层
 
 分层判据全部来自页级 Markdown 与图片锚定版，可复现，不含人工标注：
@@ -171,10 +177,11 @@ Hit@k = top-k 内至少命中一个 gold 页；MRR = 首个 gold 页的倒数排
 三类，只列不展开：
 
 - **口径边界**：T 层 n=10（CI ±30pt，只看方向）；重排覆盖 88–93%；单语料且公开，RAG 增益被低估。
-- **唯一值得做的下一件事**：表格结构化检索。95.5% 的题落在表格页，命中后仍有 42.5% 答错，
-  这是全表里唯一还有两位数提升空间的地方；按 `parse-lane-convergence.md` 的 L2b 接进去即可。
+- **~~唯一值得做的下一件事：表格结构化检索。~~（2026-11-30 已证伪，见 9.3 / 9.4）**
+  表级 chunk 单独召回 H@1 反而低 5.9pt，保表打包端到端 +1.5pt 不显著。真正的两位数空间在
+  **选项级判定/多选题校准**（9.5），不在表格索引。
 - **明确不做**：图片向量索引（I 层 35 题，收益上限低）；换语料补文字题（那是换数据集，不是补评测）；
-  跨页证据拼接（H 层 H@10 已 82%，先解决读表再说）。
+  跨页证据拼接（H 层 H@10 已 82%，先解决读表再说）；表级独立召回（9.3 负结果）。
 
 生产注意：网关并发 12 稳定 429，走队列，不要裸并发。
 
@@ -211,3 +218,138 @@ python eval/benchmarks/multimodal_retrieval/run_gen.py --only-stratum P --tag p-
   它靠"多选几个"把 F1 刷上去（过度选择 40.9%）。多选题只该看集合全对。
 - **闭卷 62.5% 是 RAG 的地板线。** 这批题的知识全部来自 ISO 文档，模型先验已经覆盖六成；
   RAG 要证明价值，必须落在"私有、时效、细粒度"三类知识上，公开手册题证明不了。
+
+## 九、2026-11-30 复核：换向量模型、表级检索、证据打包、多选瓶颈
+
+这一轮把三件"看起来该做"的事各跑了一遍，结论是**三件都没能改动端到端数字**，
+唯一有量级变化的发现是"基线本身是坏的"和"瓶颈在读选项而不是读证据"。
+
+### 9.1 先修基线：旧 query 向量与块向量不同源
+
+用同一端点（硅基流动 `BAAI/bge-m3`）重嵌同一段文本做对齐校验：
+
+| 对象 | 新嵌 vs 存量 cos |
+|---|---|
+| 语料块（0 / 500 / 20000） | 0.9994 / 0.9999 / 0.9999 — 对齐 |
+| 问句（0 / 137 / 999） | 0.7752 / 0.8412 / 0.7941 — 不对齐 |
+
+试过 `query: `、`Represent this sentence...`、中文指令前缀，cos 仍只有 0.78–0.82；
+本地 LM Studio 的 `text-embedding-bge-m3` 也只有 0.7813。说明旧 `query_vectors.npy`
+来自第三套实现，**查询和语料块不在同一向量空间**，旧基线被系统性压低。
+
+用同一端点重嵌 1,000 条 query + 23,617 块（`--tag bge-m3-cloud`，7.4 min）后的公平基线：
+
+| 口径 | H@1 | H@5 | H@10 | MRR |
+|---|---|---|---|---|
+| 旧 bge-m3（错位，作废） | 0.402 | 0.718 | 0.789 | 0.537 |
+| **bge-m3 同端点（公平）** | **0.503** | 0.693 | 0.758 | 0.590 |
+
+注意公平基线的 H@1 更高、H@5/H@10 反而更低：错位空间把正确页摊到了 2–10 名，
+所以旧数字"看起来召回高"，实际 top-1 很差。**旧的 40.2% / 45.1%、以及基于它的
+125 题 56% 口径，都不能再引用。**
+
+### 9.2 换向量模型：检索有感，答题无感
+
+| 模型（纯向量，1,000 题） | H@1 | H@5 | H@10 | MRR | 配对 Δ H@1 | p |
+|---|---|---|---|---|---|---|
+| bge-m3（同端点） | 0.503 | 0.693 | 0.758 | 0.590 | — | — |
+| Qwen3-Embedding-8B | **0.544** | **0.857** | **0.882** | **0.691** | **+4.1pt** | 0.022 |
+
+分层：P（表格）+10.4pt（p≈0）、H（高难）−4.2pt（不显著）、I +0.0、T +10.0（n=10）。
+代价：dim 4096（4×存储，369 MB 向量）、全量重嵌 21.4 min、pgvector 列与 HNSW 需重建。
+
+但把检索结果直接喂给生成侧（305 题，同 seed、同 top5 / 2400 字符）：
+
+| 臂 | n | 答案准确率 | 证据命中 | 命中后答对 | 配对 Δ |
+|---|---|---|---|---|---|
+| bge-m3（向量+重排） | 305 | 0.472 | 0.780 | 0.513 | — |
+| Qwen3-8B（纯向量） | 305 | 0.502 | **0.869** | 0.524 | **−0.4pt**（p=1.0，n=279） |
+
+证据命中从 78% 抬到 87%，答案一分没涨。**检索已经不是瓶颈，换 embedding 只改善了一个
+不进入最终指标的中间量。**
+
+### 9.3 表级 chunk 单独召回是负结果
+
+7,495 页里 3,829 页含表、共 7,385 张表；序列化成 7,454 条表级 chunk（表头随行、超长按 12 行开窗）。
+页级 vs 表级 vs RRF（同一套 query，绝对值和 9.1 一样偏低，相对比较有效）：
+
+| 口径 | H@1 | H@10 | MRR |
+|---|---|---|---|
+| 页级 chunk | **0.402** | **0.789** | **0.537** |
+| 表级 chunk | 0.343 | 0.678 | 0.472 |
+| RRF 融合 | 0.234 | 0.788 | 0.418 |
+
+表级单独召回丢了页内上下文（型号、前后文），H@1 掉 5.9pt；融合把 top-1 打得更散。
+**表格不该做独立召回路线**——它可以是证据侧的整形，不是索引侧的新通道。
+
+### 9.4 证据打包：plain / table / 去重全是零结果
+
+305 题（T10 / I35 / P130 / H130）三组对照，配对比较一律剔除任一侧 429 报错的题：
+
+| 臂 | 原始准确率 | 错误 | 配对 Δ vs plain | p |
+|---|---|---|---|---|
+| plain（2400 字符硬截） | 0.485 | 8 | — | — |
+| table（保整表、表头随行、doc/page 标签） | 0.459 | 36 | +1.5pt（n=261） | 0.45 |
+| 页去重（top5 内同页只留一次、顺位补足） | 0.472 | 24 | +1.1pt（n=273） | 0.55 |
+
+原因很具体：表格大多在页首，2,400 字符窗口本来就没切到表；table 模式对个别页只多保了
+63 个字符（2,400 → 2,337）。页重复倒是真实存在（129/305 题 top5 内有重复页，平均只剩 4.37 个不同页，
+最差 5 个名额只落到 1 页），但重复的是同一页内容，模型并没有因此答错。
+
+### 9.5 真正的瓶颈：多选题的选项数校准
+
+在 Qwen 检索命中证据的 263 道题里，**124 道答错；其中 60 道的预测是 gold 的真子集**
+（多选只答了一个）。拆开看：
+
+| 题型（命中题） | n | 准确率 |
+|---|---|---|
+| 单选 | 150 | **0.633** |
+| 多选 | 113 | **0.389** |
+
+三版提示词都试了，全部在 ±1.5pt 内，McNemar 全不显著：
+
+| 提示词 | 总体 | 单选 | 多选 | pred 基数=1 的题 |
+|---|---|---|---|---|
+| base（原样） | 0.502 | 0.633 | 0.389 | 188/263 |
+| multi（明确要求逐项判断） | 0.472 | 0.525 | **0.523** | 124/263 |
+| cautious（默认单选、有明证才多选） | 0.495 | **0.644** | 0.360 | 202/263 |
+| audit（逐项 YES/NO + ANSWER 行） | **0.511** | 0.527 | **0.574** | 111/263 |
+
+这不是措辞问题：`multi` 把多选抬了 13.4pt、单选砸了 10.8pt；`audit` 多选 57.4、单选 52.7；
+`cautious` 反过来。**模型是在一条固定的 precision/recall 曲线上滑，提示词只改工作点，不改曲线。**
+而且 113 道多选题里 107 道题干没有任何 "select all / all that apply" 字样，靠题干规则路由也不可行。
+
+下一步只能做**选项级独立判定**：每个选项单独问一次 yes/no（或取 logprobs），
+在开发集上定阈值，而不是继续在一句话里让模型自己决定选几个。这是回答侧的结构改动，
+不是提示词微调。
+
+### 9.6 口径与复现
+
+- 305 题与旧 125 题不可直接比（H 层从 40 扩到 130，P 层从 40 扩到 130）。
+- 网关并发 6 仍有 0–36 个 429；所有配对比较都剔除任一侧报错的题，并同时报原始准确率。
+- 全部结果在 `eval/benchmarks/multimodal_retrieval/results/`：`n305-*.jsonl` / `.summary.json`、
+  `retrieval_strata_bge-m3-cloud.json`、`retrieval_strata_qwen3-8b.json`、`table_retrieval.json`。
+
+```bash
+# 同一端点重建公平基线（7–8 min）
+python eval/benchmarks/multimodal_retrieval/embed_alt.py --model BAAI/bge-m3 --tag bge-m3-cloud --batch-size 32 --conc 4
+python eval/benchmarks/multimodal_retrieval/eval_retrieval.py --tag bge-m3-cloud
+
+# Qwen3-8B 全量重嵌（21 min）+ 分层检索
+python eval/benchmarks/multimodal_retrieval/embed_alt.py --model Qwen/Qwen3-Embedding-8B --tag qwen3-8b
+python eval/benchmarks/multimodal_retrieval/eval_retrieval.py --tag qwen3-8b
+python eval/benchmarks/multimodal_retrieval/compare_retrieval.py --a bge-m3-cloud --b qwen3-8b
+
+# 表级 chunk + 页级/表级/RRF 对比
+python eval/benchmarks/multimodal_retrieval/table_index.py --build
+python eval/benchmarks/multimodal_retrieval/table_index.py --embed bge-m3 --model BAAI/bge-m3
+python eval/benchmarks/multimodal_retrieval/eval_table_retrieval.py --tag bge-m3
+
+# 305 题端到端：plain / table / 去重 / 换检索 / 三版提示词
+python eval/benchmarks/multimodal_retrieval/run_gen.py --per-stratum 130 --top-k 5 --evidence-chars 2400 --tag n305-plain
+python eval/benchmarks/multimodal_retrieval/run_gen.py --per-stratum 130 --top-k 5 --evidence-chars 2400 --pack table --tag n305-table
+python eval/benchmarks/multimodal_retrieval/run_gen.py --per-stratum 130 --top-k 5 --evidence-chars 2400 --detail-tag qwen3-8b --tag n305-qwen
+python eval/benchmarks/multimodal_retrieval/run_gen.py --per-stratum 130 --top-k 5 --evidence-chars 2400 --detail-tag qwen3-8b --system audit --tag n305-audit
+python eval/benchmarks/multimodal_retrieval/compare_gen.py --a n305-dedup --b n305-qwen
+```
+

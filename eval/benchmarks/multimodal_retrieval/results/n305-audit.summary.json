@@ -1,0 +1,78 @@
+{
+  "tag": "n305-audit",
+  "model": "deepseek-v4.1-flash-1017",
+  "top_k": 5,
+  "pack": "plain",
+  "system": "audit",
+  "evidence_chars": 2400,
+  "n": 305,
+  "wall_s": 388.7,
+  "overall": {
+    "n": 305,
+    "exact": 0.5115,
+    "evidence_hit": 0.8689,
+    "exact_given_hit": 0.5472,
+    "errors": 0,
+    "latency_p50_ms": 3261.8
+  },
+  "by_stratum": {
+    "T": {
+      "n": 10,
+      "exact": 0.8,
+      "evidence_hit": 1.0,
+      "exact_given_hit": 0.8,
+      "errors": 0,
+      "latency_p50_ms": 30345.3
+    },
+    "I": {
+      "n": 35,
+      "exact": 0.6571,
+      "evidence_hit": 0.8286,
+      "exact_given_hit": 0.6897,
+      "errors": 0,
+      "latency_p50_ms": 2534.0
+    },
+    "P": {
+      "n": 130,
+      "exact": 0.4692,
+      "evidence_hit": 0.8615,
+      "exact_given_hit": 0.5179,
+      "errors": 0,
+      "latency_p50_ms": 3670.2
+    },
+    "H": {
+      "n": 130,
+      "exact": 0.4923,
+      "evidence_hit": 0.8769,
+      "exact_given_hit": 0.5175,
+      "errors": 0,
+      "latency_p50_ms": 3398.9
+    }
+  },
+  "by_difficulty": {
+    "easy": {
+      "n": 10,
+      "exact": 0.8,
+      "evidence_hit": 1.0,
+      "exact_given_hit": 0.8,
+      "errors": 0,
+      "latency_p50_ms": 30345.3
+    },
+    "medium": {
+      "n": 165,
+      "exact": 0.5091,
+      "evidence_hit": 0.8545,
+      "exact_given_hit": 0.5532,
+      "errors": 0,
+      "latency_p50_ms": 3151.6
+    },
+    "hard": {
+      "n": 130,
+      "exact": 0.4923,
+      "evidence_hit": 0.8769,
+      "exact_given_hit": 0.5175,
+      "errors": 0,
+      "latency_p50_ms": 3398.9
+    }
+  }
+}
