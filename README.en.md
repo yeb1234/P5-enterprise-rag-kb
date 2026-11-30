@@ -7,7 +7,7 @@
 **A multi-department enterprise knowledge base: document ingestion → parsing and chunking → retrieval and reranking → grounded answers with citations. Permissions, audit, graceful degradation and evaluation stay on the main path.**
 
 ![version](https://img.shields.io/badge/version-v1.4.0-2563EB?style=flat-square)
-![tests](https://img.shields.io/badge/tests-482%20passed-16A34A?style=flat-square)
+![tests](https://img.shields.io/badge/tests-667%20passed-16A34A?style=flat-square)
 ![python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
@@ -151,17 +151,22 @@ demo/               Frozen demo scenario
 
 The full suite requires PostgreSQL (SQLite has been removed). Each test process uses an isolated schema `kb_test_<uuid8>` and drops it afterwards, so the business database is untouched.
 
-```bash
-export WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb
+The root `pytest.ini` lists all 13 `tests/` directories, so the whole suite is one command:
 
-for d in webapp/tests backend/tests knowledge/tests cache/tests guardrails/tests \
-         parsing/tests showcase/tests evalbench/tests evalfmt/tests eval/tests \
-         kgraph/tests llmwiki/tests; do
-  python -m pytest "$d" -q
-done
+```bash
+# Windows
+powershell -ExecutionPolicy Bypass -File scripts/run_all_tests.ps1
+# macOS / Linux
+./scripts/run_all_tests.sh
+
+# equivalent manual form (the scripts only fill in the DSN and three env vars)
+WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb \
+LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 ```
 
-**Measured on 2026-11-27: 482 passed / 0 failed.** The breakdown by suite is in the Chinese README and in `docs/acceptance-report.md`.
+Two settings make the single process work: `--import-mode=importlib` (`agentflow`, `backend`, `eval` and `evalbench` all ship an `__init__.py` inside `tests/`, so the default `prepend` mode lets same-named packages shadow each other) and `pythonpath = . backend` (`backend/tests` imports `from app.*`).
+
+**Measured on 2026-11-30: 667 passed / 0 failed** (single process, 35.84s). The per-suite breakdown is in the Chinese README.
 
 ## Evaluation
 

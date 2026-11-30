@@ -83,6 +83,7 @@
 | [`evaluation-report.md`](evaluation-report.md) | 真实外部模型配置下的评估报告 |
 | [`cost-metrics-spec.md`](cost-metrics-spec.md) | 成本指标定义与部门维度数据模型 |
 | [`industrial-instruction-benchmark.md`](industrial-instruction-benchmark.md) | 工业语料基准（Panasonic 906 份文档）：检索五组对照与收敛结论 |
+| [`multimodal-retrieval-strata.md`](multimodal-retrieval-strata.md) | 多模态分层检索：文字/表格/图片/高难四层各自的检索与答题准确率，含 top_k、证据长度、重排三项参数收敛 |
 | [`image-retrieval-baseline.md`](image-retrieval-baseline.md) | 图片检索基线：9,143 张图资产重建、双模型交叉造题、读图准确率与题目设计缺陷 |
 | [`model-recall-convergence.md`](model-recall-convergence.md) | 型号召回收敛：制造业硬样本三通道实测（文本层 / MinerU / 拼接）、占位符丢失、两条路互补的判据 |
 

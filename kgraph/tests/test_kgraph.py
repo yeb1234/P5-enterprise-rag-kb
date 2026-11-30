@@ -335,7 +335,9 @@ class FakeLLM:
 def test_match_entities_longest_first_and_capped():
     names = ["配网", "配网模式", "复位键", "设备", "说明", "步骤"]
     assert retriever.match_entities("配网模式失败", names) == ["配网模式"]     # 「配网」被包含
-    assert len(retriever.match_entities("复位键设备说明步骤", names)) == 3    # 上限 3
+    # 上限是参数（默认 5：设备名 + 部件名 + 动作名各扩一圈），这里显式传 3 验证截断生效
+    assert len(retriever.match_entities("复位键设备说明步骤", names, limit=3)) == 3
+    assert len(retriever.match_entities("复位键设备说明步骤", names)) == 4     # 默认 5 时四条全留
 
 
 def test_search_without_matched_entity_makes_no_graph_query():

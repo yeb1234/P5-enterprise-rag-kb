@@ -1,7 +1,10 @@
 name: CI
 
-# 这个仓库之前一条 CI 都没有：271 个单测只能靠人记得在本地跑。
+# 这个仓库之前一条 CI 都没有：单测只能靠人记得在本地跑。
 # 补上之后，push 和 PR 都会自动验一遍，避免"改完忘了跑"。
+#
+# 测试范围：根 pytest.ini 的 testpaths 列了全部 13 个 tests/ 目录（667 条），
+# 所以这里直接 pytest 一条命令，不再手写目录列表——列表会跟代码脱节。
 #
 # 设计上的三个取舍：
 #   1. 只起 PostgreSQL 一个 service —— 单测把 Redis/Neo4j/MinerU 全部显式关掉了
@@ -46,6 +49,7 @@ jobs:
       PYTHONPATH: ${{ github.workspace }}
       WEBAPP_DATABASE_URL: postgresql://kb:kb_demo_only@127.0.0.1:5432/kb
       LANGFUSE_TRACING: '0'
+      PARSING_OFFLINE: '1'
 
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +83,7 @@ jobs:
           PY
 
       - name: 单元测试
-        run: pytest webapp/tests guardrails/tests agentflow/tests -q --no-header
+        run: pytest
 
       - name: 失败时留下日志
         if: failure()
@@ -87,5 +91,5 @@ jobs:
           echo "### 测试失败" >> $GITHUB_STEP_SUMMARY
           echo '本地复现：' >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
-          echo 'WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb pytest webapp/tests guardrails/tests agentflow/tests -q' >> $GITHUB_STEP_SUMMARY
+          echo 'WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb pytest' >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY

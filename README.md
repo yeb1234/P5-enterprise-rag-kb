@@ -154,64 +154,74 @@ docker compose -f docker-compose.infra.yml --profile graphrag up -d neo4j
 backend/            FastAPI 服务端：core / db / models / schemas / api / services / integrations / tasks / agent
 frontend/           React 管理端（Vite + AntD）
 webapp/             单进程完整切片：路由、检索、提供商、缓存、评测、静态页面
+agentflow/          状态化 Agent 编排（LangGraph）：检索、改写重试、人工审批、跨进程恢复
+
 parsing/            文档解析：页级元数据、质量门禁、预算闸门、多模态兜底
 knowledge/          知识治理：新鲜度、事实冲突检测与裁决
 kgraph/             图谱检索：术语共现建图、多跳查询、Text2Cypher 防护
 llmwiki/            LLM Wiki：三道门禁、页面与 claims 证据链
 guardrails/         内容安全：PII 规则、校验位、四出口脱敏
 cache/              缓存与恢复：L1/L2、13 段 key、启动自检
+
 eval/               离线评测契约（冻结区：对象、口径、结果不可比标记）
+eval/benchmarks/    公开基准与自建集：FailureSensorIQ 抽样、工业指令语料、多模态分层检索
 evalbench/          真实 API 评估工作台：多提示词/多参数/多模型，逐轮分支收敛
 evalfmt/            评测结果格式化与对照
 showcase/           解析工作台（独立页面 + 契约测试）
-agentflow/          状态化 Agent 编排（LangGraph）：检索、改写重试、人工审批、跨进程恢复
+
 nginx/              反代、SSE 关缓冲、安全响应头
-scripts/            DDL、初始化、运维脚本
+scripts/            DDL、初始化、运维脚本；run_all_tests.ps1 / .sh 是全量测试入口
 docs/               设计、复核、交付与运维文档
 docs/assets/        README 架构图、检索链路图与界面截图
 demo/               冻结演示场景
 ```
 
+根目录还留了四类文件：`pytest.ini`（全量测试唯一入口）、`docker-compose*.yml`（主栈 / infra / langfuse / showcase 四套编排）、`pgkit.py` 与 `shared_infra.py`（早期共享模块，被多个 tests 直接 import，故不挪）、`Dockerfile.parse` / `Dockerfile.sandbox`（被 compose 按路径引用）。`showcase.html` 是独立的单页演示，无代码引用。
+
 ## 测试
 
 全量测试要求 PostgreSQL 可用（SQLite 已移除）。测试每个进程使用独立 schema `kb_test_<uuid8>`，结束后自动 `DROP`，不污染业务库。
 
-```bash
-export WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb
+根目录 `pytest.ini` 已列出 13 个 `tests/` 目录，一条命令跑全部：
 
-# 逐目录跑（eval/ 与 evalbench/ 都有 tests/ 包，同一进程会重名冲突）
-for d in webapp/tests backend/tests knowledge/tests cache/tests guardrails/tests \
-         parsing/tests showcase/tests evalbench/tests evalfmt/tests eval/tests \
-         kgraph/tests llmwiki/tests; do
-  python -m pytest "$d" -q
-done
+```bash
+# Windows
+powershell -ExecutionPolicy Bypass -File scripts/run_all_tests.ps1
+# macOS / Linux
+./scripts/run_all_tests.sh
+
+# 等价的手工写法（脚本只是替你补了 DSN 与三个环境变量）
+WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb \
+LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 ```
 
-**2026-11-30 实测：583 passed / 0 failed**（`webapp` 271 + `guardrails` 34 + 其余十套 240 + `backend` 38）。
-⚠️ `backend/tests` 必须单独跑：它的用例是 `from tests.xxx import`，与 `eval/`、`evalbench/` 的 `tests` 包同名，
-混在一个进程里会 `ModuleNotFoundError`。这也是上面用 `for` 逐目录跑、而不是一次传全部目录的原因。
+**2026-11-30 实测：667 passed / 0 failed**（单进程，35.84s）。
+（上一版记的 583 passed 是逐目录 `for` 循环跑出来的；改单命令后新增了 agentflow 36 条与 webapp 补测，随后又修掉一条陈旧断言。）
 
-**2026-11-27 实测：482 passed / 0 failed。** `eval/tests` 的对比 run 已存在，原先按设计跳过的 1 条本轮也已跑通。
-（482 → 583 的增量来自三处：docai 四段流水线、多轮指代消解 18 条、型号字符串处理 30 条。）
+单进程能跑通，靠 `pytest.ini` 里两处配置：
+
+- `--import-mode=importlib`：`agentflow`、`backend`、`eval`、`evalbench` 四家的 `tests/` 都带 `__init__.py`，默认 `prepend` 模式下同名包互相覆盖，收集阶段就 `ModuleNotFoundError`。
+- `pythonpath = . backend`：`backend/tests` 用 `from app.*` 导入，得把 `backend/` 也放进 sys.path。
 
 <details>
-<summary>分套件明细</summary>
+<summary>分套件明细（合计 667）</summary>
 
 | 套件 | 通过 | 覆盖 |
 |---|---:|---|
-| `webapp/tests` | 197 | API、检索、流式、限流、安全、缓存、自适应重排、三路路由、MCP、日志、设置 |
+| `webapp/tests` | 346 | API、检索、流式、限流、安全、缓存、自适应重排、三路路由、MCP、日志、设置 |
 | `backend/tests` | 38 | 权限、分块、进度、检索契约、答案质量 |
-| `knowledge/tests` | 23 | 新鲜度衰减、冲突检测与裁决 |
-| `cache/tests` | 19 | L1/L2、13 段 key、启动自检、重启恢复 |
+| `agentflow/tests` | 36 | 检索编排、改写重试、人工审批、跨进程恢复 |
+| `kgraph/tests` | 60 | 术语建图、Cypher 三道防护、多跳查询、实体反向匹配 |
 | `guardrails/tests` | 34 | PII 规则、校验位、四出口链路 |
-| `parsing/tests` | 22 | 页级元数据、质量门禁、预算闸门 |
-| `showcase/tests` | 12 | 解析工作台契约 |
-| `evalbench/tests` | 16 | 评估工作台指标与运行器 |
-| `evalfmt/tests` | 22 | 格式化与冻结口径 |
-| `eval/tests` | 14 | 14 个评测对象与哈希稳定性 |
-| `kgraph/tests` | 60 | 术语建图、Cypher 三道防护、多跳查询 |
 | `llmwiki/tests` | 25 | 三道门禁、证据链、增量构建 |
-| **合计** | **482** | 0 failed |
+| `knowledge/tests` | 23 | 新鲜度衰减、冲突检测与裁决 |
+| `parsing/tests` | 22 | 页级元数据、质量门禁、预算闸门 |
+| `evalfmt/tests` | 22 | 格式化与冻结口径 |
+| `cache/tests` | 19 | L1/L2、13 段 key、启动自检、重启恢复 |
+| `evalbench/tests` | 16 | 评估工作台指标与运行器 |
+| `eval/tests` | 14 | 14 个评测对象与哈希稳定性 |
+| `showcase/tests` | 12 | 解析工作台契约 |
+| **合计** | **667** | 0 failed |
 
 </details>
 
@@ -257,7 +267,8 @@ done
 | 缓存与恢复 | `docs/cache-recovery/01–02` |
 | 可观测与成本 | [`observability-langfuse.md`](docs/observability-langfuse.md)、[`prompt-caching.md`](docs/prompt-caching.md) |
 | 生产化 | `docs/production/00–08`、`docs/deployment-guide.md`、`docs/operations.md` |
-| 评测 | `docs/evaluation-plan.md`、`docs/evaluation-report.md`、`docs/retrieval-param-convergence.md`、`docs/retrieval-param-review-2026-11-27.md`、`docs/image-retrieval-baseline.md` |
+| 评测 | `docs/evaluation-plan.md`、`docs/evaluation-report.md`、[`multimodal-retrieval-strata.md`](docs/multimodal-retrieval-strata.md)、`docs/retrieval-param-convergence.md`、`docs/retrieval-param-review-2026-11-27.md`、`docs/image-retrieval-baseline.md` |
+| 测试 | 本文件 §测试（一条命令跑 13 个套件）、[`pytest.ini`](pytest.ini)、`scripts/run_all_tests.ps1` / `.sh` |
 | 对外接口 | `docs/mcp.md` |
 | 排障记录 | `docs/troubleshooting.md` |
 | 工程规范 | `docs/HARNESS.md`、`docs/git-conventions.md` |
@@ -293,4 +304,4 @@ done
 
 ## 版本
 
-当前 **v1.4.0**（2026-11-27，合并版）：P5F 的检索性能 / MCP / 公开基准，与三路取证（向量 / 图谱 / LLM Wiki）汇合后的最终版本。版本坐标与逐项改动见 `docs/CHANGELOG.md`；性能与参数收敛的实测记录见 `docs/retrieval-param-convergence.md`。
+当前 **v1.7.1**（2026-11-30）：v1.7.0 的 Celery 解析队列之上，收敛出单命令全量测试入口（667 passed），CI 同步改跑全量。版本坐标与逐项改动见 `docs/CHANGELOG.md`；性能与参数收敛的实测记录见 `docs/retrieval-param-convergence.md`。

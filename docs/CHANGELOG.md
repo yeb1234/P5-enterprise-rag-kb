@@ -16,6 +16,23 @@
 
 ---
 
+## v1.7.1 · 2026-11-30 · 测试入口收敛：一条命令跑全量，CI 跟上
+
+> 一句话：13 个 `tests/` 目录原本要靠 `for` 循环逐目录跑（四家都有 `__init__.py`，同进程会重名冲突），
+> 现在根 `pytest.ini` 一处声明即可 `pytest` 一条命令跑完，667 条全绿。
+
+| 项 | 改动 | 影响范围 | 备注 |
+|---|---|---|---|
+| `pytest.ini` | **新增**：`testpaths` 列 13 个目录，`pythonpath = . backend`，`--import-mode=importlib` | 测试 | importlib 模式解决 `agentflow/backend/eval/evalbench` 四家 `tests` 包互相覆盖；`backend` 进 pythonpath 供 `from app.*` |
+| `scripts/run_all_tests.ps1` / `.sh` | **新增**：自动从 `.env` 取 DSN，补 `PYTHONPATH/LANGFUSE_TRACING=0/PARSING_OFFLINE=1`，`-k` 可过滤 | 测试 | 不设 `PYTHONPATH` 时根模块 import 会失败 |
+| `.github/workflows/ci.yml` | 测试步从三个目录改为 `pytest` 全量，补 `PARSING_OFFLINE=1` | CI | 目录列表写死在 CI 里会跟代码脱节 |
+| `kgraph/tests/test_kgraph.py` | 修 `test_match_entities_longest_first_and_capped` | 测试 | `match_entities` 默认上限在 `384b16a` 由 3 改 5（docstring 写明原因），用例仍按 3 断言属陈旧；改为显式传 `limit=3` 验截断语义，另加一条断言默认值下四条全留 |
+| `README.md` / `README.en.md` / `docs/README.md` | 测试段改单命令口径与 667 实测；结构段补 `eval/benchmarks/`、`pytest.ini`、脚本入口；索引补多模态分层检索 | 文档 | 原「必须逐目录跑」的说明已失效 |
+
+**实测**：`pytest`（单进程）= **667 passed / 0 failed，35.84s**。分套件：webapp 346、kgraph 60、backend 38、agentflow 36、guardrails 34、llmwiki 25、knowledge 23、parsing 22、evalfmt 22、cache 19、evalbench 16、eval 14、showcase 12。
+
+---
+
 ## v1.7.0 · 2026-11-30 · 解析队列换 Celery + Redis（多副本下的状态正确性）
 
 > 一句话：把 `webapp/queue.py` 的「线程 + Semaphore」演示替身换成 Celery worker 消费 Redis，
