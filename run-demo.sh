@@ -37,6 +37,12 @@ LOG_OPTS="--log-opt max-size=10m --log-opt max-file=3"
 # 连接信息用环境变量注入，不进 app_settings、不进仓库。
 NEO4J_URI="${WEBAPP_NEO4J_URI:-bolt://kb-neo4j:7687}"
 NEO4J_AUTH="${WEBAPP_NEO4J_AUTH:-neo4j/kb_demo_only}"
+# 可观测（可选）：LANGFUSE_HOST + 双 key 齐了才上报，缺一就是完全静默
+# （埋点不许影响业务）。容器里走 Docker 网络直连 Langfuse v4 的 web，
+# 不要写 127.0.0.1 ——那是容器自己。导出方式：
+#   export LANGFUSE_HOST=http://p5-langfuse-langfuse-web-1:3000
+#   export LANGFUSE_PUBLIC_KEY=pk-lf-...  LANGFUSE_SECRET_KEY=sk-lf-...
+#   ./run-demo.sh
 docker run -d --name kb-webapp \
   -p 127.0.0.1:8765:8765 \
   --network "$NETWORK" \
@@ -47,6 +53,10 @@ docker run -d --name kb-webapp \
   -e WEBAPP_RERANK_PROVIDER=off \
   -e WEBAPP_NEO4J_URI="$NEO4J_URI" \
   -e WEBAPP_NEO4J_AUTH="$NEO4J_AUTH" \
+  -e LANGFUSE_HOST="${LANGFUSE_HOST:-}" \
+  -e LANGFUSE_PUBLIC_KEY="${LANGFUSE_PUBLIC_KEY:-}" \
+  -e LANGFUSE_SECRET_KEY="${LANGFUSE_SECRET_KEY:-}" \
+  -e LANGFUSE_PAYLOADS="${LANGFUSE_PAYLOADS:-0}" \
   -e PARSING_OFFLINE=1 \
   -v kb-webapp-data:/app/.data \
   --restart unless-stopped \

@@ -206,16 +206,22 @@ Langfuse 的成本列符号写死 `$`，没有币种配置。直接把元塞进�
 - `cost_details` → **美元**（`WEBAPP_PRICE_USD_RATE`，默认 7.1），UI 上的 `$` 才是对的；
 - `done` 事件、`trace.output.cost`、`trace.metadata.cost_cny` → **人民币**，业务口径。
 
-### trace 抬头为什么要单独补
+### trace 抬头：v4 起改由 root span 承担
 
-SDK 5.2.0 没有 `update_current_trace`，而 trace 的 name / input / output 取自 OTel 的
-root span。`chat.stream` 建在 Starlette 的 async 生成器里，拿到的父 span 不会被导出，
-于是列表里全是 `Unnamed trace`、点进去 Input/Output 全空——token 和成本都在，
-就是看不出这次问答在问什么。
+v3 时代这里有一段「事后补抬头」：SDK 5.2.0 没有 `update_current_trace`，而 trace 的
+name / input / output 取自 OTel 的 root span；`chat.stream` 建在 Starlette 的 async
+生成器里拿不到父 span，于是列表里全是 `Unnamed trace`。当时的修法是流收尾时用
+`/api/public/ingestion` 发一条 `trace-create` 做 upsert。
 
-修法：在流收尾时用官方 ingestion 协议发一条 `trace-create`（同 id 即 upsert），
-只补 `name` / `input` / `output` / `metadata`，不动拓扑、不新建 trace。
-副作用是 `trace-create` 会带一个 `resourceAttributes` 之类的注入字段，可忽略。
+**v4 把这条路封了**：写路径只剩 OTLP，而且 append-only，没有独立的 trace 实体。
+抬头就是 root span 自己的属性——`langfuse.trace.name` 下发到每个 span，
+input/output 由 root span 一次给全。现在的实现：
+
+- `tracer.span(..., trace_name="chat: …")` 内部套一层 SDK 的
+  `propagate_attributes(trace_name=...)`，中文标题可直接传（只校验 ≤200 字符）；
+- 检索与脱敏从请求函数**挪进 `gen()`**，否则 `rag.retrieve` 会因为没有父 span
+  抢先成为逻辑根，trace 的 IO 就变成「检索请求 / 命中片段」；
+- `tracer.update_trace()` 保留为空实现，只为旧脚本不至于 `AttributeError`，恒返回 `False`。
 
 ### 验证
 
@@ -241,3 +247,75 @@ trace name          : "chat: 散热温升怎么算"
 - **只算生成这一跳**：检索、嵌入不单独计费，不参与成本；
 - **离线兜底不报成本**：`degraded=true` 时没有真实 usage，报了就是编数字；
 - **`$` 只是符号**：看到 `$0.000182` 要知道它是美元口径，人民币看 `cost_cny`。
+
+## 十一、v3 → v4 迁移
+
+一句话：v4 换成了 observations-first 数据模型，写路径只剩 OTLP，必须先升
+ClickHouse 再换镜像；本项目已迁到 **4.88.0**，历史 trace 原样可读。
+
+### 硬性要求
+
+| 项 | 要求 | 本项目 |
+|---|---|---|
+| ClickHouse | **≥ 25.12**（推荐 26.4），v4 要 lightweight update、JSON 类型、全文索引 | 24.3 → **25.12.11.4** |
+| Python SDK | ≥ 4.7.0（旧版在默认 `events_only` 模式下被 ingestion 直接拒绝） | 5.2.0 ✅ |
+| 备份 | Postgres + ClickHouse 都要备，并验证可恢复 | `.data/backup/` 下 `.dump` + `.tgz` |
+| 强制切换日 | 没有；v3 安全补丁供到 2027-01 | — |
+
+### 升级顺序（顺序反了会回滚两遍）
+
+```bash
+# 1. 备份（PG 走 pg_dump -Fc，CH 直接打包数据卷）
+# 2. 只升 ClickHouse，等在 v3 栈上 healthy（v3 兼容新版 CH）
+docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml up -d clickhouse
+# 3. 确认版本与行数没丢
+docker exec p5-langfuse-clickhouse-1 clickhouse-client --user clickhouse --password '…' \
+  --query "SELECT version()"
+# 4. 再换 langfuse / langfuse-worker 镜像到 :4
+docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml up -d
+```
+
+**不要**跳过第 2 步直接 `up -d`：v4 起不来，而且 CH 的迁移脚本会卡在半途。
+
+### 数据模型变了什么
+
+| v3 | v4 |
+|---|---|
+| `traces` + `observations` 两套表，trace 是一等实体 | 只有 `events_core` / `events_full` 一张事件表，trace 是**同一 trace_id 的一组 observation** |
+| trace 的 name / input / output 独立存储 | 就是 **root observation** 的 name / input / output |
+| create + 多次 update 事件 | append-only：一个 span 建完一次导出，重复 id 不去重 |
+| `/api/public/traces`、`/api/public/observations` | 只剩 `/api/public/v2/observations`（无 get-by-id） |
+| 写模式只有一种 | `legacy` / `dual` / `events_only`（默认），可分批切 |
+
+### API 迁移对照
+
+| 用途 | v3 | v4 |
+|---|---|---|
+| 列 trace | `GET /api/public/traces?limit=` | 按 `traceId` 分组查 `v2/observations`；聚合看 Metrics API |
+| 取 observation | `GET /api/public/observations` | `GET /api/public/v2/observations?fields=…` |
+| 单条详情 | `GET /api/public/observations/{id}` | 无此路由，用 `filter` 条件或 `traceId` 过滤 |
+| 字段 | 默认全量 | 默认只 `core,basic`；要 usage/io/model/抬头得显式点名 |
+
+`fields` 可用组：`core` / `basic` / `time` / `io` / `metadata` / `model` / `usage` /
+`prompt` / `metrics` / `trace_context`（最后一个才带 `traceName`、`tags`）。
+
+### 本次迁移踩到的坑
+
+1. **镜像里根本没有 langfuse**：`webapp/Dockerfile` 的 pip 列表漏了它，
+   容器版 webapp 从来没上报过 trace（以前只有宿主机脚本能报）。已补 `langfuse>=5.2,<6`。
+2. **healthcheck 探针失效**：v4 镜像换成 UBI 基础，Next 只监听容器 hostname
+   （不是 `127.0.0.1`），且镜像里没有 `hostname` 命令。改为
+   `wget -q --spider http://$$HOSTNAME:3000/api/public/health`。
+3. **worker 刷 Redis socket timeout**：v4 自带 30s 看门狗，本机 Redis 实测 0.15ms
+   却也误判（三十多个 BullMQ 阻塞连接抢事件循环）。设 `REDIS_SOCKET_TIMEOUT_MS=0`
+   关掉，重启后日志归零。
+4. **`/api/public/traces` 404**：不是坏了，是 v4 删了。探针脚本改用 v2 observations。
+
+### 回滚
+
+```bash
+docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml down
+# 镜像变量改回 :3 / clickhouse-server:24.3
+# 数据卷换成备份（chdata 从 .tgz 还原，PG 用 pg_restore）
+```
+回滚只在 v4 已经把数据写成新 schema 之前才无损；迁完再回退需要从备份整卷恢复。

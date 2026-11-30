@@ -102,6 +102,12 @@ services:
       CLICKHOUSE_DB: default
       CLICKHOUSE_CLUSTER_ENABLED: "false"
       REDIS_CONNECTION_STRING: ${LANGFUSE_REDIS_URL}
+      # v4 自带一个 30s 的 Redis socket 看门狗（REDIS_SOCKET_TIMEOUT_MS）。
+      # 本机 Redis 实测 0.15ms、无 bgsave、CPU 也没满，但 worker 同时开三十多个
+      # BullMQ 阻塞连接，事件循环被抢占时看门狗误判，日志 2 分钟刷 150+ 条
+      # 「Socket timeout. Expecting data」。自托管、Redis 就在本机，直接关掉：
+      # 0 = 不设超时。若真出现挂死连接，现象是队列停止消费，重启 worker 即可。
+      REDIS_SOCKET_TIMEOUT_MS: "0"
       SALT: ${SALT}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
@@ -136,7 +142,10 @@ services:
       # 只绑本机：观测台不进公网
       - "127.0.0.1:${LANGFUSE_PORT}:3000"
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/public/health || exit 1"]
+      # v4 镜像换成 UBI 基础、Next 只监听容器 hostname（不是 127.0.0.1），
+      # 探针必须跟着改，否则容器一直 health: starting / unhealthy。
+      # compose 里 `$$` 转义成 `$`，由容器内 sh 展开 $(hostname)。
+      test: ["CMD-SHELL", "wget -q --spider http://$$HOSTNAME:3000/api/public/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 20

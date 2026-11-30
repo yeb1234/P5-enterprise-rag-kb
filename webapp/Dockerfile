@@ -28,7 +28,8 @@ RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} \
       "psycopg[binary]>=3.1" \
       "SQLAlchemy>=2.0,<2.1" \
       "neo4j>=6.3,<7" \
-      "redis>=5.0"
+      "redis>=5.0" \
+      "langfuse>=5.2,<6"
 
 # 中立基础设施模块：webapp/ 与 cache/ 共用同一套 PG 连接与占位符翻译
 COPY pgkit.py ./pgkit.py

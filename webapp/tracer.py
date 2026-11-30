@@ -23,7 +23,7 @@ from __future__ import annotations
 import functools
 import inspect
 import os
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from typing import Any
 
 
@@ -79,10 +79,26 @@ def current_trace_id() -> str | None:
         return None
 
 
+@contextmanager
+def _propagating(cm, *, trace_name: str | None, tags: list[str] | None):
+    """在 root span 外再套一层 trace 级属性下发。
+
+    v4 没有独立的 trace 实体：抬头、标签都要落到**每个 span** 上，
+    查询与聚合才看得到。SDK 5.x 的入口是 `propagate_attributes`，
+    它只影响进入上下文之后创建的 span，所以必须紧贴 root span、
+    在子 span 之前进入。
+    """
+    from langfuse import propagate_attributes
+    with cm as obs:
+        with propagate_attributes(trace_name=trace_name, tags=tags):
+            yield obs
+
+
 def span(name: str, as_type: str = "span", *, input: Any = None,
          metadata: dict | None = None, model: str | None = None,
          usage: dict | None = None, cost: dict | None = None,
-         trace_id: str | None = None):
+         trace_id: str | None = None, trace_name: str | None = None,
+         tags: list[str] | None = None):
     """手动 span，用于包装流式生成等跨 yield 的流程。
 
         with tracer.span("chat.stream", "chain", input={...}) as obs:
@@ -91,17 +107,24 @@ def span(name: str, as_type: str = "span", *, input: Any = None,
 
     `trace_id` 用于跨线程续接：后台任务拿不到父 span 的 contextvar，
     传 trace_id 让新 span 落进同一条 trace，而不是另起一条。
+
+    `trace_name` / `tags` 只在 root span 上传：v4 的 trace 列表与筛选
+    按这两个属性走，不给就是「Unnamed」。中文标题可以直接传——
+    SDK 只校验长度（≤200），不强制 ASCII。
     """
     if not enabled():
         return nullcontext(_NullObs())
     try:
         from langfuse import get_client
         ctx = {"trace_id": trace_id} if trace_id else None
-        return get_client().start_as_current_observation(
+        cm = get_client().start_as_current_observation(
             name=name, as_type=as_type, input=input, metadata=metadata,
             model=model, usage_details=usage, cost_details=cost, trace_context=ctx)
     except Exception:              # noqa: BLE001 - 埋点不能拖垮业务
         return nullcontext(_NullObs())
+    if trace_name or tags:
+        return _propagating(cm, trace_name=trace_name, tags=tags)
+    return cm
 
 
 def traced(as_type: str, name: str, *, inputs=None, outputs=None, model=None,
@@ -239,59 +262,21 @@ def end(obs, outputs: dict[str, Any] | None = None, error: Any = None,
 def update_trace(trace_id: str | None = None, *, name: str | None = None,
                  input: Any = None, output: Any = None,
                  metadata: dict | None = None) -> bool:
-    """补 trace 级的 name / input / output（upsert，不新建 trace）。
+    """已废弃的空实现（v4 起不再支持事后补 trace 抬头）。
 
-    为什么不用 SDK：SDK 5.2.0 没有 `update_current_trace`，而 trace 的这三项取自
-    OTel 的 **root span**。本项目的 `chat.stream` 在 Starlette 的 async 生成器里
-    创建，拿到的 parent 指向一个不会被导出的 span，于是 UI 上永远是
-    「Unnamed trace」+ Input/Output 为空——token 和成本都在，就是上下文看不出来。
-    这里改用官方 ingestion 协议发一条 `trace-create`（同 id 即 upsert），
-    只补字段，不动拓扑。
+    v3 时代这里向 `/api/public/ingestion` 发一条 `trace-create` 做 upsert：
+    因为 SDK 5.x 没有 `update_current_trace`，而 root span 又被
+    StreamingResponse 的异步上下文顶掉，UI 上永远是「Unnamed trace」。
 
-    失败一律静默：这是装饰性信息，不能因为它让问答收尾卡住或报错。
+    v4 把这条路封了——剩下的写路径只有 OTLP，而且是 append-only：
+    trace 的 name / input / output 就是 **root span 自己的属性**，
+    必须在 span 结束时一次给全。现在由 `span(..., trace_name=...)`
+    下发 `langfuse.trace.name`、由 root span 的 input/output 承担，
+    见 `routers_chat.py::gen`。
+
+    保留函数名只为让旧脚本不至于 AttributeError；返回值恒为 False。
     """
-    if not enabled():
-        return False
-    tid = trace_id or current_trace_id()
-    if not tid:
-        return False
-    try:
-        import base64
-        import json as _json
-        import urllib.request
-        from datetime import datetime, timezone
-
-        host = (os.environ.get("LANGFUSE_HOST") or os.environ.get("LANGFUSE_BASE_URL") or "").rstrip("/")
-        pub = os.environ.get("LANGFUSE_PUBLIC_KEY", "")
-        sec = os.environ.get("LANGFUSE_SECRET_KEY", "")
-        if not (host and pub and sec):
-            return False
-
-        body = {
-            "batch": [{
-                "id": f"trace-upsert-{tid}",
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "type": "trace-create",
-                "body": {
-                    "id": tid,
-                    **({"name": name} if name else {}),
-                    **({"input": input} if input is not None else {}),
-                    **({"output": output} if output is not None else {}),
-                    **({"metadata": metadata} if metadata else {}),
-                },
-            }],
-        }
-        auth = base64.b64encode(f"{pub}:{sec}".encode()).decode()
-        req = urllib.request.Request(
-            f"{host}/api/public/ingestion",
-            data=_json.dumps(body, ensure_ascii=False).encode(),
-            method="POST",
-            headers={"Content-Type": "application/json", "Authorization": f"Basic {auth}"},
-        )
-        with urllib.request.urlopen(req, timeout=3) as resp:
-            return 200 <= resp.status < 300
-    except Exception:              # noqa: BLE001
-        return False
+    return False
 
 
 def flush() -> None:

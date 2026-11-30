@@ -303,6 +303,30 @@ $ docker logs kb-webapp | grep e3c0cb9a
 user 消息里的长上下文**基本不参与缓存**。用官方 DeepSeek 对照跑过：769 token 的固定 system 能命中
 635（82.6%），同样的内容放 user 里命中 0。所以「哪些内容该进 system」不是风格问题，是成本问题。
 
+## v1.6.2 · 2026-11-30 · Langfuse 自托管从 v3 迁到 v4（4.88.0）
+
+> 动因：服务端是 v3.227.1、Python SDK 是 5.2.0，属官方明确不支持的组合
+> （SDK v5 不支持 self-hosted v3，需服务端 v4.59.0+）。不迁的话，后面的压测
+> 数据会全部落进一个要废弃的栈里。
+
+| 日期 | 改进项 | 改动说明 | 影响范围 | 备注 |
+|---|---|---|---|---|
+| 2026-11-30 | **ClickHouse 24.3 → 25.12** | v4 要求 ≥ 25.12（lightweight update / JSON 类型 / 全文索引）。先在**仍在跑的 v3 栈上**单独升 CH 并等 healthy，再动 Langfuse 镜像；数据 87 条 observation 完整保留 | `docker-compose.langfuse.yml`、`.env.langfuse` | 顺序反了会卡在半途，得回滚两遍 |
+| 2026-11-30 | **langfuse / worker :3 → :4** | 实拉版本 **4.88.0**；启动跑完 60+ 条 CH migration（`events_core` / `events_full` / MV / `drop_event_log`），旧数据在 v4 下可读 | 同上 | 先整卷备份：PG `pg_dump -Fc` 0.29MB、CH 数据卷 tar 10.96MB |
+| 2026-11-30 | **镜像补 `langfuse` 依赖** | `webapp/Dockerfile` 的 pip 列表漏了它，容器版 webapp 从来**没有上报过 trace**（只有宿主机脚本能报）。日志是一句安静的 `init skipped: ModuleNotFoundError` | `webapp/Dockerfile` | 现在 `docker logs kb-webapp` 里是 `langfuse ready` |
+| 2026-11-30 | **trace 抬头改走 root span** | v4 封了 `/api/public/ingestion` 的 `trace-create`（append-only，无 trace 实体）。改为 `span(..., trace_name=…)` 内部套 `propagate_attributes` 下发 `langfuse.trace.name`；`update_trace()` 退化为空实现 | `webapp/tracer.py`、`webapp/routers_chat.py` | 中文标题可直传，SDK 只校验 ≤200 字符 |
+| 2026-11-30 | **逻辑根归位** | 检索与脱敏从请求函数挪进 `gen()`：否则 `rag.retrieve` 因为没有父 span 抢先成为逻辑根，trace 的 IO 变成「检索请求 / 命中片段」 | `webapp/routers_chat.py` | 验证：`root.name = chat.stream`，IO 是问答本身 |
+| 2026-11-30 | **探针修两处** | healthcheck 改 `http://$$HOSTNAME:3000`（v4 镜像 Next 只绑 hostname，且 UBI 里没有 `hostname` 命令）；worker 设 `REDIS_SOCKET_TIMEOUT_MS=0` 关掉 30s 看门狗（Redis 实测 0.15ms 仍误报，2 分钟 150+ 条） | `docker-compose.langfuse.yml` | 重启后 worker error 归零，web 10s healthy |
+| 2026-11-30 | **`probe_langfuse_cost.py` 改 v4 API** | `/api/public/traces` 与 `/api/public/observations` 在 v4 已删，只剩 `/api/public/v2/observations`（无 get-by-id）；v2 默认只回 `core,basic`，token/IO/模型/抬头必须 `fields=` 点名；IO 是原始字符串 | `scripts/probe_langfuse_cost.py` | 四项判据不变：usage / cost / trace 名 / trace IO |
+| 2026-11-30 | **正式容器接上可观测** | `kb-webapp` 重建后注入 `LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY`（走 Docker 网络直连 v4 web）；`run-demo.sh` 支持这四个变量透传，缺一即静默 | `run-demo.sh`、容器 `kb-webapp` | 仍保持 `offline` provider，没动模型路由 |
+
+**这一轮最值得记住的一条**：迁移的难点不在「换版本号」，而在**静默失效**。
+镜像少一个依赖，埋点就整条链路空转，日志只有一句 `init skipped`；
+v4 的 v2 接口不点名 `fields=` 就**根本不返回** usage，看起来像「数据没写进去」。
+所以迁移验收必须落到具体字段：`usageDetails` / `costDetails` / `traceName` / 逻辑根 IO。
+
+---
+
 ## v1.6.1 · 2026-11-30 · Langfuse 补齐 token 与预估成本
 
 > 现象：trace 有、耗时对、树也能下钻，但 token 列空、成本恒为 0、列表里全是

@@ -396,7 +396,8 @@ llm = providers.OpenAILikeLLMProvider(base, key, model, thinking_disabled=True)
 - 取值改成「关键字优先 + 按类型在位置参数里找」，不写死下标（`rag._gen_state`）；
 - `traced_gen` 增加 `usage` / `cost` 取值函数，收尾时上报 `usage_details` /
   `cost_details`，命中缓存单列 `input_cached_tokens`；
-- 抬头用官方 ingestion 发 `trace-create`（同 id upsert）补 name / input / output。
+- 抬头：v3 时代用 ingestion 发 `trace-create`（同 id upsert）补 name / input / output；
+  **v4 起这条路已封**，改由 root span 的 `trace_name` 与自身 input/output 承担，见 3.8。
 
 **别被 `$` 骗了**：Langfuse 的成本列符号写死 `$`，没有币种配置。把人民币直接塞进去，
 `$0.0009` 会被读成美元。本项目改成 `cost_details` 报美元（汇率折算），
@@ -409,6 +410,53 @@ llm = providers.OpenAILikeLLMProvider(base, key, model, thinking_disabled=True)
 ```
 
 四项（`usageDetails` / `costDetails` / trace 名 / trace IO）任一缺失就以非零码退出。
+
+### 3.8 Langfuse v3 → v4：四处不报错、但会让人查半天的地方
+
+**背景**：v4 是 observations-first 模型，写路径只剩 OTLP，服务端要求
+ClickHouse ≥ 25.12、Python SDK ≥ 4.7.0。升级本身顺利，坑都在周边。
+
+**1. 容器版 webapp 从来没上报过 trace**
+
+`webapp/Dockerfile` 的 pip 列表漏了 `langfuse`，启动日志只有一句
+`[tracer] langfuse init skipped: ModuleNotFoundError`，之后一切正常——安静得像在报。
+以前所有验证都是宿主机跑脚本，所以没人发现。判据：`docker logs kb-webapp | grep tracer`，
+必须是 `langfuse ready`，`skipped` 就是没装。
+
+**2. 容器一直 `health: starting`，但接口是通的**
+
+v4 镜像换成 UBI 基础，两个变化叠在一起：Next 只监听**容器 hostname**（日志里
+`Local: http://<容器ID>:3000`），探针却打 `127.0.0.1`；同时 UBI micro 里**没有
+`hostname` 命令**，写 `$(hostname)` 会直接 `command not found`。修法是用 Docker
+注入的环境变量：
+
+```yaml
+test: ["CMD-SHELL", "wget -q --spider http://$$HOSTNAME:3000/api/public/health || exit 1"]
+```
+
+**3. worker 每 2 分钟刷 150 条 Redis socket timeout**
+
+报错原文 `Socket timeout. Expecting data, but didn't receive any in 30000ms`。
+这是 **Langfuse 自己的 30s 连接看门狗**，不是 Redis 报的：本机 Redis 实测
+`--latency` 0.15ms、无 bgsave、CPU 9.5%，照样触发——worker 同时开三十多个
+BullMQ 阻塞连接，事件循环一被抢占就误判。官方变量关掉即可：
+
+```yaml
+REDIS_SOCKET_TIMEOUT_MS: "0"   # 自托管、Redis 在本机，关掉看门狗
+```
+
+重启 worker 后 error 归零。代价：真出现挂死连接时表现为「队列停止消费」而不是报错。
+
+**4. `/api/public/traces` 404、`usageDetails` 字段「不存在」**
+
+都不是故障：v4 删了 v1 的 traces / observations 读接口，只剩
+`/api/public/v2/observations`；而且 v2 默认只返回 `core,basic` 两组字段，
+不点名 `fields=usage,io,model,trace_context` 就看不到 token、成本、正文和 trace 名
+——**表现为字段不存在，不是 null**，很容易误判成「数据没写进去」。
+
+```bash
+GET /api/public/v2/observations?limit=50&fields=core,basic,usage,io,model,metrics,trace_context
+```
 
 ## 四、评测数据：22% 的题被自己的解析器判了零分
 

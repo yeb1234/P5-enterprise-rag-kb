@@ -100,29 +100,38 @@ async def chat_stream(
         )
     conv_id = body.conversation_id or security.new_id()
     g = guard_default()
-    # 检索必须用原文：脱敏后的问题会破坏词法召回，顺序是「先检索、后脱敏」。
-    retrieved = rag.retrieve(body.question)
-    degraded = len(retrieved) == 0
-    degrade_reason = "retrieval_empty" if degraded else None
-    state = {"degraded": degraded, "degrade_reason": degrade_reason}
-
-    # 进模型前出口（GATE_CONTEXT）：问题与检索片段在送进 LLM / 落库之前统一脱敏。
-    q_result = g.context(body.question or "")
-    safe_question = q_result.text
-    db.record_safety_event(q_result, f"chat:{conv_id[:8]}")
-    sources_raw = [_source_dict(h) for h in retrieved]
-    sources, src_report = g.sources(sources_raw)
-    for r in src_report.results:
-        db.record_safety_event(r, f"chat:{conv_id[:8]}")
-    # sources 的字段与 _source_dict 完全同构，直接作为送进模型的上下文，
-    # 保证「来源卡片 / chat_sources / 模型输入」读到的是同一份脱敏文本。
-    safe_hits = sources
 
     # 埋点用的统计出口：_body 内部产生，gen 收尾时统一写进 observation。
     # 不放正文（默认 LANGFUSE_PAYLOADS=0），只留计数与降级状态。
     trace_out: dict = {}
+    # _body 里现算、gen 的 finally 里要读的东西（state / retrieved / sources）。
+    # 为什么挪进 _body：v4 的 trace 是「一组 observation」，列表和详情页的
+    # Input/Output 取的是**逻辑根 observation**。检索若在请求函数里先跑，
+    # rag.retrieve 就会因为没有父 span 而抢先成为根，trace 抬头变成「检索请求/命中片段」，
+    # 问答本身的内容反而沉到子节点。放进 chat.stream 的上下文后根才归位。
+    ctx_box: dict = {}
 
     async def _body():
+        # 检索必须用原文：脱敏后的问题会破坏词法召回，顺序是「先检索、后脱敏」。
+        retrieved = rag.retrieve(body.question)
+        degraded = len(retrieved) == 0
+        degrade_reason = "retrieval_empty" if degraded else None
+        state = {"degraded": degraded, "degrade_reason": degrade_reason}
+        ctx_box.update(retrieved=retrieved, state=state)
+
+        # 进模型前出口（GATE_CONTEXT）：问题与检索片段在送进 LLM / 落库之前统一脱敏。
+        q_result = g.context(body.question or "")
+        safe_question = q_result.text
+        db.record_safety_event(q_result, f"chat:{conv_id[:8]}")
+        sources_raw = [_source_dict(h) for h in retrieved]
+        sources, src_report = g.sources(sources_raw)
+        for r in src_report.results:
+            db.record_safety_event(r, f"chat:{conv_id[:8]}")
+        # sources 的字段与 _source_dict 完全同构，直接作为送进模型的上下文，
+        # 保证「来源卡片 / chat_sources / 模型输入」读到的是同一份脱敏文本。
+        safe_hits = sources
+        ctx_box.update(sources=sources, degraded=degraded, degrade_reason=degrade_reason)
+
         yield _sse(
             "meta",
             {
@@ -233,48 +242,37 @@ async def chat_stream(
             input={"question": tracer.brief(body.question, 200),
                    "conversation_id": conv_id,
                    "model": rag.get_model_label()},
-            metadata={"degraded": degraded, "degrade_reason": degrade_reason},
+            # 降级与否要等检索跑完才知道，创建 span 时先不写，收尾时补
+            # （v4 append-only，但 update 在 end 之前仍然只改内存里的这一条）。
+            # v4 的 trace 抬头就在 root span 上：不给就是列表里的「Unnamed」。
+            # 中文标题直接传，SDK 只校验长度（≤200）。
+            trace_name=f"chat: {tracer.brief(body.question, 40)}",
         ) as obs:
             try:
                 async for chunk in _body():
                     yield chunk
             finally:
-                cost = state.get("cost") or {}
-                usage_now = state.get("usage") or {}
-                obs.update(output={
-                    "answer_chars": trace_out.get("answer_chars", 0),
-                    "retrieved": len(retrieved),
-                    "sources": len(sources),
-                    "degraded": state.get("degraded"),
-                    "degrade_reason": state.get("degrade_reason"),
-                    "prompt_tokens": usage_now.get("prompt_tokens"),
-                    "cache_hit_tokens": usage_now.get("cached_tokens"),
-                    "cache_hit_rate": usage_now.get("cache_hit_rate"),
-                    # 根 span 只把金额写进 output 供人看，不写 cost_details：
-                    # trace 的 totalCost 由子 generation 汇总，根再报一次就是重复计费。
-                    "cost": cost.get("total"),
-                    "cost_currency": cost.get("currency"),
-                    "peak": cost.get("peak"),
-                })
-                # trace 抬头：SDK 5.x 没有 update_current_trace，root span 又因
-                # StreamingResponse 的异步上下文没能成为真正的根，于是列表里全是
-                # 「Unnamed trace」、点进去 Input/Output 为空。用 ingestion 补一次。
-                tracer.update_trace(
-                    name=f"chat: {tracer.brief(body.question, 40)}",
-                    input={"question": tracer.brief(body.question, 160),
-                           "retrieved": len(retrieved),
-                           "sources": len(sources)},
-                    output={"answer_chars": trace_out.get("answer_chars", 0),
-                            "degraded": state.get("degraded"),
-                            "prompt_tokens": usage_now.get("prompt_tokens"),
-                            "completion_tokens": usage_now.get("completion_tokens"),
-                            "cache_hit_rate": usage_now.get("cache_hit_rate"),
-                            "cost": cost.get("total")},
-                    metadata={"cost_currency": cost.get("currency"),
-                              "cost_cny": cost.get("total"),
-                              "peak": cost.get("peak"),
-                              "model": rag.get_model_label()},
-                )
+                st = ctx_box.get("state") or {}
+                cost = st.get("cost") or {}
+                usage_now = st.get("usage") or {}
+                obs.update(
+                    metadata={"degraded": ctx_box.get("degraded"),
+                              "degrade_reason": ctx_box.get("degrade_reason")},
+                    output={
+                        "answer_chars": trace_out.get("answer_chars", 0),
+                        "retrieved": len(ctx_box.get("retrieved") or []),
+                        "sources": len(ctx_box.get("sources") or []),
+                        "degraded": st.get("degraded"),
+                        "degrade_reason": st.get("degrade_reason"),
+                        "prompt_tokens": usage_now.get("prompt_tokens"),
+                        "cache_hit_tokens": usage_now.get("cached_tokens"),
+                        "cache_hit_rate": usage_now.get("cache_hit_rate"),
+                        # 根 span 只把金额写进 output 供人看，不写 cost_details：
+                        # trace 的 totalCost 由子 generation 汇总，根再报一次就是重复计费。
+                        "cost": cost.get("total"),
+                        "cost_currency": cost.get("currency"),
+                        "peak": cost.get("peak"),
+                    })
 
     return StreamingResponse(
         gen(),
