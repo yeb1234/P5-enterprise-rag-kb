@@ -16,6 +16,31 @@
 
 ---
 
+## v1.7.3 · 2026-11-30 · 重排模型 A/B：Qwen3-Reranker-8B 比 bge 高 5.3pt H@1
+
+> 一句话：在公平候选上重测重排，现有 bge-reranker-v2-m3 只抬 H@5、不抬 H@1；
+> Qwen3-Reranker-8B 在块级 top20 上 H@1 +5.3pt、H@5 +5.9pt，是这一轮唯一正结果。
+
+| 项 | 改动 | 影响范围 | 备注 |
+|---|---|---|---|
+| `eval/benchmarks/multimodal_retrieval/rerank_tag.py` | **新增**：固定候选换重排模型；`--unit {page,chunk}`、`--indices-from`、`--limit`；输出 `retrieval_strata_detail_<tag>.jsonl` + `rerank_<tag>.json` | 评测 | chunk 模式按生产口径先算块级 top20，再重排、按页去重 |
+| `docs/multimodal-retrieval-strata.md` | 新增 9.6：重排单位（页级 vs 块级）、Qwen3 对比、延迟、端到端 429 未测成 | 文档 | 旧「重排 +4.9pt」作废，原因同 9.1 的基线错位 |
+
+**关键数字（同一批 305 题、同一套 bge-m3 块级候选）**
+
+| 配置 | H@1 | H@5 | H@10 | MRR |
+|---|---|---|---|---|
+| 纯向量 | 0.541 | 0.738 | 0.797 | 0.630 |
+| + bge-reranker-v2-m3 | 0.531 | 0.767 | 0.810 | 0.631 |
+| + Qwen3-Reranker-8B | **0.584** | **0.826** | **0.836** | **0.689** |
+
+- 页级重排是错单位：1,000 题上 bge 页级 H@1 42.5%（比纯向量 −7.8pt），Qwen3 页级 51.4%。
+- 延迟（20 候选 × 2,000 字符）：bge 0.52–0.73s，Qwen3-8B 1.28–1.45s。
+- 端到端未测成：网关配额耗尽，305 题 292 个 429、p50 56s，结果作废删除；恢复后重跑
+  `run_gen.py --detail-tag n305-chunk-qwen8b --tag n305-rr-qwen` 即可。
+
+---
+
 ## v1.7.2 · 2026-11-30 · 检索/答题复测：修基线 bug，三件优化全是零结果
 
 > 一句话：换 embedding、表级索引、证据打包/去重各跑一遍，端到端一分没涨；

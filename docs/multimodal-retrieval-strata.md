@@ -323,8 +323,31 @@ python eval/benchmarks/multimodal_retrieval/run_gen.py --only-stratum P --tag p-
 在开发集上定阈值，而不是继续在一句话里让模型自己决定选几个。这是回答侧的结构改动，
 不是提示词微调。
 
-### 9.6 口径与复现
+### 9.6 重排模型：换 Qwen3-Reranker-8B 是正结果，但端到端没测成
 
+**先纠正一个单位错误。** 把整页 2,000 字符直接丢给重排，bge-reranker-v2-m3 会把 H@1 从
+纯向量的 50.3% 打到 **42.5%**（1,000 题页级）；Qwen3-Reranker-8B 页级是 51.4%（+1.1pt）。
+页级文本把表格和型号稀释了，生产口径是**块级 top20 再重排**，必须按块测。
+
+同一批 305 题、同一套 bge-m3 候选（块级 top20）：
+
+| 配置 | H@1 | H@5 | H@10 | MRR |
+|---|---|---|---|---|
+| 纯向量（不重排） | 0.541 | 0.738 | 0.797 | 0.630 |
+| + bge-reranker-v2-m3 | 0.531 | 0.767 | 0.810 | 0.631 |
+| **+ Qwen3-Reranker-8B** | **0.584** | **0.826** | **0.836** | **0.689** |
+
+- Qwen3 比现有 bge 重排：**H@1 +5.3pt、H@5 +5.9pt、MRR +0.058**；比不重排 H@1 +4.3pt、H@5 +8.8pt。
+- bge 重排的作用只在 H@5（+2.9pt），H@1 反而 −1.0pt——之前"重排 +4.9pt"的结论同样是错位基线的产物。
+- 1,000 题页级旁证：Qwen3 51.4 / 77.1 / 79.3 vs 纯向量 50.3 / 69.3 / 75.8，方向一致。
+- 延迟（20 个候选 × 2,000 字符，单次调用）：bge 0.52–0.73s，Qwen3-8B **1.28–1.45s**，约 2.3 倍；
+  嫌慢可以再测 4B，本轮没跑。
+
+**端到端没测成。** 用 Qwen 重排后的 top5 跑 305 题，网关配额耗尽：305 题里 292 个 429、
+p50 延迟 56s，整轮作废（结果已删，避免污染）。按前几轮规律，命中@5 +8.8pt 未必转成答案，
+等配额恢复后重跑 `--detail-tag n305-chunk-qwen8b` 才能定论。
+
+### 9.7 口径与复现
 - 305 题与旧 125 题不可直接比（H 层从 40 扩到 130，P 层从 40 扩到 130）。
 - 网关并发 6 仍有 0–36 个 429；所有配对比较都剔除任一侧报错的题，并同时报原始准确率。
 - 全部结果在 `eval/benchmarks/multimodal_retrieval/results/`：`n305-*.jsonl` / `.summary.json`、
@@ -351,5 +374,9 @@ python eval/benchmarks/multimodal_retrieval/run_gen.py --per-stratum 130 --top-k
 python eval/benchmarks/multimodal_retrieval/run_gen.py --per-stratum 130 --top-k 5 --evidence-chars 2400 --detail-tag qwen3-8b --tag n305-qwen
 python eval/benchmarks/multimodal_retrieval/run_gen.py --per-stratum 130 --top-k 5 --evidence-chars 2400 --detail-tag qwen3-8b --system audit --tag n305-audit
 python eval/benchmarks/multimodal_retrieval/compare_gen.py --a n305-dedup --b n305-qwen
+
+# 重排模型 A/B（块级 top20；305 题用 --indices-from 对齐题号）
+python eval/benchmarks/multimodal_retrieval/rerank_tag.py --vec-tag bge-m3-cloud --model BAAI/bge-reranker-v2-m3 --tag n305-chunk-bge --unit chunk --indices-from n305-qwen.jsonl
+python eval/benchmarks/multimodal_retrieval/rerank_tag.py --vec-tag bge-m3-cloud --model Qwen/Qwen3-Reranker-8B --tag n305-chunk-qwen8b --unit chunk --indices-from n305-qwen.jsonl
 ```
 
