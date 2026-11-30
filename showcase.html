@@ -1,0 +1,1275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>P5 企业级知识库 · 从文档到答案，每一段都摊得开</title>
+<style>
+/* ===================== 设计令牌 ===================== */
+:root{
+  --bg:#f5f7fc;
+  --surface:#ffffff;
+  --surface-2:#f8fafd;
+  --surface-3:#eef2f9;
+  --ink:#0f1a2e;
+  --ink-2:#33415c;
+  --muted:#6b7a94;
+  --faint:#93a1b8;
+  --line:#e3e9f2;
+  --line-2:#cfd8e6;
+
+  --brand:#4f46e5;
+  --brand-ink:#3730a3;
+  --brand-soft:#eef0ff;
+  --teal:#0d9488;
+  --teal-soft:#e4f6f3;
+  --amber:#b45309;
+  --amber-soft:#fdf3e3;
+  --rose:#be123c;
+  --rose-soft:#fdeef2;
+  --green:#15803d;
+  --green-soft:#e8f7ed;
+
+  --r-sm:10px;
+  --r:16px;
+  --r-lg:22px;
+  --r-xl:28px;
+
+  --shadow-1:0 1px 2px rgba(15,26,46,.04), 0 6px 18px -8px rgba(15,26,46,.10);
+  --shadow-2:0 2px 6px rgba(15,26,46,.05), 0 18px 40px -18px rgba(15,26,46,.16);
+  --shadow-brand:0 10px 30px -12px rgba(79,70,229,.42);
+
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Source Han Sans SC",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+
+  --ease:cubic-bezier(.22,.8,.28,1);
+}
+
+*{box-sizing:border-box;}
+html{scroll-behavior:smooth;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--font);
+  font-size:16px;
+  line-height:1.7;
+  -webkit-font-smoothing:antialiased;
+}
+::selection{background:var(--brand-soft);color:var(--brand-ink);}
+
+/* 顶部一条细渐变，作为整页的色彩锚点 */
+.topline{
+  height:3px;
+  background:linear-gradient(90deg,#4f46e5,#0d9488 52%,#7c3aed);
+}
+
+/* ===================== 导航 ===================== */
+.nav{
+  position:sticky;top:0;z-index:50;
+  background:rgba(245,247,252,.82);
+  backdrop-filter:blur(14px) saturate(160%);
+  border-bottom:1px solid transparent;
+  transition:border-color .3s var(--ease), background .3s var(--ease);
+}
+.nav.stuck{
+  border-bottom-color:var(--line);
+  background:rgba(250,251,254,.94);
+}
+.nav-in{
+  max-width:1180px;margin:0 auto;padding:0 24px;
+  height:62px;display:flex;align-items:center;gap:22px;
+}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;flex:0 0 auto;}
+.brand-mark{
+  width:30px;height:30px;border-radius:9px;
+  background:linear-gradient(135deg,#4f46e5,#7c3aed 60%,#0d9488);
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:var(--shadow-brand);
+}
+.brand-mark span{color:#fff;font-weight:900;font-size:14px;letter-spacing:-.5px;}
+.brand-name{font-size:15px;font-weight:700;color:var(--ink);letter-spacing:-.2px;}
+.brand-name em{font-style:normal;color:var(--muted);font-weight:500;font-size:12px;margin-left:6px;}
+
+.nav-links{display:flex;align-items:center;gap:4px;margin-left:auto;flex-wrap:nowrap;overflow:auto;scrollbar-width:none;}
+.nav-links::-webkit-scrollbar{display:none;}
+.nav-links a{
+  font-size:13px;color:var(--ink-2);text-decoration:none;
+  padding:7px 11px;border-radius:9px;white-space:nowrap;
+  transition:background .2s var(--ease),color .2s var(--ease);
+}
+.nav-links a:hover{background:var(--surface-3);color:var(--brand-ink);}
+
+.nav-cta{
+  font-size:13px;font-weight:600;text-decoration:none;
+  padding:8px 15px;border-radius:10px;flex:0 0 auto;
+  background:var(--brand);color:#fff;
+  box-shadow:var(--shadow-brand);
+  transition:transform .2s var(--ease),box-shadow .2s var(--ease);
+}
+.nav-cta:hover{transform:translateY(-1px);box-shadow:0 14px 34px -12px rgba(79,70,229,.55);}
+
+/* ===================== 版心 ===================== */
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px;}
+.section{padding:88px 0;}
+.section.tight{padding:62px 0;}
+.sec-head{max-width:760px;margin-bottom:38px;}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:8px;
+  font-size:12px;font-weight:700;letter-spacing:.04em;
+  color:var(--brand-ink);background:var(--brand-soft);
+  padding:5px 12px;border-radius:999px;margin-bottom:16px;
+}
+.eyebrow i{width:6px;height:6px;border-radius:50%;background:var(--brand);font-style:normal;}
+h2{
+  font-size:clamp(26px,3.4vw,36px);line-height:1.28;
+  margin:0 0 14px;letter-spacing:-.6px;font-weight:800;
+}
+h2 em{font-style:normal;color:var(--brand);}
+.lede{margin:0;color:var(--ink-2);font-size:16.5px;line-height:1.8;}
+.small-note{font-size:12.5px;color:var(--muted);line-height:1.65;}
+
+/* ===================== Hero ===================== */
+.hero{position:relative;overflow:hidden;padding:76px 0 66px;}
+.hero::before{
+  content:"";position:absolute;inset:-20% -10% auto -10%;height:620px;
+  background:
+    radial-gradient(closest-side,rgba(79,70,229,.13),transparent 72%) 18% 22%/46% 60% no-repeat,
+    radial-gradient(closest-side,rgba(13,148,136,.11),transparent 72%) 82% 12%/42% 56% no-repeat;
+  pointer-events:none;
+}
+.hero-in{position:relative;display:grid;grid-template-columns:1.06fr .94fr;gap:52px;align-items:center;}
+.hero-badge{
+  display:inline-flex;align-items:center;gap:9px;
+  background:var(--surface);border:1px solid var(--line);
+  padding:6px 8px 6px 12px;border-radius:999px;
+  font-size:12.5px;color:var(--ink-2);
+  box-shadow:var(--shadow-1);margin-bottom:22px;
+}
+.hero-badge b{
+  font-weight:700;color:var(--brand-ink);background:var(--brand-soft);
+  padding:2px 9px;border-radius:999px;font-size:11.5px;font-family:var(--mono);
+}
+h1{
+  font-size:clamp(34px,4.6vw,54px);line-height:1.14;
+  letter-spacing:-1.6px;margin:0 0 20px;font-weight:900;
+}
+h1 em{
+  font-style:normal;
+  background:linear-gradient(120deg,#4f46e5,#7c3aed 46%,#0d9488);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.hero-sub{font-size:17px;color:var(--ink-2);line-height:1.82;margin:0 0 26px;max-width:53ch;}
+.hero-sub b{color:var(--ink);font-weight:600;}
+.hero-actions{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:30px;}
+.btn{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:12px 22px;border-radius:12px;font-size:14.5px;font-weight:600;
+  text-decoration:none;border:1px solid transparent;cursor:pointer;
+  transition:transform .2s var(--ease),box-shadow .2s var(--ease),background .2s var(--ease);
+}
+.btn-primary{background:var(--brand);color:#fff;box-shadow:var(--shadow-brand);}
+.btn-primary:hover{transform:translateY(-1.5px);box-shadow:0 16px 38px -14px rgba(79,70,229,.6);}
+.btn-ghost{background:var(--surface);color:var(--ink);border-color:var(--line-2);box-shadow:var(--shadow-1);}
+.btn-ghost:hover{transform:translateY(-1.5px);border-color:var(--brand);color:var(--brand-ink);}
+
+.hero-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-top:1px solid var(--line);padding-top:22px;max-width:520px;}
+.hero-stats .st{padding-right:14px;}
+.hero-stats .st + .st{border-left:1px solid var(--line);padding-left:16px;}
+.st-num{display:block;font-family:var(--mono);font-size:26px;font-weight:800;letter-spacing:-1px;color:var(--brand-ink);line-height:1.1;}
+.st-lab{display:block;font-size:11.5px;color:var(--muted);margin-top:5px;letter-spacing:.02em;}
+
+/* Hero 右侧：流水线示意 */
+.hero-visual{position:relative;}
+.pipe{
+  background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-lg);padding:20px;box-shadow:var(--shadow-2);
+}
+.pipe-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;}
+.pipe-top span{font-size:12px;color:var(--muted);font-family:var(--mono);}
+.pipe-top b{font-size:12.5px;color:var(--teal);background:var(--teal-soft);padding:3px 9px;border-radius:999px;font-weight:600;}
+.pipe-row{
+  display:flex;align-items:center;gap:10px;
+  padding:11px 12px;border-radius:12px;background:var(--surface-2);
+  border:1px solid transparent;margin-bottom:8px;
+  transition:background .25s var(--ease),border-color .25s var(--ease),transform .25s var(--ease);
+}
+.pipe-row:hover{background:var(--surface);border-color:var(--brand);transform:translateX(3px);}
+.pipe-idx{
+  width:22px;height:22px;border-radius:7px;flex:0 0 auto;
+  background:var(--brand-soft);color:var(--brand-ink);
+  font-size:11px;font-weight:800;font-family:var(--mono);
+  display:flex;align-items:center;justify-content:center;
+}
+.pipe-name{font-size:13.5px;font-weight:600;color:var(--ink);flex:0 0 auto;}
+.pipe-tag{font-size:11px;color:var(--muted);margin-left:auto;font-family:var(--mono);}
+.pipe-bar{height:4px;border-radius:2px;background:var(--surface-3);overflow:hidden;margin-top:12px;}
+.pipe-bar i{display:block;height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,var(--brand),var(--teal));transition:width 1.4s var(--ease);}
+
+/* ===================== 能力矩阵 ===================== */
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;}
+.card{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+  padding:22px;box-shadow:var(--shadow-1);
+  transition:transform .25s var(--ease),box-shadow .25s var(--ease),border-color .25s var(--ease);
+}
+.card:hover{transform:translateY(-3px);box-shadow:var(--shadow-2);border-color:var(--line-2);}
+.card-ico{
+  width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+  font-size:16px;margin-bottom:14px;background:var(--brand-soft);color:var(--brand-ink);
+}
+.card-ico.t{background:var(--teal-soft);color:var(--teal);}
+.card-ico.a{background:var(--amber-soft);color:var(--amber);}
+.card-ico.r{background:var(--rose-soft);color:var(--rose);}
+.card-ico.g{background:var(--green-soft);color:var(--green);}
+.card h3{margin:0 0 8px;font-size:16px;font-weight:700;letter-spacing:-.2px;}
+.card p{margin:0 0 12px;font-size:13.5px;color:var(--muted);line-height:1.72;}
+.chips{display:flex;flex-wrap:wrap;gap:6px;}
+.chip{
+  font-size:11.5px;padding:3px 9px;border-radius:7px;
+  background:var(--surface-3);color:var(--ink-2);font-family:var(--mono);
+  white-space:nowrap;
+}
+
+/* ===================== 演示外壳 ===================== */
+.demo{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-xl);
+  box-shadow:var(--shadow-2);overflow:hidden;
+}
+.demo-bar{
+  display:flex;align-items:center;gap:10px;
+  padding:13px 18px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,#fbfcfe,#f6f8fc);
+}
+.dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;}
+.dot.r{background:#f87171;} .dot.y{background:#fbbf24;} .dot.g{background:#34d399;}
+.demo-title{font-size:12px;color:var(--muted);font-family:var(--mono);margin-left:6px;}
+.demo-body{padding:24px;}
+
+/* Tabs */
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:20px;}
+.tab{
+  font-size:13px;font-weight:600;padding:8px 15px;border-radius:10px;
+  border:1px solid var(--line);background:var(--surface-2);color:var(--ink-2);
+  cursor:pointer;transition:all .2s var(--ease);font-family:inherit;
+}
+.tab:hover{border-color:var(--line-2);color:var(--ink);}
+.tab.on{background:var(--brand);border-color:var(--brand);color:#fff;box-shadow:var(--shadow-brand);}
+.panel{display:none;}
+.panel.on{display:block;animation:fadeUp .35s var(--ease);}
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+
+.panel-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:20px;}
+.panel-grid > div:first-child{display:flex;flex-direction:column;justify-content:center;}
+.kv-list{list-style:none;margin:0;padding:0;}
+.kv-list li{
+  display:flex;gap:11px;padding:10px 0;border-bottom:1px dashed var(--line);
+  font-size:13.5px;color:var(--ink-2);line-height:1.65;
+}
+.kv-list li:last-child{border-bottom:none;}
+.kv-list b{flex:0 0 78px;color:var(--ink);font-weight:600;font-size:13px;}
+.kv-list span{flex:1;}
+.kv-list code{
+  font-family:var(--mono);font-size:12px;background:var(--surface-3);
+  padding:1px 6px;border-radius:5px;color:var(--brand-ink);
+}
+.metric-box{
+  background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r);
+  padding:16px;display:flex;flex-direction:column;justify-content:center;
+}
+.metric-box h4{margin:0 0 12px;font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.05em;text-transform:uppercase;}
+.metric{display:flex;align-items:baseline;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);}
+.metric:last-child{border-bottom:none;}
+.metric-k{font-size:12.5px;color:var(--muted);}
+.metric-v{font-family:var(--mono);font-size:15px;font-weight:700;color:var(--brand-ink);}
+.metric-v.good{color:var(--green);}
+.metric-v.warn{color:var(--amber);}
+.metric-v.bad{color:var(--rose);}
+
+/* 型号检索演示 */
+.search-demo{display:grid;grid-template-columns:1fr;gap:16px;}
+.search-row{display:flex;gap:10px;flex-wrap:wrap;}
+.input{
+  flex:1;min-width:220px;
+  font-family:var(--mono);font-size:14px;
+  padding:12px 15px;border-radius:11px;
+  border:1px solid var(--line-2);background:var(--surface-2);color:var(--ink);
+  transition:border-color .2s var(--ease),background .2s var(--ease);
+}
+.input:focus{outline:none;border-color:var(--brand);background:var(--surface);box-shadow:0 0 0 4px rgba(79,70,229,.10);}
+.btn-sm{padding:12px 20px;font-size:13.5px;border-radius:11px;}
+.hint-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.hint-row span{font-size:11.5px;color:var(--faint);}
+.hint{
+  font-family:var(--mono);font-size:11.5px;
+  padding:4px 10px;border-radius:7px;border:1px dashed var(--line-2);
+  background:var(--surface-2);color:var(--ink-2);cursor:pointer;
+  transition:all .18s var(--ease);
+}
+.hint:hover{border-color:var(--brand);color:var(--brand-ink);background:var(--brand-soft);}
+
+.result{
+  border:1px solid var(--line);border-radius:var(--r);padding:16px;
+  background:var(--surface-2);min-height:96px;
+  transition:border-color .3s var(--ease),background .3s var(--ease);
+}
+.result.hit{border-color:#86efac;background:var(--green-soft);}
+.result.miss{border-color:#fecdd3;background:var(--rose-soft);}
+.result-head{display:flex;align-items:center;gap:9px;margin-bottom:10px;}
+.badge{
+  font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:7px;
+  font-family:var(--mono);
+}
+.badge.ok{background:#dcfce7;color:#15803d;}
+.badge.no{background:#ffe4e6;color:#be123c;}
+.badge.idle{background:var(--surface-3);color:var(--muted);}
+.result-text{font-size:13.5px;color:var(--ink-2);line-height:1.75;}
+.result-text code{
+  font-family:var(--mono);font-size:12.5px;background:rgba(255,255,255,.75);
+  padding:2px 7px;border-radius:5px;border:1px solid var(--line);
+}
+.norm-line{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  font-family:var(--mono);font-size:12px;color:var(--muted);
+  margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);
+}
+.norm-line b{color:var(--ink);font-weight:600;}
+.arrow{color:var(--brand);font-weight:800;}
+
+/* 对话演示 */
+.toggle-row{display:flex;gap:8px;margin-bottom:18px;align-items:center;flex-wrap:wrap;}
+.toggle-row > span{font-size:12.5px;color:var(--muted);white-space:nowrap;flex:0 0 auto;}
+.chat{display:flex;flex-direction:column;gap:14px;}
+.msg{display:flex;gap:11px;align-items:flex-start;}
+.msg.user{flex-direction:row-reverse;}
+.avatar{
+  width:28px;height:28px;border-radius:9px;flex:0 0 auto;
+  display:flex;align-items:center;justify-content:center;
+  font-size:11px;font-weight:700;
+}
+.avatar.u{background:var(--brand);color:#fff;}
+.avatar.a{background:var(--teal-soft);color:var(--teal);}
+.bubble{
+  max-width:min(78%,620px);padding:12px 15px;border-radius:14px;
+  font-size:13.5px;line-height:1.72;
+}
+.bubble.u{background:var(--brand);color:#fff;border-top-right-radius:4px;}
+.bubble.a{background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2);border-top-left-radius:4px;}
+.bubble.a.bad{border-color:#fecdd3;background:var(--rose-soft);color:#881337;}
+.bubble.a.good{border-color:#86efac;background:var(--green-soft);color:#14532d;}
+.bubble.a b{color:inherit;font-weight:700;}
+.rewrite-tag{
+  display:flex;width:fit-content;align-items:center;gap:6px;
+  font-size:11.5px;color:var(--brand-ink);
+  border:1px dashed var(--brand);background:var(--brand-soft);
+  padding:4px 10px;border-radius:8px;margin-top:8px;
+}
+.verdict{
+  margin-top:16px;padding:12px 15px;border-radius:11px;
+  font-size:12.5px;line-height:1.7;
+  background:var(--surface-2);border-left:3px solid var(--brand);
+  color:var(--ink-2);
+}
+.verdict.bad{border-left-color:var(--rose);}
+.verdict.good{border-left-color:var(--green);}
+
+/* ===================== 数据表 ===================== */
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);box-shadow:var(--shadow-1);}
+table{border-collapse:collapse;width:100%;font-size:13.5px;min-width:640px;}
+th{
+  text-align:left;padding:12px 16px;font-size:11.5px;font-weight:700;
+  color:var(--muted);letter-spacing:.05em;text-transform:uppercase;
+  background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap;
+}
+td{padding:13px 16px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:middle;}
+tr:last-child td{border-bottom:none;}
+tbody tr:hover{background:var(--surface-2);}
+.mono{font-family:var(--mono);font-size:12.5px;}
+.pill{font-size:11.5px;padding:2px 9px;border-radius:6px;font-family:var(--mono);white-space:nowrap;}
+.pill.g{background:var(--green-soft);color:var(--green);}
+.pill.a{background:var(--amber-soft);color:var(--amber);}
+.pill.r{background:var(--rose-soft);color:var(--rose);}
+.pill.b{background:var(--brand-soft);color:var(--brand-ink);}
+
+/* ===================== 架构 ===================== */
+.arch{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-xl);padding:8px;box-shadow:var(--shadow-2);}
+.arch svg{display:block;width:100%;height:auto;border-radius:var(--r-lg);}
+
+/* ===================== 边界 ===================== */
+.bounds{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;}
+.bound{
+  display:flex;gap:12px;padding:16px 18px;border-radius:var(--r);
+  background:var(--surface);border:1px solid var(--line);
+  border-left:3px solid var(--amber);
+}
+.bound.stop{border-left-color:var(--rose);}
+.bound-ico{font-size:15px;line-height:1.5;flex:0 0 auto;}
+.bound-t{font-size:13.5px;font-weight:700;color:var(--ink);margin-bottom:4px;}
+.bound-d{font-size:12.5px;color:var(--muted);line-height:1.68;}
+
+/* ===================== Footer ===================== */
+.footer{border-top:1px solid var(--line);padding:38px 0 46px;margin-top:20px;}
+.footer-in{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:flex-start;}
+.footer-t{font-size:13px;color:var(--muted);line-height:1.8;}
+.footer-t b{color:var(--ink);font-weight:600;}
+.footer-meta{font-family:var(--mono);font-size:11.5px;color:var(--faint);line-height:1.9;text-align:right;}
+
+/* ===================== 进场动画 ===================== */
+.reveal{opacity:0;transform:translateY(16px);transition:opacity .7s var(--ease),transform .7s var(--ease);}
+.reveal.in{opacity:1;transform:none;}
+
+/* ===================== 响应式 ===================== */
+@media (max-width:1000px){
+  .hero-in{grid-template-columns:1fr;gap:40px;}
+  .hero-stats{max-width:none;}
+  .grid-3{grid-template-columns:repeat(2,1fr);}
+  .panel-grid{grid-template-columns:1fr;}
+  .bounds{grid-template-columns:1fr;}
+}
+@media (max-width:760px){
+  .section{padding:60px 0;}
+  .wrap,.nav-in{padding:0 18px;}
+  .nav-links{display:none;}
+  .grid-3{grid-template-columns:1fr;}
+  .hero-stats{grid-template-columns:repeat(2,1fr);gap:16px 0;}
+  .hero-stats .st:nth-child(3){border-left:none;padding-left:0;}
+  .hero-stats .st:nth-child(3),.hero-stats .st:nth-child(4){padding-top:14px;border-top:1px solid var(--line);}
+  h1{letter-spacing:-1px;}
+  .bubble{max-width:88%;}
+  .demo-body{padding:18px;}
+  .footer-meta{text-align:left;}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none !important;transition:none !important;}
+  html{scroll-behavior:auto;}
+  .reveal{opacity:1;transform:none;}
+}
+</style>
+</head>
+<body>
+<div class="topline"></div>
+
+<!-- ===================== 导航 ===================== -->
+<nav class="nav" id="nav">
+  <div class="nav-in">
+    <a class="brand" href="#top">
+      <span class="brand-mark"><span>P5</span></span>
+      <span class="brand-name">企业级知识库<em>RAG</em></span>
+    </a>
+    <div class="nav-links">
+      <a href="#capability">能力</a>
+      <a href="#pipeline">解析流水线</a>
+      <a href="#search">型号检索</a>
+      <a href="#context">多轮指代</a>
+      <a href="#evidence">实测</a>
+      <a href="#arch">架构</a>
+      <a href="#bounds">边界</a>
+    </div>
+    <a class="nav-cta" href="#evidence">看实测数据</a>
+  </div>
+</nav>
+
+<!-- ===================== Hero ===================== -->
+<header class="hero" id="top">
+  <div class="wrap hero-in">
+    <div>
+      <div class="hero-badge">
+        <b>v1.5.0</b>
+        <span>583 项测试通过 · 分支 feat/manufacturing-fde</span>
+      </div>
+      <h1>从文档到答案，<br><em>每一段都摊得开</em></h1>
+      <p class="hero-sub">
+        P5 是一套可运行的企业知识库 / RAG 问答系统。它不是「问一句、回一段文本」的聊天壳——<b>上传、解析、分块、权限过滤、混合检索、重排、生成、引用、审计、缓存恢复、评测</b>，每一段都有对应的代码、表结构和测试。
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#pipeline">看四段流水线</a>
+        <a class="btn btn-ghost" href="#bounds">先看能力边界</a>
+      </div>
+      <div class="hero-stats">
+        <div class="st"><span class="st-num" data-count="583">583</span><span class="st-lab">全仓测试通过</span></div>
+        <div class="st"><span class="st-num" data-count="4">4</span><span class="st-lab">段解析流水线</span></div>
+        <div class="st"><span class="st-num" data-count="3">3</span><span class="st-lab">路取证并行</span></div>
+        <div class="st"><span class="st-num" data-count="20">20</span><span class="st-lab">MiB 单文件上限</span></div>
+      </div>
+    </div>
+
+    <div class="hero-visual">
+      <div class="pipe">
+        <div class="pipe-top">
+          <span>docai / analyze</span>
+          <b>端到端 · 可点开</b>
+        </div>
+        <div class="pipe-row"><span class="pipe-idx">1</span><span class="pipe-name">版面分析</span><span class="pipe-tag">规则 · 15 块</span></div>
+        <div class="pipe-row"><span class="pipe-idx">2</span><span class="pipe-name">文字识别</span><span class="pipe-tag">MinerU · 1853 字</span></div>
+        <div class="pipe-row"><span class="pipe-idx">3</span><span class="pipe-name">结构还原</span><span class="pipe-tag">27×4 · 108 cells</span></div>
+        <div class="pipe-row"><span class="pipe-idx">4</span><span class="pipe-name">语义结构化</span><span class="pipe-tag">LLM · JSON</span></div>
+        <div class="pipe-bar"><i id="heroBar"></i></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ===================== 能力矩阵 ===================== -->
+<section class="section" id="capability">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow"><i></i> 能力全景</div>
+      <h2>六段链路，每段都能<em>单独拿出去讲</em></h2>
+      <p class="lede">
+        企业知识库最容易烂在中段——解析出来是糊的、检索只靠向量、权限写在 controller 里。
+        这里把六段拆开，每段的输入输出、降级路径和实测数字都是明确的。
+      </p>
+    </div>
+    <div class="grid-3">
+      <div class="card reveal">
+        <div class="card-ico">①</div>
+        <h3>解析</h3>
+        <p>PDF 先走本地 MinerU（自带 OCR），不可达降级 pypdf；图片交多模态模型。扫描件、双栏、表格各有判据。</p>
+        <div class="chips"><span class="chip">MinerU</span><span class="chip">pypdf</span><span class="chip">pypdfium2</span></div>
+      </div>
+      <div class="card reveal">
+        <div class="card-ico t">②</div>
+        <h3>检索</h3>
+        <p>向量走 pgvector 的 <code>vector(1024)</code> + HNSW，一条 SQL 同时做权限过滤与余弦排序；词法兜底后 RRF 融合，再重排。</p>
+        <div class="chips"><span class="chip">pgvector</span><span class="chip">bge-m3</span><span class="chip">RRF</span><span class="chip">rerank</span></div>
+      </div>
+      <div class="card reveal">
+        <div class="card-ico a">③</div>
+        <h3>权限</h3>
+        <p>部门树 + 角色 + 显式授权，判定收敛到单一 <code>decide()</code>。检索前的过滤和返回后的复核是双保险。</p>
+        <div class="chips"><span class="chip">RBAC</span><span class="chip">JWT 轮换</span><span class="chip">审计只追加</span></div>
+      </div>
+      <div class="card reveal">
+        <div class="card-ico r">④</div>
+        <h3>生成</h3>
+        <p>SSE 流式输出，每条结论带可回溯引用。多轮里把上文进 prompt，指代靠按需改写补齐。</p>
+        <div class="chips"><span class="chip">SSE</span><span class="chip">引用回溯</span><span class="chip">指代消解</span></div>
+      </div>
+      <div class="card reveal">
+        <div class="card-ico g">⑤</div>
+        <h3>出口</h3>
+        <p>只读 Knowledge MCP 网关，JSON-RPC 2.0，把向量 / 图谱 / Wiki 三路取证暴露给外部 Agent。</p>
+        <div class="chips"><span class="chip">/api/mcp</span><span class="chip">jsonrpc 2.0</span></div>
+      </div>
+      <div class="card reveal">
+        <div class="card-ico">⑥</div>
+        <h3>运维</h3>
+        <p>Langfuse 自托管（数据不出厂）、Redis 共享限流窗口、缓存重启可恢复、操作审计可查。</p>
+        <div class="chips"><span class="chip">Langfuse</span><span class="chip">Redis</span><span class="chip">trace 树</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 演示 A：四段流水线 ===================== -->
+<section class="section" id="pipeline">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow"><i></i> 演示 01 · 解析</div>
+      <h2>四段流水线，<em>中间产物全部可点开</em></h2>
+      <p class="lede">
+        业界 Document Intelligence 的通用骨架是「版面 → 识别 → 结构 → 语义」。
+        这里把它摊成可点开的一页：每一步产出什么、谁认的、可不可信，都写在旁边。
+        下面这四个数字来自一份真实手册单页的实测。
+      </p>
+    </div>
+
+    <div class="demo reveal">
+      <div class="demo-bar">
+        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="demo-title">POST /api/docai/analyze · PAN1323ETU 技术手册 p1</span>
+      </div>
+      <div class="demo-body">
+        <div class="tabs" role="tablist">
+          <button class="tab on" data-tab="t1"><span>① 版面分析</span></button>
+          <button class="tab" data-tab="t2"><span>② 文字识别</span></button>
+          <button class="tab" data-tab="t3"><span>③ 结构还原</span></button>
+          <button class="tab" data-tab="t4"><span>④ 语义结构化</span></button>
+        </div>
+
+        <!-- ① -->
+        <div class="panel on" id="t1">
+          <div class="panel-grid">
+            <div>
+              <ul class="kv-list">
+                <li><b>做什么</b><span>判断这一页有哪些区块：标题、正文、表格、图、页眉页脚，以及阅读顺序。</span></li>
+                <li><b>本项目</b><span>按 Markdown 结构线索切块（标题层级 / 表格边界 / 代码围栏），<b>不跑版面模型</b>。这是有意为之：规则级能覆盖的结构，不值得上一次 YOLO。</span></li>
+                <li><b>输出</b><span>15 个块，正文 ×14 + 表格 ×1；表格占页面宽度 74.6%，承载 1362 字。</span></li>
+              </ul>
+            </div>
+            <div class="metric-box">
+              <h4>实测</h4>
+              <div class="metric"><span class="metric-k">块数</span><span class="metric-v">15</span></div>
+              <div class="metric"><span class="metric-k">正文块</span><span class="metric-v">14</span></div>
+              <div class="metric"><span class="metric-k">表格块</span><span class="metric-v">1</span></div>
+              <div class="metric"><span class="metric-k">表格占宽</span><span class="metric-v">74.6%</span></div>
+              <div class="metric"><span class="metric-k">耗时</span><span class="metric-v good">&lt;1ms</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ② -->
+        <div class="panel" id="t2">
+          <div class="panel-grid">
+            <div>
+              <ul class="kv-list">
+                <li><b>做什么</b><span>把区块里的像素变成字符，并给出「谁认的、可不可信」。</span></li>
+                <li><b>本项目</b><span>PDF 走本地 MinerU（自带 OCR），服务不可达时降级 pypdf 文本层；图片直接交多模态模型。</span></li>
+                <li><b>输出</b><span>MinerU 认出 1853 字、2 页，约 1.0 秒。降级时会明确写 <code>status=degraded</code> 和原因，不假装成功。</span></li>
+              </ul>
+            </div>
+            <div class="metric-box">
+              <h4>实测</h4>
+              <div class="metric"><span class="metric-k">字符数</span><span class="metric-v">1853</span></div>
+              <div class="metric"><span class="metric-k">页数</span><span class="metric-v">2</span></div>
+              <div class="metric"><span class="metric-k">引擎</span><span class="metric-v">mineru</span></div>
+              <div class="metric"><span class="metric-k">耗时</span><span class="metric-v good">≈1.0s</span></div>
+              <div class="metric"><span class="metric-k">降级路径</span><span class="metric-v warn">pypdf</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ③ -->
+        <div class="panel" id="t3">
+          <div class="panel-grid">
+            <div>
+              <ul class="kv-list">
+                <li><b>做什么</b><span>把二维关系还原出来：表格的行列、合并单元格、阅读顺序。</span></li>
+                <li><b>本项目</b><span>管道表解析到 cell 级（row / col / value），并用 <code>ragged_rows</code> 标记「列数不齐」的可疑表——宁可标出来，也不要静默产出一张错表。</span></li>
+                <li><b>输出</b><span>1 张表，27 行 × 4 列，108 个单元格，<code>ragged=0</code>。</span></li>
+              </ul>
+            </div>
+            <div class="metric-box">
+              <h4>实测</h4>
+              <div class="metric"><span class="metric-k">表数</span><span class="metric-v">1</span></div>
+              <div class="metric"><span class="metric-k">行列</span><span class="metric-v">27 × 4</span></div>
+              <div class="metric"><span class="metric-k">单元格</span><span class="metric-v">108</span></div>
+              <div class="metric"><span class="metric-k">列数不齐</span><span class="metric-v good">0</span></div>
+              <div class="metric"><span class="metric-k">耗时</span><span class="metric-v good">&lt;1ms</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ④ -->
+        <div class="panel" id="t4">
+          <div class="panel-grid">
+            <div>
+              <ul class="kv-list">
+                <li><b>做什么</b><span>抽成字段：文档类型、标题、参数名值单位，让下游能按 key 取值，而不是重新读一遍全文。</span></li>
+                <li><b>本项目</b><span>LLM 按固定 schema 抽 JSON；失败或超时退化为规则抽取，并<b>明确标注 <code>mode=rule</code></b>。语义层有 45 秒硬超时。</span></li>
+                <li><b>输出</b><span><code>document_type=技术手册</code>、<code>title=PAN1323ETU - DESIGN GUIDE</code>。</span></li>
+              </ul>
+            </div>
+            <div class="metric-box">
+              <h4>实测</h4>
+              <div class="metric"><span class="metric-k">文档类型</span><span class="metric-v">技术手册</span></div>
+              <div class="metric"><span class="metric-k">模式</span><span class="metric-v good">llm</span></div>
+              <div class="metric"><span class="metric-k">兜底</span><span class="metric-v warn">rule</span></div>
+              <div class="metric"><span class="metric-k">硬超时</span><span class="metric-v">45s</span></div>
+              <div class="metric"><span class="metric-k">总耗时</span><span class="metric-v">13–33s</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="small-note reveal" style="margin-top:14px;">
+      图片路径不画版面框是有意的：产品照片没有文档版面，MinerU 实测返回 0 个块，硬贴一个 <code>[0,0,1,1]</code> 的整图框等于没标。
+    </p>
+  </div>
+</section>
+
+<!-- ===================== 演示 B：型号检索 ===================== -->
+<section class="section" id="search">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow"><i></i> 演示 02 · 检索</div>
+      <h2>「搜不到具体型号」<em>不是模型不行</em></h2>
+      <p class="lede">
+        制造业客户最常见的抱怨是：手册里明明有这个型号，搜出来一堆不相干的东西。
+        根因往往不在检索算法，而在解析——型号在原件里就被折成两行，或者中间那颗占位方框被 OCR 吞了。
+        下面这个输入框用的是<b>真实规则</b>，型号表来自两份公开厂家手册。
+      </p>
+    </div>
+
+    <div class="demo reveal">
+      <div class="demo-bar">
+        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="demo-title">modelstring.find_model() · 归一化匹配</span>
+      </div>
+      <div class="demo-body search-demo">
+        <div class="search-row">
+          <input class="input" id="modelInput" placeholder="输入型号，例如 N506-131 或 V9E-M13A-R8515-*1" autocomplete="off">
+          <button class="btn btn-primary btn-sm" id="modelBtn">检索</button>
+        </div>
+        <div class="hint-row">
+          <span>试这些：</span>
+          <button class="hint" data-q="N506-131">N506-131</button>
+          <button class="hint" data-q="N5□06-131">N5□06-131</button>
+          <button class="hint" data-q="V9E-M13A-R8515-*1">V9E-M13A-R8515-*1</button>
+          <button class="hint" data-q="ME090H1E15FA0-N506-111">ME090H1E15FA0-N506-111</button>
+          <button class="hint" data-q="V9E-M13A-R8515-*9">V9E-M13A-R8515-*9</button>
+        </div>
+
+        <div class="panel-grid" style="margin-top:4px;">
+          <div>
+            <div class="metric-box" style="margin-bottom:10px;background:#fff5f6;border-color:#fecdd3;">
+              <h4 style="color:#9f1239;">裸字符串匹配（未归一化）</h4>
+              <div id="rawResult" class="result miss" style="border:none;background:transparent;padding:0;min-height:52px;">
+                <div class="result-text" style="color:#9f1239;">等待输入…</div>
+              </div>
+            </div>
+            <div class="metric-box" style="background:#f2fbf5;border-color:#bbf7d0;">
+              <h4 style="color:#15803d;">归一化匹配（抹掉空白与 □）</h4>
+              <div id="normResult" class="result hit" style="border:none;background:transparent;padding:0;min-height:52px;">
+                <div class="result-text" style="color:#15803d;">等待输入…</div>
+              </div>
+            </div>
+          </div>
+          <div class="metric-box">
+            <h4>语料里的型号（节选）</h4>
+            <div id="modelList" style="font-family:var(--mono);font-size:11.5px;line-height:2;color:var(--ink-2);"></div>
+          </div>
+        </div>
+
+        <div class="verdict" id="modelVerdict">
+          输入一个型号看看。左边是「字符串原样比对」，右边是「先归一化再比对」——<b>差的就是能不能搜到</b>。
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 演示 C：多轮指代 ===================== -->
+<section class="section" id="context">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow"><i></i> 演示 03 · 生成</div>
+      <h2>「对，就是那个鼠标」<em>为什么答不出来</em></h2>
+      <p class="lede">
+        这条 badcase 的真因不是模型笨，是链路没把上文给它——检索和生成都只用当前这一句，
+        多轮对话被退化成了单轮的串联。修法分两层：历史进 prompt（零额外调用）为主，
+        问句改写（补丁）为辅。
+      </p>
+    </div>
+
+    <div class="demo reveal">
+      <div class="demo-bar">
+        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="demo-title">POST /api/chat/stream · 同一段对话的两种表现</span>
+      </div>
+      <div class="demo-body">
+        <div class="toggle-row">
+          <span>对照：</span>
+          <button class="tab on" data-mode="before"><span>修复前</span></button>
+          <button class="tab" data-mode="after"><span>修复后</span></button>
+        </div>
+
+        <div class="chat">
+          <div class="msg user">
+            <span class="avatar u">你</span>
+            <div class="bubble u">PRO WIRELESS 的 DPI 指示灯怎么看？</div>
+          </div>
+          <div class="msg">
+            <span class="avatar a">P5</span>
+            <div class="bubble a" id="turn1">
+              PRO WIRELESS 的 DPI / 板载配置文件状态由主按键下方的三个 LED 指示灯显示，共对应 DPI / 配置文件 1 至 5 五种状态。<span style="color:var(--faint);">[参考 2]</span>
+            </div>
+          </div>
+          <div class="msg user">
+            <span class="avatar u">你</span>
+            <div class="bubble u">对，就是那个鼠标。</div>
+          </div>
+          <div class="msg">
+            <span class="avatar a">P5</span>
+            <div class="bubble a bad" id="turn2">
+              知识库中未找到与「那个鼠标」对应的明确指代内容。
+            </div>
+          </div>
+        </div>
+
+        <div class="verdict bad" id="contextVerdict">
+          <b>修复前</b>：检索和生成都只拿到「对，就是那个鼠标」这一句。助手回「无法确认」其实很诚实——它确实不知道。
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 实测数据 ===================== -->
+<section class="section" id="evidence">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow"><i></i> 实测</div>
+      <h2>判据换成「搜得到」，<em>结论就反过来了</em></h2>
+      <p class="lede">
+        之前只回答「解析路能不能跑通」。这一轮换成业务判据：用户搜具体型号能不能搜到。
+        样本是三份公开厂家手册加两份政府采购合同，gold 全部人工读渲染图确认——
+        拿解析器自己的输出当真值去评它自己，最容易做出 100% 的假结论。
+      </p>
+    </div>
+
+    <div class="table-wrap reveal">
+      <table>
+        <thead>
+          <tr>
+            <th>样本</th>
+            <th>难点</th>
+            <th>文本层</th>
+            <th>MinerU</th>
+            <th>结论</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="mono">veichi p17</span></td>
+            <td><span>型号在单元格内折成两行</span></td>
+            <td><span class="pill r">0%</span> <span class="arrow">→</span> <span class="pill g">100%</span><br><span class="mono" style="font-size:11px;color:var(--faint);">31ms（加跨行拼接）</span></td>
+            <td><span class="pill a">94.1%</span><br><span class="mono" style="font-size:11px;color:var(--faint);">1056ms</span></td>
+            <td><span>文本层更快更准；MinerU 漏的是表格底行，字符块级重排</span></td>
+          </tr>
+          <tr>
+            <td><span class="mono">boneng p6</span></td>
+            <td><span>表格按列绘制，行列对应丢失</span></td>
+            <td><span class="pill g">100%</span><br><span class="mono" style="font-size:11px;color:var(--faint);">23ms</span></td>
+            <td><span class="pill r">10%</span><br><span class="mono" style="font-size:11px;color:var(--faint);">5117ms</span></td>
+            <td><span>MinerU 把 <code>□</code> 吞了；归一化后 100%，结构它是对的</span></td>
+          </tr>
+          <tr>
+            <td><span class="mono">ctb p1–25</span></td>
+            <td><span>每页贴图，文本层 0 字符</span></td>
+            <td><span class="pill r">不可用</span></td>
+            <td><span class="pill g">2600–5000 字/页</span><br><span class="mono" style="font-size:11px;color:var(--faint);">表格结构含 rowspan</span></td>
+            <td><span>纯图没有第二条路，MinerU 是唯一解</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid-3" style="margin-top:18px;">
+      <div class="card reveal">
+        <div class="card-ico r">反直觉 ①</div>
+        <h3>「有文本层就用文本层」不总对</h3>
+        <p>boneng 那一页字符全对，但行列全丢。问「这个型号多少千瓦」答不出来——字符保真不等于信息完整。</p>
+      </div>
+      <div class="card reveal">
+        <div class="card-ico r">反直觉 ②</div>
+        <h3>「上 OCR 更保险」也不总对</h3>
+        <p>同一页 MinerU 慢 200 倍，还把 <code>N5□06-131</code> 认成 <code>N506-131</code>。只测一种失效模式，就会得出相反的结论。</p>
+      </div>
+      <div class="card reveal">
+        <div class="card-ico t">收敛结果</div>
+        <h3>不是选一条路，是两条都走</h3>
+        <p>型号 / 实体取文本层（字符准），表格结构取 MinerU（行列准），MinerU 丢的占位符用文本层回填。</p>
+      </div>
+    </div>
+
+    <p class="small-note reveal" style="margin-top:16px;">
+      线上实测（容器内真实链路，boneng p6 单页）：合并后 47 个型号，其中 <b>18 个只在文本层出现</b>，全部是带 <code>□</code> 的型号——离线评测发现的失效模式在线上原样复现。
+    </p>
+  </div>
+</section>
+
+<!-- ===================== 架构 ===================== -->
+<section class="section tight" id="arch">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow"><i></i> 架构</div>
+      <h2>五层，<em>每层的边界都写死在文档里</em></h2>
+      <p class="lede">箭头只有单向的：上层不直接碰下层存储，权限在检索层统一判定，不散落在各处的 controller 里。</p>
+    </div>
+    <div class="arch reveal">
+      <svg viewBox="0 0 1120 430" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans SC, sans-serif">
+        <defs>
+          <linearGradient id="gAcc" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#eef0ff"/><stop offset="100%" stop-color="#e4f6f3"/>
+          </linearGradient>
+          <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+            <path d="M0,0 L9,4.5 L0,9 z" fill="#b6c2d4"/>
+          </marker>
+        </defs>
+
+        <!-- 层背景 -->
+        <rect x="0" y="0" width="1120" height="430" fill="#fbfcfe"/>
+
+        <!-- 接入层 -->
+        <text x="34" y="38" font-size="11" fill="#93a1b8" letter-spacing="1.2">ACCESS</text>
+        <rect x="150" y="20" width="196" height="42" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="248" y="46" font-size="13" fill="#0f1a2e" text-anchor="middle" font-weight="600">Web 界面 / 登录</text>
+        <rect x="362" y="20" width="196" height="42" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="460" y="46" font-size="13" fill="#0f1a2e" text-anchor="middle" font-weight="600">REST / SSE 流式</text>
+        <rect x="574" y="20" width="196" height="42" rx="12" fill="#fff" stroke="#5eead4"/>
+        <text x="672" y="46" font-size="13" fill="#0d9488" text-anchor="middle" font-weight="600">MCP · JSON-RPC 2.0</text>
+        <rect x="786" y="20" width="300" height="42" rx="12" fill="#f8fafd" stroke="#e3e9f2" stroke-dasharray="4 3"/>
+        <text x="936" y="46" font-size="12" fill="#6b7a94" text-anchor="middle">只读出口 · 三路取证</text>
+
+        <!-- 解析层 -->
+        <text x="34" y="112" font-size="11" fill="#93a1b8" letter-spacing="1.2">PARSE</text>
+        <rect x="150" y="88" width="236" height="48" rx="12" fill="#eef0ff" stroke="#c7cbff"/>
+        <text x="268" y="108" font-size="13" fill="#3730a3" text-anchor="middle" font-weight="700">MinerU</text>
+        <text x="268" y="125" font-size="11" fill="#6366f1" text-anchor="middle">版面 + OCR + 表格</text>
+        <rect x="402" y="88" width="196" height="48" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="500" y="108" font-size="13" fill="#0f1a2e" text-anchor="middle" font-weight="600">pypdf 文本层</text>
+        <text x="500" y="125" font-size="11" fill="#6b7a94" text-anchor="middle">跨行拼接 · 占位符保真</text>
+        <rect x="614" y="88" width="196" height="48" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="712" y="108" font-size="13" fill="#0f1a2e" text-anchor="middle" font-weight="600">多模态视觉</text>
+        <text x="712" y="125" font-size="11" fill="#6b7a94" text-anchor="middle">图片 / 照片 / 扫描页</text>
+        <rect x="826" y="88" width="260" height="48" rx="12" fill="#fdf3e3" stroke="#f6d9a8"/>
+        <text x="956" y="108" font-size="12.5" fill="#b45309" text-anchor="middle" font-weight="600">交叉校验</text>
+        <text x="956" y="125" font-size="11" fill="#b45309" text-anchor="middle">文本层回填 MinerU 丢的字符</text>
+
+        <!-- 存储层 -->
+        <text x="34" y="196" font-size="11" fill="#93a1b8" letter-spacing="1.2">STORE</text>
+        <rect x="150" y="172" width="216" height="52" rx="12" fill="#fff" stroke="#5eead4"/>
+        <text x="258" y="193" font-size="13" fill="#0d9488" text-anchor="middle" font-weight="700">PostgreSQL</text>
+        <text x="258" y="210" font-size="11" fill="#0d9488" text-anchor="middle">pgvector · HNSW</text>
+        <rect x="382" y="172" width="128" height="52" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="446" y="203" font-size="13" fill="#0f1a2e" text-anchor="middle" font-weight="600">Redis</text>
+        <rect x="526" y="172" width="128" height="52" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="590" y="203" font-size="13" fill="#0f1a2e" text-anchor="middle" font-weight="600">Neo4j</text>
+        <rect x="670" y="172" width="128" height="52" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="734" y="203" font-size="13" fill="#0f1a2e" text-anchor="middle" font-weight="600">MinIO</text>
+        <rect x="814" y="172" width="272" height="52" rx="12" fill="#f8fafd" stroke="#e3e9f2" stroke-dasharray="4 3"/>
+        <text x="950" y="193" font-size="12" fill="#6b7a94" text-anchor="middle">向量与文档同事务 · 删文档不留幽灵向量</text>
+        <text x="950" y="210" font-size="11" fill="#93a1b8" text-anchor="middle">资产走对象存储，业务库只存元数据</text>
+
+        <!-- 检索层 -->
+        <text x="34" y="284" font-size="11" fill="#93a1b8" letter-spacing="1.2">RETRIEVE</text>
+        <rect x="150" y="260" width="150" height="48" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="225" y="281" font-size="12.5" fill="#0f1a2e" text-anchor="middle" font-weight="600">向量召回</text>
+        <text x="225" y="297" font-size="11" fill="#6b7a94" text-anchor="middle">cosine</text>
+        <rect x="316" y="260" width="150" height="48" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="391" y="281" font-size="12.5" fill="#0f1a2e" text-anchor="middle" font-weight="600">词法召回</text>
+        <text x="391" y="297" font-size="11" fill="#6b7a94" text-anchor="middle">BM25-风格</text>
+        <rect x="482" y="260" width="150" height="48" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="557" y="281" font-size="12.5" fill="#0f1a2e" text-anchor="middle" font-weight="600">RRF 融合</text>
+        <text x="557" y="297" font-size="11" fill="#6b7a94" text-anchor="middle">rank 融合</text>
+        <rect x="648" y="260" width="150" height="48" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="723" y="281" font-size="12.5" fill="#0f1a2e" text-anchor="middle" font-weight="600">重排</text>
+        <text x="723" y="297" font-size="11" fill="#6b7a94" text-anchor="middle">bge-reranker</text>
+        <rect x="814" y="260" width="180" height="48" rx="12" fill="#e8f7ed" stroke="#86efac"/>
+        <text x="904" y="281" font-size="12.5" fill="#15803d" text-anchor="middle" font-weight="700">权限过滤 decide()</text>
+        <text x="904" y="297" font-size="11" fill="#15803d" text-anchor="middle">检索前 + 返回后双保险</text>
+
+        <!-- 生成层 -->
+        <text x="34" y="372" font-size="11" fill="#93a1b8" letter-spacing="1.2">GENERATE</text>
+        <rect x="150" y="348" width="270" height="50" rx="12" fill="#eef0ff" stroke="#c7cbff"/>
+        <text x="285" y="369" font-size="12.5" fill="#3730a3" text-anchor="middle" font-weight="700">历史进 prompt</text>
+        <text x="285" y="386" font-size="11" fill="#6366f1" text-anchor="middle">最近 3 轮 · 标注「不是知识依据」</text>
+        <rect x="436" y="348" width="240" height="50" rx="12" fill="#fff" stroke="#cfd8e6"/>
+        <text x="556" y="369" font-size="12.5" fill="#0f1a2e" text-anchor="middle" font-weight="600">按需问句改写</text>
+        <text x="556" y="386" font-size="11" fill="#6b7a94" text-anchor="middle">命中 &lt;2 才触发 · 改坏就退回</text>
+        <rect x="692" y="348" width="322" height="50" rx="12" fill="#e4f6f3" stroke="#5eead4"/>
+        <text x="853" y="369" font-size="12.5" fill="#0d9488" text-anchor="middle" font-weight="700">LLM 生成 + 引用回溯</text>
+        <text x="853" y="386" font-size="11" fill="#0d9488" text-anchor="middle">SSE 流式 · 每条结论可点回原文</text>
+
+        <!-- 箭头 -->
+        <line x1="560" y1="62" x2="560" y2="86" stroke="#b6c2d4" stroke-width="1.4" marker-end="url(#arr)"/>
+        <line x1="560" y1="136" x2="560" y2="170" stroke="#b6c2d4" stroke-width="1.4" marker-end="url(#arr)"/>
+        <line x1="560" y1="224" x2="560" y2="258" stroke="#b6c2d4" stroke-width="1.4" marker-end="url(#arr)"/>
+        <line x1="560" y1="308" x2="560" y2="346" stroke="#b6c2d4" stroke-width="1.4" marker-end="url(#arr)"/>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 边界 ===================== -->
+<section class="section" id="bounds">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow"><i></i> 边界</div>
+      <h2>没做的，<em>比做了的更需要说清</em></h2>
+      <p class="lede">
+        这一页的价值不在于功能多，而在于每条边界后面都有一次实测或一次明确取舍。
+        下面这些是<b>现在确实做不到</b>的，被问到时照实说，比含糊带过可信得多。
+      </p>
+    </div>
+    <div class="bounds">
+      <div class="bound reveal">
+        <span class="bound-ico">▨</span>
+        <div>
+          <div class="bound-t">跨页合并单元格不承诺</div>
+          <div class="bound-d">双页拼版会让 <code>rowspan</code> 跨页失效，本轮按单页处理。遇到跨页续表需要人工确认，系统的「结构还原」会标出列数不齐，但不会替你合并。</div>
+        </div>
+      </div>
+      <div class="bound reveal">
+        <span class="bound-ico">▨</span>
+        <div>
+          <div class="bound-t">段落级 ACL 只有开关预留</div>
+          <div class="bound-d">当前粒度是文档级：部门树 + 角色 + 显式授权。逐行 / 逐段落权限在 <code>decide()</code> 里留了位置，默认关闭，没有实测数据。</div>
+        </div>
+      </div>
+      <div class="bound stop reveal">
+        <span class="bound-ico">✕</span>
+        <div>
+          <div class="bound-t">并发闸是进程内的</div>
+          <div class="bound-d"><code>asyncio.Semaphore</code> 只在单进程有效，N 个副本等于上限 ×N。限流已经用 Redis 共享窗口修好了，并发闸没修——这是已知的不一致，不能说成「并发也控住了」。</div>
+        </div>
+      </div>
+      <div class="bound stop reveal">
+        <span class="bound-ico">✕</span>
+        <div>
+          <div class="bound-t">没有压测数字</div>
+          <div class="bound-d">所有阈值（10% 视觉升级、0.75 置信度、floor=0.5 衰减）都是演示经验起始值，没被压测校准过。RPS / P95 / 拐点这些数字目前不存在，也不打算编。</div>
+        </div>
+      </div>
+      <div class="bound stop reveal">
+        <span class="bound-ico">✕</span>
+        <div>
+          <div class="bound-t">表格结构 F1 没有真值</div>
+          <div class="bound-d">标注集没建，所以表格结构 F1、置信度校准曲线只有定义没有数值。已建的评测是检索与生成侧的（C-MTEB / CMRC2018），不是结构侧的。</div>
+        </div>
+      </div>
+      <div class="bound reveal">
+        <span class="bound-ico">▨</span>
+        <div>
+          <div class="bound-t">扫描合同的字段抽取未评测</div>
+          <div class="bound-d">合同样本只验证了「文本层为 0、必须走 OCR」，金额 / 甲乙方 / 工期这三类字段的抽取准确率<b>没有 gold、没有数字</b>，要做需要另设计一套标注。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Footer ===================== -->
+<footer class="footer">
+  <div class="wrap footer-in">
+    <div class="footer-t">
+      <b>P5 企业级知识库</b><br>
+      可运行的企业知识库 / RAG 问答系统 · 开发框架骨架 + 工程实现版，非上线交付版<br>
+      版本 v1.5.0 · 分支 feat/manufacturing-fde
+    </div>
+    <div class="footer-meta">
+      583 tests passed<br>
+      PostgreSQL · pgvector · Redis · Neo4j · MinIO<br>
+      MinerU · Langfuse · MCP (JSON-RPC 2.0)
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ===================== 工具 ===================== */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+/* ===================== 导航吸顶态 ===================== */
+const nav = $("#nav");
+const onScroll = () => nav.classList.toggle("stuck", window.scrollY > 8);
+window.addEventListener("scroll", onScroll, { passive: true });
+onScroll();
+
+/* ===================== 进场动画 ===================== */
+const hasIO = typeof IntersectionObserver === "function";
+if (hasIO) {
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((e) => {
+      if (e.isIntersecting) {
+        e.target.classList.add("in");
+        io.unobserve(e.target);
+      }
+    });
+  }, { threshold: 0.12, rootMargin: "0px 0px -60px 0px" });
+  $$(".reveal").forEach((el) => io.observe(el));
+} else {
+  // 兜底：环境不支持 IntersectionObserver 时直接全量显示，避免整页停在 opacity:0
+  $$(".reveal").forEach((el) => el.classList.add("in"));
+}
+
+/* ===================== 数字滚动 ===================== */
+const counted = new WeakSet();
+if (hasIO) {
+  const countIO = new IntersectionObserver((entries) => {
+    entries.forEach((e) => {
+      if (!e.isIntersecting || counted.has(e.target)) return;
+      counted.add(e.target);
+      const el = e.target;
+      const target = parseInt(el.dataset.count, 10);
+      if (!Number.isFinite(target)) return;
+      const dur = 900;
+      const t0 = performance.now();
+      const step = (t) => {
+        const p = Math.min(1, (t - t0) / dur);
+        const eased = 1 - Math.pow(1 - p, 3);
+        el.textContent = String(Math.round(target * eased));
+        if (p < 1) requestAnimationFrame(step);
+        else el.textContent = String(target);
+      };
+      requestAnimationFrame(step);
+    });
+  }, { threshold: 0.6 });
+  $$("[data-count]").forEach((el) => countIO.observe(el));
+} else {
+  $$("[data-count]").forEach((el) => {
+    el.textContent = String(parseInt(el.dataset.count, 10));
+  });
+}
+
+/* ===================== Hero 进度条 ===================== */
+window.addEventListener("load", () => {
+  const bar = $("#heroBar");
+  if (bar) setTimeout(() => { bar.style.width = "100%"; }, 260);
+});
+
+/* ===================== 流水线 tabs ===================== */
+$$(".tab[data-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    $$(".tab[data-tab]").forEach((b) => b.classList.remove("on"));
+    btn.classList.add("on");
+    $$(".panel").forEach((p) => p.classList.remove("on"));
+    const panel = $("#" + btn.dataset.tab);
+    if (panel) panel.classList.add("on");
+  });
+});
+
+/* ===================== 型号检索演示 ===================== */
+/* 型号表节选自两份公开厂家手册（博能 ME/AN、伟创 SD900），
+   保留原件里的占位方框 U+25A1 —— 那不是乱码，是厂家表示"待定"的正式写法。 */
+const MODELS = [
+  "ME020S1E30FA0-N5\u25a106-131",
+  "ME030S1E30FA0-N5\u25a106-131",
+  "ME030M1E30FA0-N5\u25a106-131",
+  "ME040S1E30FA0-N5\u25a106-131",
+  "ME055S1E30FA0-N5\u25a106-111",
+  "ME055M1E30FA0-N5\u25a106-111",
+  "ME065M1E15FA0-N5\u25a106-111",
+  "ME090H1E15FA0-N5\u25a106-111",
+  "AN-A3A75-S-\u25a1\u25a1",
+  "AN-A3B30-S-\u25a1\u25a1",
+  "V9E-M13A-R8515-*1",
+  "V9E-M13A-R8515-*2",
+  "V9E-M13D-1R315-*1",
+  "V9E-M13A-2R020-*1",
+  "V9E-L13A-1R530-*1",
+  "V9E-L13D-2R030-*2"
+];
+
+const PLACEHOLDER = "\u25a1";
+const norm = (s) => s.replace(/[\s\u25a1\u3000]/g, "").toUpperCase();
+const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* 型号列表回显 */
+const listEl = $("#modelList");
+if (listEl) {
+  listEl.innerHTML = MODELS.map((m) =>
+    '<span style="display:block;white-space:nowrap;">' + escapeHtml(m) + "</span>"
+  ).join("");
+}
+
+const rawEl = $("#rawResult");
+const normEl = $("#normResult");
+const verdictEl = $("#modelVerdict");
+
+function runSearch(q) {
+  const query = (q || "").trim();
+  if (!query) {
+    rawEl.innerHTML = '<div class="result-text" style="color:#9f1239;">等待输入…</div>';
+    normEl.innerHTML = '<div class="result-text" style="color:#15803d;">等待输入…</div>';
+    verdictEl.className = "verdict";
+    verdictEl.innerHTML = "输入一个型号看看。左边是「字符串原样比对」，右边是「先归一化再比对」——<b>差的就是能不能搜到</b>。";
+    return;
+  }
+
+  const rawHits = MODELS.filter((m) => m.indexOf(query) >= 0);
+  const nq = norm(query);
+  const normHits = MODELS.filter((m) => norm(m).indexOf(nq) >= 0);
+
+  const render = (hits, color) => {
+    if (!hits.length) {
+      return '<div class="result-text" style="color:' + color + ';">未命中：语料里没有这个型号。</div>';
+    }
+    return (
+      '<div class="result-text" style="color:' + color + ';">命中 <b>' + hits.length + "</b> 个：<br>" +
+      hits.slice(0, 4).map((h) => "<code>" + escapeHtml(h) + "</code>").join(" ") +
+      "</div>"
+    );
+  };
+
+  rawEl.innerHTML = render(rawHits, "#9f1239");
+  normEl.innerHTML = render(normHits, "#15803d");
+
+  /* 归一化前后对照 */
+  const shown = (normHits[0] || MODELS[0]);
+  const normLine =
+    '<div class="norm-line">' +
+    "<span>归一化</span>" +
+    '<b>' + escapeHtml(query) + "</b>" +
+    '<span class="arrow">→</span>' +
+    '<b>' + escapeHtml(norm(query)) + "</b>" +
+    "<span>｜语料项</span>" +
+    '<b>' + escapeHtml(shown) + "</b>" +
+    '<span class="arrow">→</span>' +
+    '<b>' + escapeHtml(norm(shown)) + "</b>" +
+    "</div>";
+  normEl.innerHTML += normLine;
+
+  /* 结论 */
+  if (rawHits.length && normHits.length) {
+    verdictEl.className = "verdict good";
+    verdictEl.innerHTML = "两条路都命中。这个查询在语料里本来就是完整写法，没有经过 OCR 损失。";
+  } else if (!rawHits.length && normHits.length) {
+    verdictEl.className = "verdict";
+    verdictEl.innerHTML =
+      "典型的「<b>裸匹配失手、归一化救回来</b>」：你的查询和语料差了空白或占位方框 <code>□</code>。" +
+      "真实链路里这种差距来自 OCR 把 <code>N5□06-131</code> 认成 <code>N506-131</code>——" +
+      "如果不做归一化，用户搜到的型号在库里永远不存在。";
+  } else {
+    verdictEl.className = "verdict bad";
+    verdictEl.innerHTML = "两条路都没命中。这是真的没有：语料里不存在这个型号。归一化只抹掉格式差异，不负责<em>无中生有</em>。";
+  }
+}
+
+const modelInput = $("#modelInput");
+if (modelInput) {
+  $("#modelBtn").addEventListener("click", () => runSearch(modelInput.value));
+  modelInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") runSearch(modelInput.value);
+  });
+  $$(".hint").forEach((b) => {
+    b.addEventListener("click", () => {
+      modelInput.value = b.dataset.q;
+      runSearch(b.dataset.q);
+    });
+  });
+}
+
+/* ===================== 多轮指代对照 ===================== */
+const CTX = {
+  before: {
+    cls: "bubble a bad",
+    html: "知识库中未找到与「那个鼠标」对应的明确指代内容。",
+    verdictCls: "verdict bad",
+    verdict:
+      "<b>修复前</b>：检索和生成都只拿到「对，就是那个鼠标」这一句。助手回「无法确认」其实很诚实——它确实不知道。"
+  },
+  after: {
+    cls: "bubble a good",
+    html:
+      "PRO WIRELESS 的 DPI 指示由主按键下方三个 LED 显示，共 5 档状态；短按切换档位，对应关系见说明书第 2 页表格。" +
+      '<span style="color:var(--faint);">[参考 2]</span>' +
+      '<div class="rewrite-tag">按上下文理解为：PRO WIRELESS 鼠标的 DPI 指示灯怎么看</div>',
+    verdictCls: "verdict good",
+    verdict:
+      "<b>修复后</b>：最近 3 轮作为「对话历史」进 prompt，并标注「不是知识依据」，避免模型把上轮自己说的话当资料复述。" +
+      "这条 badcase <b>没有触发改写</b>（原问题检索命中 5 条 ≥ 2），靠历史注入直接答对，<b>零额外延迟</b>。"
+  }
+};
+
+const turn2 = $("#turn2");
+const contextVerdict = $("#contextVerdict");
+
+$$(".tab[data-mode]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    $$(".tab[data-mode]").forEach((b) => b.classList.remove("on"));
+    btn.classList.add("on");
+    const cfg = CTX[btn.dataset.mode];
+    if (!cfg || !turn2) return;
+    turn2.className = cfg.cls;
+    turn2.innerHTML = cfg.html;
+    if (contextVerdict) {
+      contextVerdict.className = cfg.verdictCls;
+      contextVerdict.innerHTML = cfg.verdict;
+    }
+  });
+});
+</script>
+</body>
+</html>
