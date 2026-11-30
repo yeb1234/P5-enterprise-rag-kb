@@ -75,18 +75,26 @@ def cost_of(model: str, prompt_tokens: int, completion_tokens: int) -> float:
 def record_usage(*, project: str = "default", department_id: str = "default", user_id: str = "",
                  call_type: str, model: str = "", prompt_text: str = "", completion_text: str = "",
                  prompt_tokens: int | None = None, completion_tokens: int | None = None,
-                 estimated: bool = True, run_id: str | None = None, detail: str = "") -> dict:
+                 cached_tokens: int = 0, estimated: bool = True,
+                 run_id: str | None = None, detail: str = "") -> dict:
     """旁路记录一次调用。任何异常都不得影响业务主流程。
 
     department_id 是事件发生瞬间的部门快照（成本归因维度，不回溯），
     由服务端会话派生，不接受请求体传入；它不是准入隔离配额。
+
+    `cached_tokens` 来自供应商真实返回（DeepSeek 的 prompt_cache_hit_tokens 或
+    OpenAI 兼容网关的 prompt_tokens_details.cached_tokens）。它是 prompt_tokens 的
+    子集，不额外计入 total_tokens；只有供应商没回传时才保持 0，**不估算**——
+    估算命中率等于编数。
     """
     pt = prompt_tokens if prompt_tokens is not None else estimate_tokens(prompt_text)
     ct = completion_tokens if completion_tokens is not None else estimate_tokens(completion_text)
+    cached = max(0, min(int(cached_tokens or 0), int(pt)))
     row = {
         "id": uuid.uuid4().hex, "ts": _now(), "project": project or "default",
         "department_id": department_id or "default", "user_id": user_id or "", "call_type": call_type,
-        "model": model or "", "prompt_tokens": pt, "completion_tokens": ct,
+        "model": model or "", "prompt_tokens": pt, "cached_tokens": cached,
+        "completion_tokens": ct,
         "total_tokens": pt + ct, "cost_cny": cost_of(model, pt, ct),
         # PG 的 boolean 不接受 0/1；这里统一收口，调用方传 1/True 都能用
         "estimated": bool(estimated), "run_id": run_id, "detail": detail, "created_at": _now(),
@@ -96,9 +104,11 @@ def record_usage(*, project: str = "default", department_id: str = "default", us
         try:
             conn.execute(
                 "INSERT INTO usage_events(id,ts,project,department_id,user_id,call_type,model,"
-                "prompt_tokens,completion_tokens,total_tokens,cost_cny,estimated,run_id,detail,created_at)"
+                "prompt_tokens,cached_tokens,completion_tokens,total_tokens,cost_cny,estimated,"
+                "run_id,detail,created_at)"
                 " VALUES (:id,:ts,:project,:department_id,:user_id,:call_type,:model,"
-                ":prompt_tokens,:completion_tokens,:total_tokens,:cost_cny,:estimated,:run_id,:detail,:created_at)",
+                ":prompt_tokens,:cached_tokens,:completion_tokens,:total_tokens,:cost_cny,:estimated,"
+                ":run_id,:detail,:created_at)",
                 row,
             )
             conn.commit()

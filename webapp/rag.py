@@ -1105,16 +1105,29 @@ def _tokenize(text: str) -> list[str]:
     return re.findall(r"[\u4e00-\u9fff]|[A-Za-z0-9]+|\s+|[^\s]", text)
 
 
+def _llm_gen_outputs(n, a, kw):
+    """流式生成的观测出口：token 数、降级状态与缓存命中。
+
+    缓存命中是这里最值得看的一项——它决定这次调用贵不贵。
+    """
+    st = (a[2] if len(a) > 2 else kw.get("state")) or {}
+    usage = st.get("usage") or {}
+    return {
+        "tokens": n,
+        "degraded": st.get("degraded"),
+        "degrade_reason": st.get("degrade_reason"),
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "cache_hit_tokens": usage.get("cached_tokens"),
+        "cache_hit_rate": usage.get("cache_hit_rate"),
+    }
+
+
 @tracer.traced_gen(
     "generation", "llm.stream_answer",
     # 只记模型名与送进去的片段数，不记 prompt 正文
     inputs=lambda q, *a, **kw: {"retrieved": len(a[0]) if a else 0},
     model=lambda *a, **kw: get_model_label(),
-    outputs=lambda n, a, kw: {
-        "tokens": n,
-        "degraded": ((a[2] if len(a) > 2 else kw.get("state")) or {}).get("degraded"),
-        "degrade_reason": ((a[2] if len(a) > 2 else kw.get("state")) or {}).get("degrade_reason"),
-    },
+    outputs=_llm_gen_outputs,
 )
 def stream_answer(question: str, retrieved: list[dict], resume_from: int = 0, state: dict | None = None):
     """生成器：逐 token 产出，支持断线重放（resume_from 跳过已发 token）。
@@ -1134,9 +1147,12 @@ def stream_answer(question: str, retrieved: list[dict], resume_from: int = 0, st
         degraded, reason = False, None
     state["degraded"] = degraded
     state["degrade_reason"] = reason
+    # 用量出参：同一个 dict 直接挂进 state，provider 边流边写，
+    # 结束后 state["usage"] 里就是这次调用的真实 token 与缓存命中，不用额外回传。
+    usage_sink = state.setdefault("usage", {})
     emitted = 0
     try:
-        for i, tok in enumerate(provider.stream(question, retrieved)):
+        for i, tok in enumerate(provider.stream(question, retrieved, usage_sink=usage_sink)):
             if i < resume_from:
                 continue
             emitted += 1

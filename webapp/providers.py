@@ -108,14 +108,45 @@ def backoff_seconds(attempt: int, retry_after: float | None = None) -> float:
 # --------------------------------------------------------------------------
 # LLM
 # --------------------------------------------------------------------------
+def parse_usage(usage: dict | None) -> dict:
+    """统一解析「缓存命中」口径，两种供应商字段都认。
+
+    - 官方 DeepSeek：`prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`
+    - discovery 等 OpenAI 兼容网关：`prompt_tokens_details.cached_tokens`
+
+    这两个名字必须都解析：只认一个的话，换供应商时命中率会静默变成 0，
+    看起来像「缓存完全没生效」，实际只是字段没读到。
+    """
+    u = usage or {}
+    prompt = int(u.get("prompt_tokens") or 0)
+    details = u.get("prompt_tokens_details") or {}
+    cached = details.get("cached_tokens")
+    if cached is None:
+        cached = u.get("prompt_cache_hit_tokens")
+    cached = int(cached or 0)
+    miss = u.get("prompt_cache_miss_tokens")
+    miss = int(miss) if miss is not None else max(prompt - cached, 0)
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": int(u.get("completion_tokens") or 0),
+        "cached_tokens": cached,
+        "cache_miss_tokens": miss,
+        "cache_hit_rate": round(cached / prompt, 4) if prompt else 0.0,
+    }
+
+
 class LLMProvider:
     model_label = "base"
 
-    def stream(self, question: str, retrieved: list[dict]) -> Iterator[str]:
+    def stream(self, question: str, retrieved: list[dict],
+               usage_sink: dict | None = None) -> Iterator[str]:
+        """`usage_sink` 是可选的出参容器：流式响应拿不到返回值，
+        用量只能通过它带回去（命中率要靠它，否则永远是「未埋点」）。"""
         raise NotImplementedError
 
-    def chat(self, question: str, retrieved: list[dict]) -> str:
-        return "".join(self.stream(question, retrieved))
+    def chat(self, question: str, retrieved: list[dict],
+             usage_sink: dict | None = None) -> str:
+        return "".join(self.stream(question, retrieved, usage_sink=usage_sink))
 
     def complete(self, prompt: str, system: str | None = None,
                  max_tokens: int = 256, temperature: float = 0.0) -> str:
@@ -128,7 +159,12 @@ class OfflineLLMProvider(LLMProvider):
 
     model_label = "offline-stub"
 
-    def stream(self, question: str, retrieved: list[dict]) -> Iterator[str]:
+    def stream(self, question: str, retrieved: list[dict],
+               usage_sink: dict | None = None) -> Iterator[str]:
+        if usage_sink is not None:
+            usage_sink.update({"prompt_tokens": 0, "completion_tokens": 0,
+                               "cached_tokens": 0, "cache_miss_tokens": 0,
+                               "cache_hit_rate": 0.0, "offline": True})
         answer, _, _ = _offline_answer(question, retrieved)
         for tok in _tokenize(answer):
             yield tok
@@ -253,30 +289,62 @@ class OpenAILikeLLMProvider(LLMProvider):
         # 构造时已定档，不在这里重读全局配置（便于单测锁定，也避免流中途配置变化）
         return thinking_fields(disabled=self.thinking_disabled)
 
+    # 固定 system：**这段必须逐字稳定**。DeepSeek 的上下文缓存按前缀匹配，
+    # 只有从第 0 个 token 起完全一致才命中。实测（2026-11-30）：
+    #   system 约 40 token → 命中上限 128 token（两个 64 块）
+    #   system 约 769 token → 第二次命中 635 token（82.6%），换问题仍命中 512
+    # 所以把「不随问题变化」的规则全部放这里，而不是塞进 user。
+    SYSTEM_PROMPT = (
+        "你是企业知识库的问答助手，服务于内部员工与业务同事。\n"
+        "\n"
+        "【回答原则】\n"
+        "1. 只依据【参考内容】回答，不得使用参考之外的记忆或推测；参考不足时明确说"
+        "“知识库中未找到相关内容”，并说明还缺什么信息。\n"
+        "2. 先给结论，再给依据。结论一句话说清，依据按参考编号列出。\n"
+        "3. 引用格式统一为 [参考 N]，同一段落最多引用 3 条。\n"
+        "4. 数字、日期、金额、条款编号必须与参考原文一致，不做换算、不做四舍五入。\n"
+        "5. 参考之间冲突时，明确指出冲突并列出各自出处，不自行裁定。\n"
+        "6. 涉及审批、权限、时限的答案，必须点明责任角色与时间节点。\n"
+        "\n"
+        "【格式要求】\n"
+        "- 中文作答，句子简短，不用寒暄与套话。\n"
+        "- 分点时用短句，每点不超过两行。\n"
+        "- 不复述问题，不给无关背景。\n"
+        "\n"
+        "【边界】\n"
+        "- 不回答与知识库无关的闲聊、观点与预测。\n"
+        "- 不提供法律、医疗、投资的专业结论，只转述制度原文并建议咨询对应部门。\n"
+    )
+
     def _messages(self, question: str, retrieved: list[dict]) -> list[dict]:
+        # 顺序刻意是「参考 → 问题」而不是反过来：
+        # 缓存只认 messages 第一段（system）里的固定前缀，user 里的长上下文基本不参与，
+        # 但把稳定的片段排在前面、问题放在最末，至少不会让变化的问题把这之前的 token 全废掉，
+        # 且对生成质量更有利（问题贴近生成位置）。
         ctx = []
         for i, item in enumerate(retrieved, 1):
             ctx.append(f"[参考 {i} · {item['doc_title']}]\n{item['text'].strip()}")
-        system = (
-            "你是企业知识库的问答助手。只能依据下面提供的【参考】内容回答，"
-            "不得编造知识库之外的信息；若参考中没有答案，明确说明“知识库中未找到相关内容”，"
-            "并建议用户补充文档。回答简洁、用中文，可适度引用参考编号。"
-        )
+        system = self.SYSTEM_PROMPT
         if ctx:
-            user = f"用户问题：{question}\n\n【参考内容】\n" + "\n\n".join(ctx)
+            user = ("【参考内容】\n" + "\n\n".join(ctx)
+                    + "\n\n【用户问题】\n" + question)
         else:
-            user = f"用户问题：{question}\n（当前知识库无可用参考内容）"
+            user = "【参考内容】\n（当前知识库无可用参考内容）\n\n【用户问题】\n" + question
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
-    def stream(self, question: str, retrieved: list[dict]) -> Iterator[str]:
+    def stream(self, question: str, retrieved: list[dict],
+               usage_sink: dict | None = None) -> Iterator[str]:
         # 个别模型（如 minimax-m3）把思考过程以 <mm:think>…</mm:think> 内联在 content 里，
         # 必须剥掉，否则用户会看到一堆英文思考。
-        yield from _filter_inline_think(self._stream_raw(question, retrieved))
+        yield from _filter_inline_think(self._stream_raw(question, retrieved, usage_sink))
 
-    def _stream_raw(self, question: str, retrieved: list[dict]) -> Iterator[str]:
+    def _stream_raw(self, question: str, retrieved: list[dict],
+                    usage_sink: dict | None = None) -> Iterator[str]:
         messages = self._messages(question, retrieved)
         payload = {"model": self.model, "messages": messages, "stream": True,
-                   "temperature": 0.3}
+                   "temperature": 0.3,
+                   # 不开这个，流式响应**不会**返回 usage，缓存命中率永远是未知
+                   "stream_options": {"include_usage": True}}
         payload.update(self._extras())  # 低思考档：显式关闭 V4 系列的 thinking
         body = json.dumps(payload).encode("utf-8")
         path = urlparse(self.base_url).path + "/chat/completions"
@@ -329,8 +397,12 @@ class OpenAILikeLLMProvider(LLMProvider):
                         continue
                     # 有的网关（如 Intern-AI Discovery）会在结尾发 choices: [] 的纯 usage 块，
                     # 直接取 [0] 会 IndexError，把正常回答误判成 model_error。
+                    # 这个块正是缓存命中率的唯一来源，不能丢。
                     choices = obj.get("choices") or []
                     if not choices:
+                        u = obj.get("usage")
+                        if u and usage_sink is not None:
+                            usage_sink.update(parse_usage(u))
                         continue
                     delta = choices[0].get("delta") or {}
                     content = delta.get("content")

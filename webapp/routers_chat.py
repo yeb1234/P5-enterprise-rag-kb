@@ -174,6 +174,9 @@ async def chat_stream(
             # 流式过程中可能触发 model_error 降级，以 state 的最终值为准
             final_degraded = state["degraded"]
             final_reason = state["degrade_reason"]
+            # 供应商回传的真实用量（含缓存命中）；离线兜底时为空字典。
+            # 只透出计数，不含正文。
+            usage = dict(state.get("usage") or {})
             yield _sse(
                 "done",
                 {
@@ -185,25 +188,34 @@ async def chat_stream(
                     "retrieved": len(retrieved),
                     "sources": sources,
                     "safety": sr.summary(),
+                    "usage": usage,
                 },
             )
             # 流正常收尾才落库；断线续传也会走到这里，靠 conv_id 去重避免重复写
             _persist(conv_id, user["id"], safe_question, answer, final_degraded, sources)
             db.log_action(user["username"], user["role"], "chat", conv_id[:8],
                           f"retrieved={len(retrieved)}, sources={len(sources)}, "
-                          f"degraded={final_degraded}, reason={final_reason}")
-            # 旁路记录 token 用量：估算口径明确标注，任何异常都不影响本次问答
+                          f"degraded={final_degraded}, reason={final_reason}, "
+                          f"cache_hit={usage.get('cached_tokens', 0)}/{usage.get('prompt_tokens', 0)}")
+            # 旁路记录 token 用量。拿到真实 usage 就用真实值（estimated=False），
+            # 拿不到才按字符估算并标 estimated=True——绝不把估算冒充计费。
             try:
                 from webapp import observability as obs
                 cfg = obs.get_config()["config"]
                 prompt_text = safe_question + "\n" + "\n".join(
                     str(s.get("text") or "") for s in sources)
+                has_real = bool(usage.get("prompt_tokens"))
                 obs.record_usage(
                     project=cfg.get("project", "default"),
                     department_id=cfg.get("department", "default"),
                     user_id=user["id"], call_type="chat", model=rag.get_model_label(),
                     prompt_text=prompt_text, completion_text=answer,
-                    estimated=True, detail=f"conv={conv_id[:8]} degraded={final_degraded}")
+                    prompt_tokens=usage.get("prompt_tokens") if has_real else None,
+                    completion_tokens=usage.get("completion_tokens") if has_real else None,
+                    cached_tokens=usage.get("cached_tokens") or 0,
+                    estimated=not has_real,
+                    detail=(f"conv={conv_id[:8]} degraded={final_degraded} "
+                            f"cache={usage.get('cached_tokens', 0)}/{usage.get('prompt_tokens', 0)}"))
             except Exception:
                 pass
 
@@ -227,6 +239,9 @@ async def chat_stream(
                     "sources": len(sources),
                     "degraded": state.get("degraded"),
                     "degrade_reason": state.get("degrade_reason"),
+                    "prompt_tokens": (state.get("usage") or {}).get("prompt_tokens"),
+                    "cache_hit_tokens": (state.get("usage") or {}).get("cached_tokens"),
+                    "cache_hit_rate": (state.get("usage") or {}).get("cache_hit_rate"),
                 })
 
     return StreamingResponse(

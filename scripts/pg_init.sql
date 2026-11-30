@@ -165,6 +165,9 @@ CREATE TABLE IF NOT EXISTS usage_events (
     call_type         text NOT NULL,
     model             text NOT NULL DEFAULT '',
     prompt_tokens     integer NOT NULL DEFAULT 0,
+    -- 缓存命中 token（DeepSeek 上下文缓存 / OpenAI cached_tokens）。
+    -- 与 prompt_tokens 是包含关系：cached_tokens ⊆ prompt_tokens，不是额外相加。
+    cached_tokens     integer NOT NULL DEFAULT 0,
     completion_tokens integer NOT NULL DEFAULT 0,
     total_tokens      integer NOT NULL DEFAULT 0,
     cost_cny          numeric(12,6) NOT NULL DEFAULT 0,

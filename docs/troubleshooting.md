@@ -340,6 +340,42 @@ providers.probe_models("https://api.deepseek.com/v1", key)
 llm = providers.OpenAILikeLLMProvider(base, key, model, thinking_disabled=True)
 ```
 
+### 3.5 缓存命中率恒为 0：动态内容放在了 prompt 开头
+
+**症状**：`usage` 里 `cached_tokens` 一直是 0，或只命中可怜的两三百 token。
+
+**根因**：DeepSeek 的上下文缓存是**前缀匹配**——从第 0 个 token 起必须逐字相同。
+原设计 user 消息是 `用户问题：{question}\n\n【参考内容】…`，第一个字符每次都不一样，
+从那里开始后面全部作废。能命中的只有 system 那几十个 token。
+
+**修法**：三件事一起做。
+
+1. 把不随问题变化的规则（回答原则、格式、边界）全部写进 **system**，实测约 256 token；
+2. user 改顺序为「参考内容 → 问题」，问题放最末；
+3. 流式请求开 `stream_options.include_usage`，并解析 `choices: []` 的纯 usage 块。
+
+**怎么确认**：同问题连续问两次，第二次 `cached_tokens` 应该接近 `prompt_tokens`。
+
+实测：同问题 0% → **99.3%**；新问题从 0 → 60–65%（短 prompt）、7.2%（3535 token 长 prompt）。
+详见 `docs/prompt-caching.md`。
+
+### 3.6 网关的缓存字段名和官方不一样
+
+**症状**：接官方 DeepSeek 时命中率正常，换 discovery 网关后一直是 0。
+
+**根因**：字段名不同，代码只认了一种。
+
+| 供应商 | 字段 |
+|---|---|
+| 官方 DeepSeek | `usage.prompt_cache_hit_tokens` |
+| OpenAI 兼容网关 | `usage.prompt_tokens_details.cached_tokens` |
+
+**修法**：`providers.parse_usage()` 两个都读，谁有值用谁；都没有才记 0。
+**不要估算**命中数——估算出来的命中率等于编数。
+
+**怎么确认**：`SELECT prompt_tokens, cached_tokens FROM usage_events ORDER BY ts DESC LIMIT 5`，
+`cached_tokens` 不是恒 0。
+
 ## 四、评测数据：22% 的题被自己的解析器判了零分
 
 这一段是整轮里最值得记的——**第一次跑出来的 36.2% 是假的**。
