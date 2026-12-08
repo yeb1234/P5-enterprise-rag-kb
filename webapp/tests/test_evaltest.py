@@ -203,7 +203,7 @@ def test_static_assets_and_i18n_theme(client):
         r = client.get(path)
         assert r.status_code == 200 and marker in r.text, path
     assert 'data-theme=' in html or 'data-mode=' in html or "kb-swatches" in html
-    for v in ("view-evaltest", "data-view=\"evaltest\"", "id=\"et-config\"", "id=\"et-cost\""):
+    for v in ("view-evaltest", "data-view=\"evaltest\"", "id=\"et-config\"", "id=\"et-cost-summary\""):
         assert v in html
 
 

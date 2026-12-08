@@ -134,7 +134,7 @@ def test_mark_failed_only_touches_unfinished(fresh_client):
 
 # ---------------------------------------------------------------- Redis 状态（本机有才跑）
 
-TEST_REDIS_URL = os.environ.get("WEBAPP_TEST_REDIS_URL", "redis://127.0.0.1:6379/15")
+TEST_REDIS_URL = os.environ.get("WEBAPP_TEST_REDIS_URL", "redis://127.0.0.1:12605/15")
 
 
 def _redis_up() -> bool:

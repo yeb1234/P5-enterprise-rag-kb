@@ -3,7 +3,7 @@
 > 文档状态：**调研报告（只写入本文，不改任何源码）**
 > 检索日期：**2026-11-14**（所有外部来源均于当日通过 WebSearch 定向检索获得，共 6 次，中英文各半）
 > 适用项目：企业内部知识库 RAG（检索增强生成）演示切片，定位「开发框架骨架 + 可运行演示切片」，不是上线交付版
-> 配合阅读：`docs/async-upload.md`（异步上传与进度三层通道）、`docs/org-model-change-plan.md`（去多租户、改多用户多部门）、`docs/knowledge/01-research.md`（知识治理调研，同期姊妹篇）
+> 配合阅读：`docs/architecture/async-upload.md`（异步上传与进度三层通道）、`docs/architecture/org-model-change-plan.md`（去多租户、改多用户多部门）、`docs/knowledge/01-research.md`（知识治理调研，同期姊妹篇）
 > 用户新需求原话：「缓存具体想怎么做也得优化好，还有关于服务器重启以后状态各方面还算正常少 bug 稳定情况」
 
 ---
@@ -92,10 +92,10 @@ PostgreSQL + 进程内队列不是生产 Redis/Celery；`eval/` 冻结口径不�
 | `webapp/db.py:144-148` | `app_settings`（运行时配置落 PostgreSQL） | 持久化 | 保留 | 【已实现】切换即时生效 |
 | `backend/app/core/config.py:45-47` | `REDIS_CACHE_DB=0 / BROKER_DB=1 / RESULT_DB=2` | 设计中的 Redis 三分库 | — | 【只设计】 |
 | `docker-compose.yml:43` | `--maxmemory-policy noeviction` + AOF | Redis 不淘汰、只追加日志 | — | 【已实现】（编排层） |
-| `docs/async-upload.md:117,127` | `build_snapshot()` 从 PG 重算；PG 真值 / Redis 实时通道 | 权威口径 | — | 【只设计】 |
-| `docs/org-model-change-plan.md:347` | `grant_version`/`authz_version` 全仓零命中 | 新增能力 | — | 【未做】 |
+| `docs/architecture/async-upload.md:117,127` | `build_snapshot()` 从 PG 重算；PG 真值 / Redis 实时通道 | 权威口径 | — | 【只设计】 |
+| `docs/architecture/org-model-change-plan.md:347` | `grant_version`/`authz_version` 全仓零命中 | 新增能力 | — | 【未做】 |
 
-> 持久化层：演示切片与生产都用 PostgreSQL（`webapp/db.py`），演示可用独立 schema 隔离，默认同库。`docs/async-upload.md` 的既有口径是「**PG 是状态真值、Redis 只是实时通道，进度可从 PG 重建**」——本报告 B 节的全部建议都必须服从这一口径，不另立真值。
+> 持久化层：演示切片与生产都用 PostgreSQL（`webapp/db.py`），演示可用独立 schema 隔离，默认同库。`docs/architecture/async-upload.md` 的既有口径是「**PG 是状态真值、Redis 只是实时通道，进度可从 PG 重建**」——本报告 B 节的全部建议都必须服从这一口径，不另立真值。
 
 ### 0.4 本报告不做什么
 
@@ -117,7 +117,7 @@ PostgreSQL + 进程内队列不是生产 Redis/Celery；`eval/` 冻结口径不�
 | 元数据缓存 | 文档标题、版本、权限标签、集合指纹 | 便宜、命中率高 | 权限元数据滞后 → 用旧规则过滤；「正文已更新、权限仍用旧规则」 | `webapp/db.py` 各表直查 | 【只设计】 |
 
 **为什么检索结果缓存必须先按权限过滤再写（本项目硬约束）**：
-`docs/org-model-change-plan.md` 的 D5 决策明确把缓存归为「**先按 `decide()`（授权判定）过滤再写**」，检索缓存 key 必须携带 principal（请求主体）的授权快照，命中后再轻量复核 `decide()`。原因是 tenant（租户）前缀被删除后，若只按部门分片缓存，A 部门可能命中 B 部门缓存造成越权（`:498-499`）。若先缓存全库结果、再在读取时裁剪，缓存里就落了未授权内容，任何 key 碰撞、日志外泄、后台导出都会泄露；且「缓存命中」常被当作可信快速路径，复核容易被省略。**写入前过滤 + 命中后复核**是双保险。这一步是【只设计】，`grant_version` 未就位前不得切换缓存 key（`:347`）。
+`docs/architecture/org-model-change-plan.md` 的 D5 决策明确把缓存归为「**先按 `decide()`（授权判定）过滤再写**」，检索缓存 key 必须携带 principal（请求主体）的授权快照，命中后再轻量复核 `decide()`。原因是 tenant（租户）前缀被删除后，若只按部门分片缓存，A 部门可能命中 B 部门缓存造成越权（`:498-499`）。若先缓存全库结果、再在读取时裁剪，缓存里就落了未授权内容，任何 key 碰撞、日志外泄、后台导出都会泄露；且「缓存命中」常被当作可信快速路径，复核容易被省略。**写入前过滤 + 命中后复核**是双保险。这一步是【只设计】，`grant_version` 未就位前不得切换缓存 key（`:347`）。
 
 ### A2. 缓存 Key 组成：每一项都是一道事故防线
 
@@ -136,7 +136,7 @@ PostgreSQL + 进程内队列不是生产 Redis/Celery；`eval/` 冻结口径不�
 | `policy_version` | 策略版本（新鲜度/冲突/提示词） | 策略改了仍用旧判定结果 | 旧答案 |
 | `org_namespace` | 静态组织命名空间 | 跨组织/跨部署串数据 | 串权限 |
 
-`authz_snapshot`（授权快照）的字段构成，逐字沿用 `docs/org-model-change-plan.md:269` 的既有设计，不在本文重新定义：
+`authz_snapshot`（授权快照）的字段构成，逐字沿用 `docs/architecture/org-model-change-plan.md:269` 的既有设计，不在本文重新定义：
 
 ```
 authz_snapshot = hash(role, department_id, department_path,
@@ -157,7 +157,7 @@ authz_snapshot = hash(role, department_id, department_path,
 
 三条联动链（务必写进设计）：
 
-1. **文档增删改 → `data_version`（数据版本）递增**：每次写入提交后递增集合指纹，检索缓存 key 里带 `data_version`，旧 key 自然不命中。`docs/async-upload.md:194` 已有幂等键 `chunk.id = uuid5(doc_id, version_no, seq)`（用命名空间 UUID 由文档 id、版本号、序号派生）可作版本载体。
+1. **文档增删改 → `data_version`（数据版本）递增**：每次写入提交后递增集合指纹，检索缓存 key 里带 `data_version`，旧 key 自然不命中。`docs/architecture/async-upload.md:194` 已有幂等键 `chunk.id = uuid5(doc_id, version_no, seq)`（用命名空间 UUID 由文档 id、版本号、序号派生）可作版本载体。
 2. **授权变更 → `authz_snapshot` 变化**：转岗、部门移动、ACLGrant（显式授权）变更 → `grant_version` 自增 → 旧授权快照 key 不命中；命中后仍要复核 `decide()`。公开资料（Truto、CloudsPress、TianPan）一致强调：**「稍旧的内容可以接受，稍旧的授权绝不可接受」**，因此授权决策要么每次实时重算，要么把权限变更当作一等 CDC 事件驱动失效，绝不缓存一个「已放行」的断言。
 3. **模型切换 → 命名空间变化**：换 embedding 模型/版本、换生成模型/版本、换 rerank 档，用 `CACHE_VERSION`（缓存版本前缀）或命名空间切换，旧向量/旧答案「不可达」、自然过期；**旧向量与新向量不可比较**，必须全量重算，不能混用（ExplainX、Adarsh M、BitTide 均指出此点）。
 
@@ -165,7 +165,7 @@ authz_snapshot = hash(role, department_id, department_path,
 
 ### A4. 分层缓存与三大经典故障
 
-分层（与 `docs/async-upload.md:121-131` 的三层进度通道同构，但职责不同）：
+分层（与 `docs/architecture/async-upload.md:121-131` 的三层进度通道同构，但职责不同）：
 
 - **L1 进程内 LRU（最近最少使用）**：最快、零网络；**重启即清空**，只放可重建的派生数据；必须设容量上限与 LRU 淘汰，不能无限增长。
 - **L2 Redis / 持久化缓存**：跨进程共享、可设 TTL；本项目 `REDIS_CACHE_DB=0`（`config.py:45`）为缓存库，compose 配 `noeviction`（`docker-compose.yml:43`）→ **内存满时写入失败而非静默淘汰**，因此容量上限与淘汰策略要落在应用侧，不能指望 Redis 自动腾挪。
@@ -200,7 +200,7 @@ authz_snapshot = hash(role, department_id, department_path,
 3. **禁止把 `comparable=false` 的离线评估结果当质量基线**：这是本项目 `eval/` 的阻断口径（见 C8），缓存命中不能绕过质量闸门，也不得用一次缓存加速的演示结果冒充可比较的质量结论。
 4. **禁止把 TTL 当权限控制**：TTL 是陈旧度上限，不是授权边界；权限变更必须即时失效。
 5. 禁止缓存被中止的流、拒绝/鉴权失败、临时错误、个性化敏感数据为共享条目；不要把「未找到」和「暂时不可用」混为同一负缓存。
-6. 禁止在 `noeviction` 三分库上用 `FLUSHALL` 做失效（`docs/org-model-change-plan.md:349`），只做按前缀的定向失效；否则会打断 Celery 在途任务。
+6. 禁止在 `noeviction` 三分库上用 `FLUSHALL` 做失效（`docs/architecture/org-model-change-plan.md:349`），只做按前缀的定向失效；否则会打断 Celery 在途任务。
 
 ---
 
@@ -222,7 +222,7 @@ authz_snapshot = hash(role, department_id, department_path,
 
 启动顺序建议：**先连真值层 → 跑自检 → 出报告 → 再放行流量**。自检项：
 
-1. **孤儿任务检测与重新入队**：扫 `documents.status IN ('queued','analyzing')`（`db.py:55`）且心跳/lease（租约）超时的记录，用**幂等键**重新入队；这是本项目最明确的真实风险——这类任务重启后无人重跑会**永久卡住**。`docs/async-upload.md:186` 已有口径：`acks_late`（晚确认）+ beat 每 5 分钟扫 `heartbeat_at < 15min`（心跳停更）重投。
+1. **孤儿任务检测与重新入队**：扫 `documents.status IN ('queued','analyzing')`（`db.py:55`）且心跳/lease（租约）超时的记录，用**幂等键**重新入队；这是本项目最明确的真实风险——这类任务重启后无人重跑会**永久卡住**。`docs/architecture/async-upload.md:186` 已有口径：`acks_late`（晚确认）+ beat 每 5 分钟扫 `heartbeat_at < 15min`（心跳停更）重投。
 2. **软删与向量对账**：删文档先 PG 软删 → 异步清 Milvus → 标记 chunks 软删 → 每日/启动时按 `chunk_id` 差集清孤儿（`async-upload.md:192`）；目标是清理**幽灵向量**（文档已删但向量仍可命中）。
 3. **缓存过期条目清理**：启动时按 `data_version` / 模型命名空间 / `authz_snapshot` 做惰性或批量失效；`chunk_embeddings` 目前无 TTL、无容量上限（`db.py:152`），需补「模型命名空间变更即失效」与容量上限，否则换模型后旧向量永久残留。
 4. **配置默认值补齐**：`_seed()`（`db.py:358`）已有幂等种入（只在缺失时插入、不覆盖 admin 修改），策略/开关的默认值补齐照此模式；**绝不覆盖用户已改值**。
@@ -281,7 +281,7 @@ authz_snapshot = hash(role, department_id, department_path,
 
 1. **「重启后限流窗口清零会不会被打爆？」**——会，但要分层答：`_WINDOWS`（`observability.py:180`）是进程内滑动窗口，重启清零意味着短时间内计数从头开始，理论上存在突发流量穿透窗口的风险；但本项目 `rate_rules`（`db.py:201`）规则落库、且这是**演示替身**，生产应换 Redis 令牌桶/滑动窗口 + 网关层限流，使计数跨重启连续。要点是承认风险、给出「规则持久化 + 计数外置」的方向，而不是说「没事」。
 2. **「缓存 key 为什么要带模型名？」**——不同 embedding/生成模型对应不同向量空间与输出口径，旧向量与新向量**不可比较**；不带模型名会在模型升级后复用旧向量/旧答案，产生「串模型」与静默质量下降。换模型要走命名空间切换 + 全量重算，不能混用（A2/A3）。
-3. **「进度放 Redis 挂了怎么办？」**——`docs/async-upload.md` 的口径：PG 是状态真值、Redis 只是实时通道（pub/sub 推送 + 快速快照，`progress-snapshot` TTL 24h）；Redis 挂了 SSE 降级 2s 轮询 PG、入库任务不受影响，进度可从 `ingest_jobs` / `batch_uploads` 重建，绝不把 Redis 当真值。
+3. **「进度放 Redis 挂了怎么办？」**——`docs/architecture/async-upload.md` 的口径：PG 是状态真值、Redis 只是实时通道（pub/sub 推送 + 快速快照，`progress-snapshot` TTL 24h）；Redis 挂了 SSE 降级 2s 轮询 PG、入库任务不受影响，进度可从 `ingest_jobs` / `batch_uploads` 重建，绝不把 Redis 当真值。
 4. **「怎么证明重启没有丢状态？」**——不能靠口头，要靠 B6 的恢复报告 + 三组可复现对比：同一 query 答案与引用不变、孤儿/幽灵向量计数归零、连重启两次幂等；再加 `SIGKILL` 中途故障演练，测恢复路径而非只测优雅关闭。
 5. **「缓存击穿、穿透、雪崩区别与解法？」**——见 A4 表：穿透（查不存在）用布隆过滤器 + 空值短 TTL；击穿（单热点过期）用互斥重建 / 逻辑过期；雪崩（大面积同时过期）用 TTL 抖动 + 多级缓存 + 限流熔断。
 6. **「只靠 TTL 做失效够不够？」**——不够（A3）：TTL 是陈旧度上限而非正确性边界，删除/授权撤销/模型切换都要求即时或版本感知失效。
@@ -313,7 +313,7 @@ authz_snapshot = hash(role, department_id, department_path,
 `backend/app/integrations/redis_client.py:3-4,25-26` 的 `tenant_key(tenant_id, ...)` 仍是旧 tenant（租户）前缀，而 `org-model-change-plan.md:162,269` 已改为**静态 `ORG_NAMESPACE`（组织命名空间）+ 授权快照**。该文件是【只设计】骨架，本期不落地缓存，但建议在设计层标注「切缓存 key 前先替换前缀口径、严禁 `FLUSHALL`、只做定向失效」（`:349`），避免两套命名空间并存。
 
 **C7【已具备基础】分层缓存与真值口径直接沿用，不另立。**
-`docs/async-upload.md:121-131` 的三层进度通道（PG 真值 / Redis 快照 / pub/sub 实时）、`config.py:45-47` 三分库、`docker-compose.yml:43` 的 `noeviction` + AOF 已把「缓存不写真值、可从 PG 重建、内存满写失败有降级」讲清楚。本报告 A4/B 的建议都建立在这套口径之上，**不新增真值源、不改编排**。
+`docs/architecture/async-upload.md:121-131` 的三层进度通道（PG 真值 / Redis 快照 / pub/sub 实时）、`config.py:45-47` 三分库、`docker-compose.yml:43` 的 `noeviction` + AOF 已把「缓存不写真值、可从 PG 重建、内存满写失败有降级」讲清楚。本报告 A4/B 的建议都建立在这套口径之上，**不新增真值源、不改编排**。
 
 ### C8 与既有口径如何共存（逐项对齐，不重新定义）
 

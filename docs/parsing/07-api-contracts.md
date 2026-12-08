@@ -31,7 +31,7 @@
 python -m parsing.vision_probe
 ```
 
-**教训已写进 `docs/HARNESS.md`（Y16 / Y20）**：报「有问题」或「全绿」之前先证伪自己；
+**教训已写进 `docs/conventions/HARNESS.md`（Y16 / Y20）**：报「有问题」或「全绿」之前先证伪自己；
 能力判定要用结构化元数据与实测，不能用命名启发式。
 
 ---
@@ -136,7 +136,7 @@ compose 的 `parser` 服务通过 `environment` 注入 `DISCOVERY_*` 与 `PARSIN
 1. 在 `.env` 填 `PARSING_OCR_*` → `available()` 变 `True`，前端三级可用性卡从「未接通」变「可用」。
 2. 按真实响应实现 `OcrApiStrategy._call()`，把文本 / 坐标 / 置信度映射成统一的 `ParseResult`。
 3. 补一份**带脱敏响应样本**的契约文档，替换本文 §3 对应的 `__TBC__` 槽位（只改本文，不回改 `eval/` 冻结对象）。
-4. 用真实语料跑解析轨迹，按命中率调整 `PARSING_CONFIDENCE_MIN` / `PARSING_OCR_TEXT_CHARS_MIN` / `PARSING_VISION_ESCALATION_RATIO`，把调整前后对照写进 `docs/CHANGELOG.md` 新增条目。
+4. 用真实语料跑解析轨迹，按命中率调整 `PARSING_CONFIDENCE_MIN` / `PARSING_OCR_TEXT_CHARS_MIN` / `PARSING_VISION_ESCALATION_RATIO`，把调整前后对照写进 `docs/archive/CHANGELOG.md` 新增条目。
 5. 补单测：mock 外部响应，断言 `level=ocr_api` 且 `degraded=None`；`PARSING_OFFLINE=1` 时断言零请求。
 
 ---

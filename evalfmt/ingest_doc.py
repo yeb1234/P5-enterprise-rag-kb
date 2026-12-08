@@ -6,7 +6,7 @@
 `rag.analyze_document`——链路是**同一段代码**，脱敏、分块、embedding 都没绕开。
 
 用法：
-    python evalfmt/ingest_doc.py docs/troubleshooting.md --replace --verify "LangSmith 为什么不上报"
+    python evalfmt/ingest_doc.py docs/runbook/troubleshooting.md --replace --verify "LangSmith 为什么不上报"
 """
 from __future__ import annotations
 

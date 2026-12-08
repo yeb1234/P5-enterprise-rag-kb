@@ -82,7 +82,7 @@
 
 | 提问 | 标准回答 |
 |---|---|
-| 「接了真实 API 会怎样？」 | 需要先消解 26 项 blocking 的 `__TBC__` 契约字段、确认权限与配额、跑首轮基线、评审冻结阈值；门槛和步骤在 `docs/evaluation-plan.md`。当前 `real_api` 档位被明确阻断。 |
+| 「接了真实 API 会怎样？」 | 需要先消解 26 项 blocking 的 `__TBC__` 契约字段、确认权限与配额、跑首轮基线、评审冻结阈值；门槛和步骤在 `docs/quality/evaluation-plan.md`。当前 `real_api` 档位被明确阻断。 |
 | 「14 个对象改一个会怎样？」 | 必须新建版本并写 8 项变更记录；`config_snapshot_hash` 和 `code_hash` 会变，`run_id` 也随之变化，不会覆盖历史结果。 |
 | 「为什么 `NOT_COMPARABLE`？」 | 占位 embedding 无语义能力、质量阈值全为 `null`、基线未建立；冻结前一律不判 PASS。 |
 | 「两端对齐指什么？」 | 演示侧 `demo/out/demo_run_result.json` 与验证侧 `eval/results/` 的 manifest / summary / records 逐字段一致，明细在[第四部分](04-selftest-and-alignment.md)。 |

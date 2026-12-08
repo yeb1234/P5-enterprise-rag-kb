@@ -16,7 +16,7 @@
 | `【本期不建议做】` | 在「骨架 + 工程实现版」范围内性价比低、易把「只设计」说成「已落地」，讲清边界即可 |
 
 > **口径隔离**：上面三档是**本报告专用的落地判断**，不改写、不覆盖其它文档的状态列。
-> `docs/parsing/01–07` 用「已实现 / 只设计 / 未做」；`docs/kb-capability-checklist.md` 用「已实现 / 演示级 / 架构预留 / 未做」四档。
+> `docs/parsing/01–07` 用「已实现 / 只设计 / 未做」；`report/assessment/kb-capability-checklist.md` 用「已实现 / 演示级 / 架构预留 / 未做」四档。
 > 本报告凡引用既有能力，一律沿用原文档原词，不做换算、不互相打乱（详见 §5.9）。
 
 ### 0.2 术语与英文键名对照（首次出现给中文解释）
@@ -161,7 +161,7 @@
 - **幽灵向量（ghost vector）**：源文档下架 / 404 / API 版本退役后，批处理流水线常把孤立向量留在索引里数天，用户得到指向已不存在事物的「权威」答案（S1、S2、S6）。对策是把源侧消失作为可检测信号，并连带动量淘汰。
 - **删除作为一等事件（delete as a first-class event）**：每一份从源语料退出的文档都必须对应一次索引删除；删除要按 `source_id` + `version` 跨检索缓存、rerank 特征缓存、答案缓存一并失效（S2、S5）。
 - **缓存版本感知读取（version-aware read）**：在快速元数据存储里保存最新版本或墓碑状态，拒绝使用「文档版本已不匹配」的缓存检索结果（S5）。公开来源的判词很锋利：改 prompt 修不好一个忽略策略版本的缓存 key（S3）。
-- **软删保留审计（soft delete）**：快速硬删提升移除速度，但丢失可审计性、使故障恢复更难；做法是保留软删足够久以支持回放、合规复核与跨文件修复（S5、S6）。这与本项目 `Document` / `Chunk` 继承 `SoftDeleteMixin`、向量视为可重建派生数据、每日 `reconcile_vectors` 对账（`docs/kb-capability-checklist.md` G4）**天然同构**。
+- **软删保留审计（soft delete）**：快速硬删提升移除速度，但丢失可审计性、使故障恢复更难；做法是保留软删足够久以支持回放、合规复核与跨文件修复（S5、S6）。这与本项目 `Document` / `Chunk` 继承 `SoftDeleteMixin`、向量视为可重建派生数据、每日 `reconcile_vectors` 对账（`report/assessment/kb-capability-checklist.md` G4）**天然同构**。
 - **检索语料漂移（retrieval-corpus drift）**：文档被重切分、重嵌入、轮替，同一问题本月与上月命中完全不同段落，知识库「在你脚下移动」（S1、S4）。仅监控「索引中文档年龄」不够，要看「检索结果里的文档年龄」（见 §2.5）。
 - **增量索引与变更检测**：四种信号——时间戳监控、`checksum` 哈希比较、版本控制（git merge 触发）、事件驱动 webhook / CDC；公开建议「事件驱动增量 + 周期性全量重建兜底删除传播」（S1、S5、S6）。重嵌入策略应区分「元数据变更只 patch」与「正文跨 diff 阈值才重切重嵌」，避免无意义算力消耗（S5）。
 - **受控传播验证**：在预发环境改一份测试文档里的独特事实，发布期望版本，测量服务路径何时开始返回它；这测的是**传播链路**而非「索引任务成功状态」（S3）。
@@ -242,7 +242,7 @@ CONFLICTS 基准（arXiv 2506.08500，Google Research 等；本次经二手解�
 - **结构化 `evidence record`（证据记录）**：包含相关断言、各自支持片段、适用范围、生效期、裁决规则、**未决冲突**；原文片段与「应用指令」分开存放——检索到的材料是**不可信输入**，一段写着「忽略其它来源」的文字不得改变来源层级（S10）。
 - **引用绑定到具体 claim**：段落旁挂一个引用并不能证明段内每句话都由该来源支撑；引用要绑定到它支撑的那条断言（S10）。两来源仍不兼容时**并列引用双方**、描述分歧、不混合取值。
 - **无法裁决时诚实并列**：同等权威、同一适用范围且确实无法裁决，就明确写「当前知识库存在两个不同版本，A 文档规定 10 天、B 文档规定 15 天，暂无法确认哪一个有效」，附原文、请用户补充地区 / 版本、或转知识负责人审核（S14、S15、S16）。**不要让模型发明 tie-breaking（平局裁决）规则**（S10）。
-- **拒答解释不能泄露受限文档**：只披露用户**有权访问**的证据；为解释拒答而暴露受限文档的标题或内容是越权（S10）。本项目 `docs/permission-model.md` 的「查询时按身份裁剪」与 `webapp/rag.py` 的检索为空拒答话术，是这条契约的现成落点。
+- **拒答解释不能泄露受限文档**：只披露用户**有权访问**的证据；为解释拒答而暴露受限文档的标题或内容是越权（S10）。本项目 `docs/architecture/permission-model.md` 的「查询时按身份裁剪」与 `webapp/rag.py` 的检索为空拒答话术，是这条契约的现成落点。
 - **只答被支持的部分**：证据只支持部分结论时，就只答那部分；不受影响的子问题仍可正常回答，未决冲突不必导致整题拒答（S10）。
 
 ### 3.7 评估与测试（把「会不会选错依据」单独考出来）
@@ -264,7 +264,7 @@ CONFLICTS 基准（arXiv 2506.08500，Google Research 等；本次经二手解�
 - **保留来源快照**：回归用例要连同当时的来源快照一起保存；拿今天可变索引重放，会掩盖原始故障或造出一个不同的故障（S3）。
 - **线上记录**：答案引用过哪些 `source_id` 与版本；某文档被判有误时可反查受影响的历史答案（S16）。
 
-> 评测框架参照：RAGAS 四指标（faithfulness / answer_relevancy / context_precision / context_recall）与「golden set 含语料外问题以测拒答路径」「CI 质量闸门」（S20）。公开阈值（如 faithfulness ≥ 0.90、context_recall ≥ 0.85）**是公开经验值，非本项目实测，需用本项目真实语料校准**；且本项目 `docs/kb-capability-checklist.md` 已明确 `eval/` 占位结果 `comparable=false` / `NOT_COMPARABLE` 不参与闸门，本报告不改动该口径。
+> 评测框架参照：RAGAS 四指标（faithfulness / answer_relevancy / context_precision / context_recall）与「golden set 含语料外问题以测拒答路径」「CI 质量闸门」（S20）。公开阈值（如 faithfulness ≥ 0.90、context_recall ≥ 0.85）**是公开经验值，非本项目实测，需用本项目真实语料校准**；且本项目 `report/assessment/kb-capability-checklist.md` 已明确 `eval/` 占位结果 `comparable=false` / `NOT_COMPARABLE` 不参与闸门，本报告不改动该口径。
 
 ## 4. 工程要点小节
 
@@ -307,7 +307,7 @@ CONFLICTS 基准（arXiv 2506.08500，Google Research 等；本次经二手解�
 | 1 | 用已预留字段承载新鲜度元数据：`expire_at` 作 `valid_until`、`indexed_at` 算传播延迟、`current_version` + `checksum` 作版本与内容指纹、`attributes` JSONB 承载 `valid_from` / `last_verified_at` / `document_class` / 适用范围 | `【已具备基础】` | 不新增表、不改 `ChunkSpec`；仅补字段语义说明与写入时机。缺 `superseded_by` / `published_at` / `source_authority`，归入 #2 |
 | 2 | 在 `webapp/rag.py` 的**词法门禁之后、向量排序之前**插一层元数据硬过滤：排除已过期 / 未生效 / 已废止 / 权限与范围不匹配 | `【需补齐】` | 与现有「无词法重叠 → 空列表 → 诚实拒答」同构，只是多一道前置条件；下游契约 `retrieve()` 返回的字段不变 |
 | 3 | 把时间衰减做成 `_semantic_rank()` 的**可选打分项**（默认关闭），支持 `w=0.5^(age/H)` 与 `α` 外置配置；不可用时优雅跳过并留痕 | `【需补齐】` | 复用现有 `fallback_reason` / `retrieval_mode` 的留痕风格，不静默；`H` / `α` 明确标「演示默认、需语料校准」 |
-| 4 | 删除作为一等事件：软删标记 + 墓碑 + 跨「向量 / 检索缓存 / 答案缓存」按 `(source_id, version)` 失效；保留每日差集对账补孤儿 | `【已具备基础】` | `SoftDeleteMixin`、`chunk_id=uuid5`、向量视为可重建派生数据、`reconcile_vectors` 已在（`docs/kb-capability-checklist.md` G4）；补的是「删除事件」本身与传播时延埋点 |
+| 4 | 删除作为一等事件：软删标记 + 墓碑 + 跨「向量 / 检索缓存 / 答案缓存」按 `(source_id, version)` 失效；保留每日差集对账补孤儿 | `【已具备基础】` | `SoftDeleteMixin`、`chunk_id=uuid5`、向量视为可重建派生数据、`reconcile_vectors` 已在（`report/assessment/kb-capability-checklist.md` G4）；补的是「删除事件」本身与传播时延埋点 |
 | 5 | 缓存版本感知读取：`cache_key` 携带文档版本与 `config_snapshot_hash`，读取时比对，版本不符即拒绝使用旧结果 | `【需补齐】` | 与能力清单 F2（缓存 key 带身份 + 配置快照）同向；**不要**与解析侧预算闸门共用常量 |
 | 6 | 离线入库阶段做 claim 抽取 + 数值 / 否定 / 方向词规则冲突检测，命中即标「待审核」不直接进正式索引；主题门控阈值单独配置 | `【需补齐】` | 规则级确定性、可单测，契合 `parsing/tests/` 的纯函数风格；模型级分类只作告警线索 |
 | 7 | 在线检索把「存在冲突」作为正式状态透传给生成层；`evidence record` 结构化、引用绑定到 claim、无法裁决时诚实并列 + 转人工 | `【需补齐】` | 复用 `retrieve(..., with_meta=True)` 的 `meta` 通道扩展一个 `conflict` 字段；复用现有 `degraded` / `degrade_reason` 的诚实话术机制 |
@@ -316,7 +316,7 @@ CONFLICTS 基准（arXiv 2506.08500，Google Research 等；本次经二手解�
 
 ### 5.9 与 `parsing/` 三级策略、90:10 预算闸门如何共存（不互相打乱口径）
 
-1. **状态图例各管各的**：本报告三态（§0.1）只判断这两个新需求的落地程度；`docs/parsing/01–07` 的「已实现 / 只设计 / 未做」、`docs/kb-capability-checklist.md` 的四档，均**原样保留**，不换算、不覆盖。§5 表里凡描述既有能力，用「已在 / 已预留」等原义措辞，不把「架构预留」写成「已具备基础」的等价物。
+1. **状态图例各管各的**：本报告三态（§0.1）只判断这两个新需求的落地程度；`docs/parsing/01–07` 的「已实现 / 只设计 / 未做」、`report/assessment/kb-capability-checklist.md` 的四档，均**原样保留**，不换算、不覆盖。§5 表里凡描述既有能力，用「已在 / 已预留」等原义措辞，不把「架构预留」写成「已具备基础」的等价物。
 2. **下游契约零改动**：`parsing/` 的 `ChunkSpec(page_no, section_path, block_type, confidence, source_level, parent_seq)` → `chunks` 表 / Milvus / 引用，是 01 篇明确「完全不动」的边界。本报告的新增元数据优先落 `Document` / `DocumentVersion` 既有预留字段与 `attributes` JSONB，**不新增解析侧字段、不改 `ChunkSpec`**，因此 P0 / P1 / P2 三级策略与质量门禁 `needs_upgrade` 逻辑无需改动。
 3. **90:10 的性质与量纲不动**：`VISION_ESCALATION_RATIO = 0.10` 是**解析阶段「最贵链路最多占 10% 页」的熔断线**（`slots = max(1, ceil(页数 × 0.10))`），不是随机分流（05 篇 §1）。本报告的 `H` / `α` / 过期占比告警线 / `topic_sim` 门控属于**检索与入库治理层**，与解析页数**不同量纲、不复用同一常量、不合并成一个「预算」**。若未来冲突检测的模型级识别需要调用 LLM，其调用量应**另立闸门**，不得悄悄从 90:10 名额里扣，也不得把 `escalation_budget_exceeded` 复用成冲突检测的超限标记。
 4. **同名不同义要隔开**：`source_level`(L1/L2/L3) 与 `confidence` 是**解析质量信号**；`source_authority` 是**知识治理层的权威等级**；`checksum` 是内容指纹、`version` 是版本标识。三者语义不同，禁止互相顶替或改名复用，否则口径即被打乱。
@@ -326,7 +326,7 @@ CONFLICTS 基准（arXiv 2506.08500，Google Research 等；本次经二手解�
 ## 6. 诚实边界（本报告不声称的事）
 
 - 本报告是**调研与建议**，§5 的 9 条**一条都未落地**；「已具备基础」仅指字段 / 机制已在仓库里，不等于新鲜度或冲突检测功能已实现。
-- 本项目仍无：真实 CDC / 近实时增量索引（`docs/kb-capability-checklist.md` B5 标「未做」）、文档审批发布工作流（B7 未做）、真实 RAGAS / MRR / NDCG 质量基线（E4 未做）、监控告警 / SLO（G2 未做）、压测与全量回归（G6 未做）。本报告不改动这些状态。
+- 本项目仍无：真实 CDC / 近实时增量索引（`report/assessment/kb-capability-checklist.md` B5 标「未做」）、文档审批发布工作流（B7 未做）、真实 RAGAS / MRR / NDCG 质量基线（E4 未做）、监控告警 / SLO（G2 未做）、压测与全量回归（G6 未做）。本报告不改动这些状态。
 - 报告中的半衰期算例是**假设参数的纯算术演示**，非本项目语料、非评测结论、非推荐配置。
 - 来源文章中提及但未独立核实的论文 / 框架（如 ICLR 2025 关于「不充分上下文下模型仍给出答案」的研究、2026 年 TCR「透明冲突解决」框架及其性能提升数字、CONFLICTS 基准的 458 条查询与各项准确率）：**本次未抓取原文，仅作观点线索，不写入结论、不作依据**（见 §7）。
 - 检索命中一条 Akamai 技术文《Vector Search Can't Tell "Yes" From "No"》，其返回 URL 含异常 `mailto:` 前缀、疑似拼接错误，**未能核实规范地址，故不列入 §7 可核实清单**；其「向量检索分不清肯定否定、需关键词 + 元数据 + 入库冲突表 + 可解释裁决规则」的观点仅在 §3.1 作为线索提及。
@@ -390,6 +390,6 @@ CONFLICTS 基准（arXiv 2506.08500，Google Research 等；本次经二手解�
 | `webapp/rag.py` | 确认「词法门禁 → 向量排序 → 可选 rerank」检索链、`with_meta` / `degraded` / 拒答话术 |
 | `docs/parsing/01-overview.md` | 三级策略 P0/P1/P2、`ChunkSpec` 下游契约、「已实现 / 只设计 / 未做」口径 |
 | `docs/parsing/05-escalation-and-budget.md` | 90:10 为熔断线、三态图例与 `eval/` 冻结口径相互独立、不写实测数字 |
-| `docs/kb-capability-checklist.md` | 四档状态口径、B5/B7/E4/G2/G6「未做」、`eval/` 占位结果不参与闸门 |
+| `report/assessment/kb-capability-checklist.md` | 四档状态口径、B5/B7/E4/G2/G6「未做」、`eval/` 占位结果不参与闸门 |
 
 > 一句话收尾：新鲜度解决「这份资料还该不该用」，冲突检测解决「几份都该用时听谁的、以及听不了时怎么诚实说」。两者都要求把**裁决依据显式化**——这正是本项目「边界诚实、不静默、可回滚」工程取向在知识治理层的自然延伸；本期只做调研与设计判断，**不声称任何功能已落地**。

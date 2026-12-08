@@ -23,6 +23,11 @@ def test_set_many_persists_and_validates():
     settings.set_many({"local_llm_model": settings.DEFAULTS["local_llm_model"]})
 
 
+def test_deepseek_model_cannot_switch_to_pro():
+    with pytest.raises(ValueError):
+        settings.set_many({"deepseek_model": "deepseek-v4-pro"})
+
+
 def test_get_llm_selection(monkeypatch):
     monkeypatch.setattr(settings, "get_all",
                         lambda: {**settings.DEFAULTS, "llm_provider": "offline"})

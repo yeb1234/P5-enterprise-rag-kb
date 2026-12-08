@@ -15,14 +15,14 @@ docs(cases): 14 个真实缺陷案例集 + 图文教学页 + PR 记录
 
 - docs/case-studies.md：14 条案例（现象/根因/修法/排障问法/证据），按安全·确定性·配额并发·工程分组
 - interview/cases.html：九节点数据流向图 + 故障点标注 + 类型分布 + 可展开案例卡 + 评审三层讲法 + 自测清单
-- docs/git-pr-log.md：PR #1-#6 记录，并说明为何用分支快照而非改写历史
+- report/git-pr-log.md：PR #1-#6 记录，并说明为何用分支快照而非改写历史
 - index/journey 导航加「故障案例」入口
 
 ## 变更规模
 
 ```
 docs/case-studies.md   | 353 +++++++++++++++++++++++++++++++++++++++++++++
- docs/git-pr-log.md     |  56 ++++++++
+ report/git-pr-log.md     |  56 ++++++++
  interview/cases.html   | 377 +++++++++++++++++++++++++++++++++++++++++++++++++
  interview/index.html   |   1 +
  interview/journey.html |   1 +
@@ -33,7 +33,7 @@ docs/case-studies.md   | 353 +++++++++++++++++++++++++++++++++++++++++++++
 
 ```
 A	docs/case-studies.md
-A	docs/git-pr-log.md
+A	report/git-pr-log.md
 A	interview/cases.html
 M	interview/index.html
 M	interview/journey.html

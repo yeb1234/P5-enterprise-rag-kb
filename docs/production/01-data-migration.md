@@ -10,7 +10,8 @@
 > PG 建表与迁移脚本 **已实现且已在本机真 PG 上跑通**（2026-11-15，PG 16-alpine，
 > `--apply` 903 行、逐表比对 20/20 一致、时间戳逐字节相同）；**Milvus 向量迁移已实测**
 > （真 Milvus 2.5.10 standalone，83 条向量、幽灵 0 / 漏迁 0、20/20 回查命中自己、权限 expr 收窄生效）；
-> Celery 映射 **只设计**（`backend/` 有 13 个任务骨架，`webapp/` 仍是进程内队列）。
+> Celery 解析队列 **已落地**（2026-11-30：`webapp/queue.py` 以 Celery + Redis 为主、不通时降级 inline），
+> `backend/` 那 13 个任务骨架仍只是骨架。
 > 本文不编造任何「迁移耗时」「QPS 提升」数字。**没跑过的一律标「未验证」。**
 
 ---
@@ -216,7 +217,7 @@ Milvus 的 `upsert` 内部是 delete + insert，所以重跑一次后 `num_entit
 
 ## 6. Celery 映射：进程内队列换真队列
 
-`webapp/queue.py` 是**进程内 `deque` + 单 worker 协程**，重启即丢（这是刻意的，见 `docs/async-upload.md`）。
+`webapp/queue.py` 是**进程内 `deque` + 单 worker 协程**，重启即丢（这是刻意的，见 `docs/architecture/async-upload.md`）。
 `backend/app/tasks/ingest.py` 是 Celery 版本骨架，**13 个任务**：
 
 | 阶段 | 任务名 | 作用 |
@@ -526,7 +527,7 @@ python scripts/verify_infra.py \
 
 **诚实边界**：`--apply` 已在真 PG 上跑通（903 行 / 20 表一致 / 时间逐字节对齐），
 向量迁移也已在真 Milvus 上跑通（83 条 / 幽灵 0 / 漏迁 0 / 回查 20-20 命中 / expr 收窄生效）。
-但 **Celery 映射只设计未实现**，**影子读双跑未做**（需应用侧改造），
+但 **Celery 映射只落了 `webapp` 这一侧（v1.7.0），`backend/` 的 13 个任务骨架仍未接**，**影子读双跑未做**（需应用侧改造），
 **`webapp/rag.py` 主链路仍从 PG 的 `chunk_embeddings` 文本列读向量、没有真正切到 Milvus 召回**。
 **说清楚哪一步没做，比把设计说成实现更值钱。**
 

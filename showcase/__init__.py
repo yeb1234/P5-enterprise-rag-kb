@@ -13,6 +13,6 @@ from __future__ import annotations
 SHOWCASE_VERSION = "0.1.0-showcase"
 SCHEMA_VERSION_INGEST = "showcase-ingest@1.0"
 SCHEMA_VERSION_MANIFEST = "showcase-manifest@1.0"
-DEFAULT_PORT = 8767
+DEFAULT_PORT = 12405
 # 与 parsing/server.py::MAX_BYTES 对齐（8 MiB）
 MAX_BYTES = 8 * 1024 * 1024

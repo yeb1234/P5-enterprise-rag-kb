@@ -32,6 +32,7 @@ PRICE_NOTE = "单价为演示估算值，非供应商报价；上线前必须用
 PRICES: dict[str, dict] = {
     "default": {"in": 0.004, "out": 0.012, "label": "通用（估算）"},
     "minimax-m3": {"in": 0.002, "out": 0.008, "label": "minimax-m3（估算）"},
+    "deepseek-flash": {"in": 0.004, "out": 0.012, "label": "DeepSeek V4.1 Flash（估算）"},
     "deepseek-v4.1-flash-1017": {"in": 0.004, "out": 0.012, "label": "DeepSeek V4.1 Flash（估算）"},
     "kimi-k2.6": {"in": 0.004, "out": 0.016, "label": "kimi-k2.6（估算）"},
     "BAAI/bge-m3": {"in": 0.0005, "out": 0.0, "label": "bge-m3 embedding（估算）"},

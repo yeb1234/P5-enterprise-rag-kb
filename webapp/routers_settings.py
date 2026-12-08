@@ -107,15 +107,15 @@ def test_provider(body: ProviderTest, _: dict = Depends(require_admin)):
                             "message": "DeepSeek 官方渠道已选中，但 .env 里 DEEPSEEK_API_KEY 为空（当前请求会降级为离线占位）",
                             "detail": {"api_key_configured": False}}
                 r = providers.test_llm(
-                    cfg["deepseek_base_url"],
-                    cfg["deepseek_model"],
+                    providers.DEEPSEEK_OFFICIAL_BASE_URL,
+                    providers.DEEPSEEK_FLASH_MODEL,
                     key,
-                    thinking_disabled=low,
-                    send_thinking=False,
+                    thinking_disabled=True,
+                    send_thinking=True,
                 )
                 note = "（该模型只返回推理过程，正文为空）" if r.get("reasoning_only") else ""
                 return {"ok": True,
-                        "message": (f"DeepSeek 官方可用（{r['latency_ms']} ms，模型 {cfg['deepseek_model']}"
+                        "message": (f"DeepSeek 官方可用（{r['latency_ms']} ms，模型 {providers.DEEPSEEK_FLASH_MODEL}"
                                     f"，{r.get('low_thinking_evidence', '')}）{note}"),
                         "detail": r}
             return {"ok": True, "message": "当前为离线占位，无需连接"}

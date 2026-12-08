@@ -25,7 +25,7 @@
     # 3) 指定源/目标
     python scripts/legacy/import_legacy_sqlite.py --apply \
       --sqlite .data/webapp/app.db \
-      --pg-dsn postgresql://kb:kb_demo_only@127.0.0.1:5432/kb
+      --pg-dsn postgresql://kb:kb_demo_only@127.0.0.1:12505/kb
 
 注意：
 - 本脚本**不迁 `chunk_embeddings.vec` 到 Milvus**，只保留 PG 元数据；向量迁移见
@@ -225,7 +225,7 @@ def apply(sqlite_path: Path, dsn: str, batch: int, truncate: bool,
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="SQLite → PostgreSQL 迁移")
     ap.add_argument("--sqlite", default=".data/webapp/app.db")
-    ap.add_argument("--pg-dsn", default="postgresql://kb:kb_demo_only@127.0.0.1:5432/kb")
+    ap.add_argument("--pg-dsn", default="postgresql://kb:kb_demo_only@127.0.0.1:12505/kb")
     ap.add_argument("--batch", type=int, default=500)
     ap.add_argument("--truncate", action="store_true", help="先清空目标表（危险）")
     ap.add_argument("--apply", action="store_true", help="真正写入；不加则为 dry-run")

@@ -25,6 +25,32 @@ const S = {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- 全站公共展示 helper（各页直接复用，不要重复实现） ---------- */
+// uiState(kind, title, desc, actionsHtml, compact) → .state-block HTML 字符串
+// kind: empty | loading | error；actionsHtml 为可选的按钮 HTML 片段；
+// compact=true 时渲染面板内二级空态（行内紧凑、左对齐、小图标）。
+function uiState(kind, title, desc, actionsHtml, compact) {
+  const k = ['empty', 'loading', 'error'].includes(kind) ? kind : 'empty';
+  const cls = (k === 'loading' ? ' is-loading' : k === 'error' ? ' is-error' : '') + (compact ? ' compact' : '');
+  const ico = k === 'loading' ? '<span class="spinner" aria-hidden="true"></span>'
+    : k === 'error' ? '!' : '◫';
+  const text = (title || desc)
+    ? `<div class="st-text">` +
+      (title ? `<div class="st-title">${esc(title)}</div>` : '') +
+      (desc ? `<div class="st-desc">${esc(desc)}</div>` : '') + `</div>`
+    : '';
+  return `<div class="state-block${cls}">` +
+    `<div class="st-ico">${ico}</div>` + text +
+    (actionsHtml ? `<div class="st-actions">${actionsHtml}</div>` : '') +
+    `</div>`;
+}
+// uiBadge(text, tone) → .badge HTML 字符串；tone: gray|blue|green|amber|red|purple
+function uiBadge(text, tone) {
+  const tones = ['gray', 'blue', 'green', 'amber', 'red', 'purple'];
+  const c = tones.includes(tone) ? tone : 'gray';
+  return `<span class="badge badge-${c}">${esc(text)}</span>`;
+}
 const fmtSize = (b) => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
 const fmtTime = (s) => (s || '').replace('T', ' ').replace('Z', '');
 
@@ -227,7 +253,7 @@ function switchView(view) {
 }
 function refreshCurrentView() { const l = LOADERS[S.view]; if (l) l(); }
 
-/* 双向导航：解析工作台（showcase，默认 8767）。
+/* 双向导航：解析工作台（showcase，宿主端口 12405）。
  * 用 <a> 同标签跳转，避免内嵌预览面板拦截 window.open；
  * 这里只按当前环境修正 href：本机回环按 hostname 拼，其余保留默认或环境变量覆盖。 */
 function syncShowcaseLink() {
@@ -235,7 +261,7 @@ function syncShowcaseLink() {
   if (!a) return;
   const host = location.hostname;
   const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '';
-  if (isLoopback) a.href = location.protocol + '//' + host + ':8767';
+  if (isLoopback) a.href = location.protocol + '//' + host + ':12405';
   else if (window.WEBAPP_SHOWCASE_URL) a.href = window.WEBAPP_SHOWCASE_URL;
 }
 function openShowcase() {
@@ -341,12 +367,14 @@ function renderBanners(r) {
 async function refreshDocs(silent) {
   try {
     const docs = await api('/api/docs');
-    renderDocs(docs);
+    S.docsCache = docs;
     S.needDocPoll = docs.some(d => d.status === 'queued' || d.status === 'analyzing');
     $('stat-docs').textContent = docs.length;
     $('stat-ready').textContent = docs.filter(d => d.status === 'ready').length;
     $('stat-chunks').textContent = docs.reduce((a, d) => a + (d.chunk_count || 0), 0);
     $('stat-error').textContent = docs.filter(d => d.status === 'error').length;
+    $('stat-queue').textContent = docs.filter(d => d.status === 'queued' || d.status === 'analyzing').length;
+    renderDocs(docs);
   } catch (e) { if (!silent && e.message !== 'unauthorized') toast('读取文档失败：' + e.message, 'err'); }
 }
 
@@ -354,28 +382,84 @@ const DOC_BADGE = {
   queued: ['badge-amber', '排队中'], analyzing: ['badge-blue', '分析中'],
   ready: ['badge-green', '已就绪'], error: ['badge-red', '降级/失败'],
 };
+const DOC_FILTER = { q: '', status: '', type: '' };
+function docExt(d) {
+  const f = d.filename || '';
+  const dot = f.lastIndexOf('.');
+  return dot >= 0 ? f.slice(dot + 1).toLowerCase() : '';
+}
+function docsFilterSync() {
+  DOC_FILTER.q = ($('docs-q').value || '').trim().toLowerCase();
+  DOC_FILTER.status = $('docs-status').value;
+  DOC_FILTER.type = $('docs-type').value;
+  renderDocs(S.docsCache || []);
+}
+function clearDocsFilter() {
+  $('docs-q').value = ''; $('docs-status').value = ''; $('docs-type').value = '';
+  DOC_FILTER.q = ''; DOC_FILTER.status = ''; DOC_FILTER.type = '';
+  renderDocs(S.docsCache || []);
+}
 function renderDocs(docs) {
-  if (!docs.length) {
-    $('docs-table').innerHTML = `<div class="empty-state"><div class="big">▤</div>${esc(t('还没有文档，先上传一份或点击「生成示例说明书」。'))}</div>`;
+  const all = docs && docs.length ? docs : (S.docsCache || []);
+  const box = $('docs-table');
+  if (!all.length) {
+    box.innerHTML = uiState('empty', t('还没有文档'), t('先上传一份，或点击「生成示例说明书」。'),
+      `<button class="btn btn-sm btn-primary" onclick="seedSample()">${esc(t('生成示例说明书'))}</button>`);
     return;
   }
-  const rows = docs.map(d => {
+  const typeSel = $('docs-type');
+  const exts = Array.from(new Set(all.map(docExt).filter(Boolean))).sort();
+  typeSel.innerHTML = `<option value="">全部类型</option>` +
+    exts.map(x => `<option value="${esc(x)}">${esc(x.toUpperCase())}</option>`).join('');
+  typeSel.value = DOC_FILTER.type;
+
+  const q = DOC_FILTER.q;
+  const filtered = all.filter(d => {
+    if (DOC_FILTER.status && d.status !== DOC_FILTER.status) return false;
+    if (DOC_FILTER.type && docExt(d) !== DOC_FILTER.type) return false;
+    if (q && !(d.filename || '').toLowerCase().includes(q)) return false;
+    return true;
+  });
+  $('docs-count').textContent = t('显示 {n} / {m}', { n: filtered.length, m: all.length });
+
+  if (!filtered.length) {
+    box.innerHTML = uiState('empty', t('当前筛选没有匹配'), t('调整关键词或筛选条件，或清空筛选后重试。'),
+      `<button class="btn btn-sm" onclick="clearDocsFilter()">${esc(t('清空筛选'))}</button>`);
+    return;
+  }
+
+  const rows = filtered.map(d => {
     const [cls, label] = DOC_BADGE[d.status] || ['badge-gray', d.status];
-    let note = '';
-    if (d.status === 'queued') note = `<div class="progress-mini"><i style="width:12%"></i></div>`;
-    if (d.status === 'analyzing') note = `<div class="progress-mini"><i style="width:62%"></i></div>`;
-    if (d.status === 'error') note = `<div class="small" style="color:var(--danger);max-width:340px">${esc(d.error_msg)}</div>`;
+    const ext = docExt(d) || '—';
+    let stateCell = `<span class="badge ${cls}">${esc(t(label))}</span>`;
+    if (d.status === 'queued') stateCell += `<div class="progress-mini"><i style="width:12%"></i></div>`;
+    if (d.status === 'analyzing') stateCell += `<div class="progress-mini"><i style="width:62%"></i></div>`;
+    if (d.status === 'error') {
+      const reason = d.error_msg || t('未返回失败原因');
+      stateCell += `<div class="doc-error-reason"><span class="badge badge-gray">${esc(t('演示级'))}</span><span>${esc(reason)}</span></div>`;
+    }
+    const retryBtn = d.status === 'error'
+      ? `<button class="btn btn-sm btn-retry" onclick="retryDoc('${esc(d.id)}')">${esc(t('重试'))} · ${esc(t('演示级'))}</button>` : '';
     return `<tr>
-      <td><div class="file-cell"><span class="file-ico">${esc((d.filename.split('.').pop() || 'T').slice(0, 3).toUpperCase())}</span>
+      <td><div class="file-cell"><span class="file-ico">${esc(ext.slice(0, 3).toUpperCase())}</span>
         <div class="file-name" title="${esc(d.filename)}">${esc(d.filename)}</div></div></td>
+      <td class="small muted">${esc(ext.toUpperCase())}</td>
       <td class="small muted">${fmtSize(d.size_bytes)}</td>
-      <td><span class="badge ${cls}">${label}</span>${note}</td>
+      <td>${stateCell}</td>
       <td class="small">${esc(t('{n} 块', { n: d.chunk_count }))}</td>
       <td class="small muted">${esc(fmtTime(d.created_at))}</td>
-      <td><button class="btn btn-sm btn-danger" data-i18n="删除" onclick="removeDoc('${esc(d.id)}')">${esc(t('删除'))}</button></td>
+      <td class="doc-actions">${retryBtn}<button class="btn btn-sm btn-danger" onclick="removeDoc('${esc(d.id)}')">${esc(t('删除'))}</button></td>
     </tr>`;
   }).join('');
-  $('docs-table').innerHTML = `<table><thead><tr><th>${esc(t('文件名'))}</th><th>${esc(t('大小'))}</th><th>${esc(t('状态'))}</th><th>${esc(t('分块'))}</th><th>${esc(t('上传时间'))}</th><th>${esc(t('操作'))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+
+  box.innerHTML = `<div class="table-wrap"><table><thead><tr>
+    <th>${esc(t('文件名'))}</th><th>${esc(t('类型'))}</th><th>${esc(t('大小'))}</th><th>${esc(t('状态'))}</th>
+    <th>${esc(t('分块'))}</th><th>${esc(t('上传时间'))}</th><th>${esc(t('操作'))}</th>
+  </tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+async function retryDoc(id) {
+  toast(t('后端未提供单文档重试接口：请删除后重新上传（演示级入口）'), 'warn');
 }
 
 async function handleFiles(files) {
@@ -440,12 +524,65 @@ async function autoLoginAdmin() {
 
 /* ---------------- Chat：流式 + 断线续传 ---------------- */
 function newConversation() {
+  if (S.streaming) { toast('正在生成回答，请稍候', 'warn'); return; }
   S.conversationId = '';
-  S.msgCount = 0; S.badcaseCount = 0;
-  $('chat-log').innerHTML = `<div class="msg bot"><div class="m-avatar">KB</div><div class="msg-body">
-    <div class="msg-name">${esc(t('知识库助手'))}</div><div class="bubble">${t('你好，我是知识库问答助手。请先到「文档管理」上传说明书，然后向我提问；回答会以流式逐字输出。<br/><br/>若知识库没有命中，我会明确告知，不会编造内容。')}</div></div></div>`;
+  S.msgCount = 0; S.badcaseCount = 0; S.stickChat = true;
+  $('chat-log').innerHTML = `<div class="chat-empty">
+    <div class="empty-mark">KB</div>
+    <span class="kpi-eyebrow">${esc(t('知识库助手'))}</span>
+    <h3>${esc(t('先问一个具体问题'))}</h3>
+    <p>${esc(t('我会先检索已入库文档，再组织回答；没有命中时会明确说明。'))}</p>
+    <div class="empty-prompts">
+      <div class="empty-label">${esc(t('试试这些问题'))}</div>
+      <button class="empty-prompt" data-q="如何给设备配网？" onclick="askSuggestion(this)"><span>${esc(t('如何给设备配网？'))}</span><span>→</span></button>
+      <button class="empty-prompt" data-q="badcase 谁能查看？" onclick="askSuggestion(this)"><span>${esc(t('badcase 谁能查看？'))}</span><span>→</span></button>
+      <button class="empty-prompt" data-q="设备点检的标准流程是什么？" onclick="askSuggestion(this)"><span>${esc(t('设备点检的标准流程是什么？'))}</span><span>→</span></button>
+    </div>
+  </div>`;
   $('conv-id').textContent = t('尚未开始');
+  $('chat-status-text').textContent = t('就绪 · Enter 发送，Shift+Enter 换行');
+  $('chat-status').classList.remove('is-busy', 'is-error');
+  setConvActive();
   updateConvStats();
+}
+function askSuggestion(btn) {
+  const q = btn.getAttribute('data-q') || btn.textContent.trim();
+  $('chat-q').value = q;
+  sendChat();
+}
+function paragraphsToHtml(text) {
+  return text.split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => {
+    const body = esc(p).replace(/\n/g, '<br>');
+    return /^（演示为离线占位生成/.test(p) ? `<p class="answer-note">${body}</p>` : `<p>${body}</p>`;
+  }).join('');
+}
+function formatAnswerHtml(text) {
+  if (!text) return '';
+  const hit = text.search(/【参考\s*\d+/);
+  const main = hit > 0 ? text.slice(0, hit).trim() : (hit < 0 ? text.trim() : '');
+  const refs = hit >= 0 ? text.slice(hit).trim() : '';
+  let html = paragraphsToHtml(main);
+  if (refs) {
+    const blocks = refs.split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
+    const items = blocks.map(block => {
+      const m = block.match(/^【参考\s*(\d+)\s*·\s*([^】]+)】/);
+      if (!m) return `<p>${esc(block).replace(/\n/g, '<br>')}</p>`;
+      const body = block.slice(m[0].length).trim();
+      const expand = body.length > 180 ? `<button class="ref-toggle" onclick="toggleAnswerRef(this)">${esc(t('展开全文'))}</button>` : '';
+      return `<section class="answer-ref"><div class="answer-ref-head"><span>${esc(t('参考'))} ${esc(m[1])}</span><b>${esc(m[2])}</b></div><p>${esc(body).replace(/\n/g, '<br>')}</p>${expand}</section>`;
+    }).join('');
+    const substantial = main.replace(/\s/g, '').length >= 120;
+    html += substantial
+      ? `<details class="answer-evidence"><summary>${esc(t('回答引用的原文摘录'))}</summary><div class="answer-evidence-body">${items}</div></details>`
+      : `<div class="answer-ref-list"><div class="answer-ref-lead">${esc(t('本次回答以检索原文为依据：'))}</div>${items}</div>`;
+  }
+  return html;
+}
+function toggleAnswerRef(btn) {
+  const p = btn.previousElementSibling;
+  if (!p) return;
+  const open = p.classList.toggle('open');
+  btn.textContent = t(open ? '收起' : '展开全文');
 }
 function updateConvStats() {
   $('conv-msgs').textContent = S.msgCount;
@@ -526,6 +663,8 @@ async function sendChat() {
   $('chat-q').value = '';
   S.streaming = true;
   $('chat-send').disabled = true;
+  const empty = $('chat-log').querySelector('.chat-empty');
+  if (empty) empty.remove();
   const userMsg = appendMsg('user', q);
   S.msgCount++;
   const bot = appendMsg('bot', '');
@@ -535,7 +674,16 @@ async function sendChat() {
   let resumeFrom = 0, retries = 0, finished = false, degrade = false, reason = '', convId = S.conversationId;
   let authExpired = false;
   let lastSources = [];
-  const setStatus = (t) => { $('chat-status').innerHTML = t; $('conv-conn').textContent = t.replace(/<[^>]+>/g, ''); };
+  const setStatus = (t) => {
+    const el = $('chat-status-text');
+    if (el) el.innerHTML = t; else $('chat-status').innerHTML = t;
+    const box = $('chat-status');
+    if (box) {
+      box.classList.toggle('is-busy', /检索|续传|生成|正在/.test(t));
+      box.classList.toggle('is-error', /中断|异常|过期|用尽/.test(t));
+    }
+    $('conv-conn').textContent = t.replace(/<[^>]+>/g, '');
+  };
 
   while (retries <= 3 && !finished) {
     try {
@@ -630,6 +778,11 @@ async function sendChat() {
   const cursor = bot.bubble.querySelector('.cursor-blink');
   if (cursor) cursor.remove();
   const answer = bot.bubble.textContent;
+  if (answer.trim()) {
+    bot.bubble.innerHTML = formatAnswerHtml(answer);
+    bot.bubble.classList.add('formatted');
+    keepBubbleInView(bot.bubble);
+  }
   if (degrade) {
     const d = document.createElement('div');
     d.className = 'degrade-note';
@@ -687,7 +840,11 @@ function renderSources(container, sources) {
       <div class="sc-snippet">${esc((s.snippet || '').replace(/\s+/g, ' ').trim())}…</div>
     </div>`;
   }).join('');
-  container.innerHTML = `<div class="sources"><div class="sources-title">${esc(t('引用来源（{n} 条）· 点击查看原文', { n: sources.length }))}</div><div class="source-list">${cards}</div></div>`;
+  const title = esc(t('引用来源（{n} 条）', { n: sources.length }));
+  const body = `<div class="source-list">${cards}</div>`;
+  container.innerHTML = sources.length > 2
+    ? `<details class="sources sources-fold"><summary class="sources-title">${title}</summary>${body}</details>`
+    : `<div class="sources"><div class="sources-title">${title}</div>${body}</div>`;
 }
 
 function openSourceFromKey(k) {
@@ -714,15 +871,47 @@ async function loadConversations() {
   if (!box) return;
   try {
     const list = await api('/api/chat/conversations');
+    $('conv-count').textContent = list.length;
     if (!list.length) { box.innerHTML = '<div class="muted small">还没有历史会话</div>'; return; }
     box.innerHTML = list.map(c => {
       const key = storeModalData(c);
-      return `<div class="conv-item" onclick="openConversation('${key}')">
+      return `<div class="conv-item" data-conv="${esc(c.conversation_id)}" data-q="${esc(c.first_question || '')}" onclick="openConversation('${key}')">
         <div class="conv-q">${esc((c.first_question || '').slice(0, 38))}${(c.first_question || '').length > 38 ? '…' : ''}</div>
         <div class="conv-sub small muted">${esc(fmtTime(c.last_at))} · ${esc(t(c.has_sources ? '{n} 条 · 含来源' : '{n} 条', { n: c.msg_count }))}</div>
       </div>`;
     }).join('');
+    setConvActive();
+    filterConversations();
   } catch (_) { /* 静默：历史列表不影响当前问答 */ }
+}
+
+function setConvActive() {
+  const cid = S.conversationId || '';
+  document.querySelectorAll('#conv-list .conv-item').forEach(el => {
+    el.classList.toggle('active', !!cid && el.getAttribute('data-conv') === cid);
+  });
+}
+
+function filterConversations() {
+  const box = $('conv-list');
+  if (!box) return;
+  const kw = ($('conv-search')?.value || '').trim().toLowerCase();
+  let shown = 0;
+  box.querySelectorAll('.conv-item').forEach(el => {
+    const hit = !kw || (el.getAttribute('data-q') || '').toLowerCase().includes(kw);
+    el.classList.toggle('hidden', !hit);
+    if (hit) shown++;
+  });
+  let empty = box.querySelector('.conv-empty');
+  if (!shown) {
+    if (!empty) {
+      empty = document.createElement('div');
+      empty.className = 'muted small conv-empty';
+      empty.textContent = t('没有匹配的历史问题');
+      box.appendChild(empty);
+    }
+    empty.classList.remove('hidden');
+  } else if (empty) empty.classList.add('hidden');
 }
 
 function openConversation(key) {
@@ -737,15 +926,33 @@ async function loadHistory(convId) {
     $('conv-id').textContent = convId.slice(0, 8) + '…';
     S.msgCount = 0; S.badcaseCount = 0;
     $('chat-log').innerHTML = '';
-    for (const m of (r.messages || [])) {
+    const msgs = r.messages || [];
+    for (let i = 0; i < msgs.length; i++) {
+      const m = msgs[i];
       const node = appendMsg(m.role, m.content);
+      if (m.role === 'assistant' && m.content) {
+        node.bubble.innerHTML = formatAnswerHtml(m.content);
+        node.bubble.classList.add('formatted');
+      }
       if (m.role === 'assistant' && m.sources) {
         const sc = document.createElement('div');
         node.body.appendChild(sc);
         renderSources(sc, m.sources);
       }
+      if (m.role === 'assistant' && m.content) {
+        const q = i > 0 ? (msgs[i - 1].content || '') : '';
+        const bcKey = storeModalData({ q, answer: m.content });
+        const tools = document.createElement('div');
+        tools.className = 'msg-tools';
+        tools.innerHTML = `<button class="btn btn-sm" data-i18n="标记为 badcase" onclick="openBadcaseFromKey('${bcKey}')">${esc(t('标记为 badcase'))}</button>
+          ${m.created_at ? `<span class="muted small">${esc(fmtTime(m.created_at))}</span>` : ''}`;
+        node.body.appendChild(tools);
+      }
       S.msgCount++;
     }
+    S.stickChat = false;
+    $('chat-log').scrollTop = 0;
+    setConvActive();
     updateConvStats();
     toast('已载入历史会话（含来源追溯）', 'ok');
   } catch (e) { toast('载入历史失败：' + e.message, 'err'); }
@@ -819,11 +1026,16 @@ async function loadAdmin() {
     S.evalTasks = await api('/api/eval-tasks');
     fillTaskSelect();
   } catch (_) { }
+  $('admin-stats').innerHTML = uiState('loading', '正在读取完成度…', '', '', true);
+  $('task-cards').innerHTML = uiState('loading', '', '', '', true);
   try {
     const c = await api('/api/admin/completion');
     renderStats(c.overall);
     renderTaskCards(c.tasks);
-  } catch (e) { toast('读取完成度失败：' + e.message, 'err'); }
+  } catch (e) {
+    $('admin-stats').innerHTML = uiState('error', '读取完成度失败', e.message, '<button class="btn btn-sm" onclick="loadAdmin()">重试</button>', true);
+    $('task-cards').innerHTML = '';
+  }
   await loadBadcases();
 }
 
@@ -831,18 +1043,21 @@ const TASK_BADGE = { draft: ['badge-gray', '草稿'], running: ['badge-blue', '�
 function renderStats(o) {
   const rate = (o.completion_rate * 100).toFixed(1) + '%';
   $('admin-stats').innerHTML = `
-    <div class="card stat"><div class="label">任务总数（目标样本）</div><div class="value">${o.target_total}</div><div class="foot">全部评估任务合计</div></div>
-    <div class="card stat"><div class="label">已完成</div><div class="value" style="color:var(--success)">${o.completed_total}</div><div class="foot">已采集 badcase 数</div></div>
-    <div class="card stat"><div class="label">待处理</div><div class="value" style="color:var(--warn)">${o.pending_total}</div><div class="foot">目标 − 已完成</div></div>
-    <div class="card stat"><div class="label">整体完成率</div><div class="value" style="color:var(--primary)">${rate}</div><div class="progress-mini"><i style="width:${Math.min(100, o.completion_rate * 100)}%"></i></div></div>`;
+    <div class="metric"><div class="m-label">任务总数（目标样本）</div><div class="m-value">${o.target_total}</div><div class="m-hint">全部评估任务合计目标样本</div></div>
+    <div class="metric"><div class="m-label">已完成</div><div class="m-value" style="color:var(--success)">${o.completed_total}</div><div class="m-hint">计入目标的样本数；超额采集不重复计入</div></div>
+    <div class="metric"><div class="m-label">待处理</div><div class="m-value" style="color:var(--warn)">${o.pending_total}</div><div class="m-hint">目标 − 已完成</div></div>
+    <div class="metric"><div class="m-label">整体完成率</div><div class="m-value" style="color:var(--primary)">${rate}</div><div class="m-hint">按各任务目标样本数加权；明细条数见 badcase 列表</div></div>`;
 }
 function renderTaskCards(tasks) {
-  if (!tasks.length) { $('task-cards').innerHTML = '<div class="card padded muted">暂无评估任务</div>'; return; }
+  if (!tasks || !tasks.length) {
+    $('task-cards').innerHTML = uiState('empty', '暂无评估任务', '在评测中心创建任务后，这里会显示各任务的完成度。', '', true);
+    return;
+  }
   $('task-cards').innerHTML = tasks.map(t => {
     const [cls, label] = TASK_BADGE[t.status] || ['badge-gray', t.status];
     const pct = Math.min(100, t.completion_rate * 100).toFixed(1);
-    return `<div class="card task-card">
-      <div class="tc-head"><b>${esc(t.name)}</b><span class="tc-id">${esc(t.eval_task_id)}</span><span class="badge ${cls}" style="margin-left:auto">${label}</span></div>
+    return `<div class="task-card">
+      <div class="tc-head"><b>${esc(t.name)}</b><span class="tc-id">${esc(t.eval_task_id || t.id)}</span><span class="badge ${cls}" style="margin-left:auto">${label}</span></div>
       <div class="small muted">${esc(t.description || '')}</div>
       <div class="tc-nums">
         <div><span>任务总数</span><b>${t.target_count}</b></div>
@@ -855,11 +1070,21 @@ function renderTaskCards(tasks) {
   }).join('');
 }
 
+let BC_ROWS = [];
+const BC_EXPANDED = new Set();
+
 async function loadBadcases() {
+  $('bc-table').innerHTML = uiState('loading', '正在检索 badcase…', '', '', true);
+  $('bc-count').textContent = '…';
   try {
     const rows = await api('/api/badcases?' + filterQuery());
+    BC_ROWS = rows;
     renderBadcases(rows);
-  } catch (e) { if (e.message !== 'unauthorized') toast('查询 badcase 失败：' + e.message, 'err'); }
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    $('bc-count').textContent = '—';
+    $('bc-table').innerHTML = uiState('error', '查询 badcase 失败', e.message, '<button class="btn btn-sm" onclick="loadBadcases()">重试</button>', true);
+  }
 }
 function resetFilter() {
   ['f-task', 'f-status', 'f-source', 'f-start', 'f-end', 'f-q'].forEach(id => $(id).value = '');
@@ -871,25 +1096,45 @@ const SRC_LABEL = { chat: '问答', manual: '手工', eval: '评测' };
 function renderBadcases(rows) {
   $('bc-count').textContent = t('共 {n} 条记录（当前筛选条件）', { n: rows.length });
   if (!rows.length) {
-    $('bc-table').innerHTML = `<div class="empty-state"><div class="big">◫</div>当前筛选下没有 badcase 记录。<br/><span class="small">去「智能问答」里对一条回答点「标记为 badcase」即可产生数据。</span></div>`;
+    $('bc-table').innerHTML = uiState('empty', '当前筛选下没有 badcase 记录', '去「智能问答」里对一条回答点「标记为 badcase」即可产生数据；也可以放宽上方筛选条件。', '', true);
     return;
   }
   const body = rows.map(r => {
     const [cls, label] = BC_BADGE[r.status] || ['badge-gray', r.status];
     const editKey = storeModalData(r);
-    return `<tr>
+    const open = BC_EXPANDED.has(r.id);
+    return `<tr class="bc-row${open ? ' is-open' : ''}">
+      <td class="bc-toggle"><button class="btn btn-sm bc-expand" onclick="toggleBc('${r.id}')" aria-label="展开详情">${open ? '−' : '+'}</button></td>
       <td class="bc-question truncate" title="${esc(r.question)}">${esc(r.question)}</td>
-      <td class="bc-answer truncate" title="${esc(r.answer)}">${esc(r.answer || '—')}</td>
+      <td class="bc-answer truncate" title="${esc(r.answer || '')}">${esc(r.answer || '—')}</td>
       <td><span class="badge badge-purple">${esc(r.verdict || '未标注')}</span></td>
-      <td class="small truncate" style="max-width:150px" title="${esc(r.issue_desc)}">${esc(r.issue_desc || '—')}</td>
       <td class="small">${esc(SRC_LABEL[r.source] || r.source)}</td>
       <td><span class="badge ${cls}">${label}</span></td>
       <td class="small" style="font-family:ui-monospace,monospace">${esc(r.eval_task_id)}</td>
       <td class="small muted">${esc(fmtTime(r.created_at))}</td>
       <td><button class="btn btn-sm" onclick="openEditFromKey('${editKey}')">处理</button></td>
-    </tr>`;
+    </tr>${open ? bcDetailRow(r) : ''}`;
   }).join('');
-  $('bc-table').innerHTML = `<table><thead><tr><th>原始问题</th><th>模型回答</th><th>判定</th><th>问题说明</th><th>来源</th><th>状态</th><th>关联任务</th><th>时间</th><th>操作</th></tr></thead><tbody>${body}</tbody></table>`;
+  $('bc-table').innerHTML = `<table class="table"><thead><tr><th></th><th>原始问题</th><th>模型回答</th><th>判定</th><th>来源</th><th>状态</th><th>关联任务</th><th>时间</th><th>操作</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+function bcDetailRow(r) {
+  return `<tr class="bc-detail"><td></td><td colspan="8">
+    <div class="bc-detail-grid">
+      <div><span class="dd-k">问题原文</span><div class="dd-v">${esc(r.question)}</div></div>
+      <div><span class="dd-k">模型回答原文</span><div class="dd-v">${esc(r.answer || '—')}</div></div>
+      <div class="dd-meta">
+        <span>关联任务：<code>${esc(r.eval_task_id)}</code></span>
+        <span>来源：${esc(SRC_LABEL[r.source] || r.source)}</span>
+        <span>判定：${esc(r.verdict || '未标注')}</span>
+        <span>说明：${esc(r.issue_desc || '—')}</span>
+        <span>记录人：${esc(r.created_by || '—')}</span>
+        <span>时间：${esc(fmtTime(r.created_at))}</span>
+      </div>
+    </div></td></tr>`;
+}
+function toggleBc(id) {
+  if (BC_EXPANDED.has(id)) BC_EXPANDED.delete(id); else BC_EXPANDED.add(id);
+  renderBadcases(BC_ROWS);
 }
 
 function openEditFromKey(k) {
@@ -941,21 +1186,115 @@ const safeToast = (e) => { if (e.message !== 'unauthorized') toast(e.message, 'e
 async function loadOverview() {
   try {
     const o = await api('/api/overview');
-    const cards = [
-      statCard('文档总数', o.docs.total, o.scope),
-      statCard('已就绪 / 分块', o.docs.ready + ' / ' + o.chunks, '仅 ready 文档参与检索'),
-      statCard('问答会话', o.chat.conversations, o.chat.messages + ' 条消息'),
-      statCard('降级回答', o.chat.degraded, '检索为空，明确拒答', 'var(--warn)'),
-      statCard('badcase 记录', o.badcases, '采集闭环数据量'),
-      statCard('分析队列', o.system.busy ? '处理 ' + o.system.active_count + ' / 排队 ' + o.system.queue_count : '空闲', '并发上限 2'),
-    ];
-    if (o.admin) cards.push(
-      statCard('注册成员', o.admin.user_count, '仅 admin 可见'),
-      statCard('审计记录', o.admin.audit_count, '只追加台账'),
-      statCard('评测完成率', (o.admin.completion_rate * 100).toFixed(1) + '%', o.admin.eval_done + ' / ' + o.admin.eval_target + ' 样本'),
-      statCard('统计范围', '全局', 'admin 视图'),
-    );
-    $('home-stats').innerHTML = cards.join('');
+    const docsTotal = o.docs.total || 0;
+    const readyRate = docsTotal ? Math.round((o.docs.ready / docsTotal) * 100) : 0;
+    const degradedRate = o.chat.conversations
+      ? (o.chat.degraded / o.chat.conversations) * 100 : 0;
+    const avgMessages = o.chat.conversations
+      ? (o.chat.messages / o.chat.conversations).toFixed(1) : '0.0';
+
+    const healthCard = `
+      <article class="health-card">
+        <div class="health-main">
+          <div class="health-head">
+            <span class="kpi-eyebrow">知识库健康度</span>
+            <span class="live-tag">实时</span>
+          </div>
+          <div class="health-ring" style="--val:${readyRate}%">
+            <div class="health-ring-in">
+              <b>${readyRate}<span>%</span></b>
+              <small>文档就绪率</small>
+            </div>
+          </div>
+          <p class="health-caption"><b>${o.docs.ready}</b> / ${docsTotal} 份文档已进入检索，<b>${o.chunks}</b> 个分块可召回。</p>
+          <div class="health-meta">
+            <span>${o.docs.queued} 排队</span>
+            <span>${o.docs.analyzing} 分析中</span>
+            <span class="${o.system.busy ? 'is-warn' : 'is-ok'}">${o.system.busy ? '队列繁忙' : '队列空闲'}</span>
+          </div>
+        </div>
+        <div class="health-grid">
+          <div class="health-tile">
+            <span>文档总量</span>
+            <b>${docsTotal}</b>
+            <em>${o.chunks} 个分块</em>
+          </div>
+          <div class="health-tile">
+            <span>问答会话</span>
+            <b>${o.chat.conversations}</b>
+            <em>${o.chat.messages} 条消息 · ${avgMessages}/会话</em>
+          </div>
+          <div class="health-tile">
+            <span>降级回答</span>
+            <b class="${o.chat.degraded ? 'is-warn' : ''}">${o.chat.degraded}</b>
+            <em>${degradedRate.toFixed(1)}% 会话</em>
+          </div>
+          <div class="health-tile">
+            <span>解析失败</span>
+            <b class="${o.docs.error ? 'is-danger' : ''}">${o.docs.error}</b>
+            <em>${o.docs.error ? '需要处理' : '当前为 0'}</em>
+          </div>
+        </div>
+      </article>`;
+
+    const qualityCard = o.admin ? `
+      <article class="quality-card">
+        <span class="kpi-eyebrow">评测闭环</span>
+        <div class="quality-rate">
+          <b>${o.admin.eval_target ? (o.admin.completion_rate * 100).toFixed(1) : '—'}</b>${o.admin.eval_target ? '<span>%</span>' : ''}
+        </div>
+        <div class="quality-label">评测完成率</div>
+        <div class="quality-bar"><i style="width:${o.admin.eval_target ? Math.min(100, o.admin.completion_rate * 100) : 0}%"></i></div>
+        <div class="quality-meta">
+          <span>${o.admin.eval_target ? `${o.admin.eval_done} / ${o.admin.eval_target} 目标样本` : '暂无评测任务'}</span>
+          <span>${o.badcases} 条 badcase</span>
+        </div>
+        <button class="quality-link" onclick="switchView('eval')">查看评测任务 <span>→</span></button>
+      </article>` : `
+      <article class="quality-card">
+        <span class="kpi-eyebrow">BAD CASE</span>
+        <div class="quality-rate"><b>${o.badcases}</b></div>
+        <div class="quality-label">本人 badcase 记录</div>
+        <div class="quality-meta"><span>仅本人采集</span><span>实时入库</span></div>
+        <button class="quality-link" onclick="switchView('eval')">进入评测中心 <span>→</span></button>
+      </article>`;
+
+    $('home-stats').innerHTML = healthCard + qualityCard;
+
+    const actions = [];
+    if (o.docs.error) actions.push({
+      cls: 'is-danger', n: o.docs.error, unit: '份文档', label: '解析失败',
+      hint: '去任务中心', view: 'tasks'
+    });
+    if (o.chat.degraded) actions.push({
+      cls: 'is-warn', n: o.chat.degraded, unit: '次回答', label: '检索为空后降级',
+      hint: '去智能问答', view: 'chat'
+    });
+    if (o.admin && o.admin.eval_target > o.admin.eval_done) actions.push({
+      cls: 'is-info', n: o.admin.eval_target - o.admin.eval_done, unit: '个样本', label: '评测目标待补齐',
+      hint: '去评测中心', view: 'eval'
+    });
+    $('home-attention').innerHTML = actions.length ? `
+      <div class="attention-card">
+        <div class="attention-copy">
+          <span class="kpi-eyebrow">待办队列</span>
+          <b>需要处理</b>
+          <span>${actions.length} 项异常等待收敛</span>
+        </div>
+        <div class="attention-list">
+          ${actions.map(a => `
+            <button class="attention-item ${a.cls}" onclick="switchView('${a.view}')">
+              <span class="attention-num">${a.n}</span>
+              <span class="attention-label">${a.unit}${a.label}</span>
+              <span class="attention-go">${a.hint} →</span>
+            </button>`).join('')}
+        </div>
+      </div>` : `
+      <div class="attention-card is-clear">
+        <span class="clear-mark">✓</span>
+        <div><b>当前没有待处理异常</b><span>文档、问答与评测队列都在正常区间。</span></div>
+      </div>`;
+
     const shortcuts = [
       ['chat', '智能问答', '流式输出与 badcase 采集'],
       ['docs', '文档管理', '上传、排队、状态'],
@@ -966,40 +1305,68 @@ async function loadOverview() {
     ];
     if (S.user.role === 'admin') shortcuts.splice(4, 0,
       ['admin', '管理后台', '查看 / 导出'], ['audit', '审计日志', '按人回放']);
-    $('home-shortcuts').innerHTML = shortcuts.map(([v, t, d]) =>
-      `<button class="shortcut" onclick="switchView('${v}')"><b>${t}</b><span>${d}</span></button>`).join('');
+    $('home-shortcuts').innerHTML = shortcuts.map(([v, t, d], i) => `
+      <button class="shortcut" onclick="switchView('${v}')">
+        <span class="shortcut-idx">${String(i + 1).padStart(2, '0')}</span>
+        <span class="shortcut-text"><b>${t}</b><span>${d}</span></span>
+        <span class="shortcut-arrow">→</span>
+      </button>`).join('');
+
     $('home-scope').innerHTML = `
       <div class="kv-line"><span>当前账号</span><b>${esc(o.user.username)}（${esc(o.user.role)}）</b></div>
       <div class="kv-line"><span>统计范围</span><b>${esc(o.scope)}</b></div>
-      <div class="kv-line"><span>排队 / 分析中</span><b>${o.docs.queued} / ${o.docs.analyzing}</b></div>
-      <div class="kv-line"><span>失败 / 降级留痕</span><b>${o.docs.error}</b></div>
-      <div class="note-box">每次刷新都从 PostgreSQL 业务表实时聚合，不做预聚合日报；
-        普通用户的统计强制带 owner_id / user_id / created_by 条件，不是把全局数字藏起来而是根本不查。</div>`;
+      <div class="kv-line"><span>数据来源</span><b>PostgreSQL 实时聚合</b></div>
+      ${o.admin ? '<div class="kv-line"><span>评测口径</span><b>关联任务 badcase / 目标样本</b></div>' : ''}
+      <div class="note-box">普通用户统计按 owner 过滤，不是隐藏全局数字，而是不查询。
+        评测完成率按任务封顶后加权，整体不会超过 100%。</div>`;
   } catch (e) { safeToast(e); }
 }
 
 /* ---------- 检索调试 ---------- */
 async function runSearch() {
   const q = $('sq').value.trim();
-  if (!q) { toast('请输入检索词', 'warn'); return; }
+  if (!q) { toast(t('请输入检索词'), 'warn'); return; }
+  const btn = $('sq-btn');
+  if (btn) btn.disabled = true;
+  $('search-hits').innerHTML = uiState('loading', t('正在召回…'), t('按关键词重叠打分，只扫 ready 文档的分块。'));
   try {
     const r = await api('/api/search/preview?q=' + encodeURIComponent(q));
-    $('search-meta').innerHTML = `
-      <div class="kv-line"><span>分词（演示口径）</span><b>${esc((r.terms || []).join(' / ') || '—')}</b></div>
-      <div class="kv-line"><span>已索引 / 可召回分块</span><b>${r.indexed_chunks} / ${r.eligible_chunks}</b></div>
-      <div class="kv-line"><span>命中 / top_k</span><b>${r.hit_count} / ${r.top_k}</b></div>
-      <div class="kv-line"><span>降级判定</span><b>${r.degraded ? '<span style="color:var(--warn)">retrieval_empty · 拒答不编造</span>' : '正常生成'}</b></div>
-      <div class="kv-line"><span>前置权限过滤</span><b class="small">${esc(r.permission_filter)}</b></div>
-      <div class="kv-line"><span>重排 / 生成</span><b class="small">${esc(r.rerank)} · ${esc(r.generator)}</b></div>`;
+    // 顶部口径条：检索后由提示行展开为实测数字，全部来自接口返回
+    $('search-meta-hint').classList.add('hidden');
+    $('search-meta').classList.remove('hidden');
+    const scores = (r.hits || []).map(h => Number(h.score) || 0);
+    $('sm-hits').textContent = r.hit_count;
+    $('sm-top').textContent = scores.length ? Math.max(...scores).toFixed(3) : '—';
+    $('sm-pool').textContent = `${r.eligible_chunks} / ${r.indexed_chunks}`;
+    $('sm-degrade').innerHTML = r.degraded
+      ? uiBadge(t('retrieval_empty · 拒答不编造'), 'red')
+      : uiBadge(t('正常生成'), 'green');
     renderRoutes(r);
     if (!r.hits.length) {
-      $('search-hits').innerHTML = '<div class="empty-state"><div class="big">◫</div>没有命中任何分块 —— 这正是 chat 页触发降级的条件。</div>';
+      $('search-hits').innerHTML = uiState('error', t('没有命中任何分块'),
+        t('这正是问答页触发降级的条件：检索为空时拒答、不编造。分词：{terms}。', { terms: (r.terms || []).join(' / ') || '—' }),
+        `<button class="btn btn-sm" onclick="runSearch()">${esc(t('换个词重试'))}</button>`);
       return;
     }
-    $('search-hits').innerHTML = '<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>文档</th><th>来源</th><th>分块 / 分数</th><th>片段</th></tr></thead><tbody>' +
-      r.hits.map((h, i) => `<tr><td>${i + 1}</td><td>${esc(h.doc_title)}</td><td>${routeBadges(h.routes)}</td><td><span class="badge badge-blue">#${h.idx}</span> · <b>${h.score}</b></td><td class="small">${esc(h.snippet)}…</td></tr>`).join('') +
-      '</tbody></table></div>';
-  } catch (e) { safeToast(e); }
+    $('search-hits').innerHTML = '<div class="source-list">' +
+      r.hits.map((h, i) => `
+        <div class="source-card">
+          <div class="sc-head">
+            <span class="sc-idx">${i + 1}</span>
+            <b class="sc-title">${esc(h.doc_title)}</b>
+            ${uiBadge(t('ready'), 'green')}
+            ${routeBadges(h.routes)}
+          </div>
+          <div class="sc-meta">
+            <span class="badge badge-blue">${esc(t('分块'))} #${h.idx}</span>
+            <span class="badge badge-gray">${esc(t('分数'))} ${h.score}</span>
+          </div>
+          <div class="sc-snippet">${esc(h.snippet)}…</div>
+        </div>`).join('') + '</div>';
+  } catch (e) {
+    $('search-hits').innerHTML = uiState('error', t('召回失败'), e.message || String(e));
+    safeToast(e);
+  } finally { if (btn) btn.disabled = false; }
 }
 
 /* ---------- 三路取证：每一路的状态与证据 ---------- */
@@ -1052,9 +1419,13 @@ function renderRoutes(r) {
   graphBox.classList.add('hidden'); wikiBox.classList.add('hidden');
   if (!fusion) {
     const v = routes.vector || {};
-    $('search-routes').innerHTML = v.status === 'ok'
-      ? esc(t('只开了向量检索（从原文里找证据）。打开图谱检索或 LLM Wiki 后，这里显示每一路的状态与融合结果。'))
-      : esc(t('检索结果为空：') + (ROUTE_STATUS[v.status] || v.status || ''));
+    if (v.status === 'ok') {
+      $('search-routes').innerHTML = uiState('empty', t('仅向量检索已开启'),
+        t('从原文分块里找证据；打开图谱检索或 LLM Wiki 后，这里显示每一路的状态、图谱线索与 Wiki 证据。'), null, true);
+    } else {
+      $('search-routes').innerHTML = uiState('error', t('检索结果为空'),
+        t('状态：{status}。空召回会在问答页触发降级，拒答不编造。', { status: ROUTE_STATUS[v.status] || v.status || '—' }));
+    }
     return;
   }
   // 路名整词进字典：不能写成 t('向量') + '检索'，英文模式下会拼出「Vector检索」这种中英混排
@@ -1082,39 +1453,56 @@ function renderRoutes(r) {
  *           文件名 / 邮箱 / 完整用户名仅 admin（scope=full, details[]）可见。
  * 不再依赖 /api/system/busy 的 filename（该接口已对普通用户裁剪 active/queued）。 */
 async function loadTasks() {
+  const statsEl = $('task-stats'), queueEl = $('task-queue');
+  if (!statsEl.dataset.ready) {
+    statsEl.innerHTML = uiState('loading', '', '', '', true);
+    queueEl.innerHTML = uiState('loading', '', '', '', true);
+  }
   try {
     const [q, docs] = await Promise.all([api('/api/system/queue'), api('/api/docs')]);
     const isAdmin = !!(S.user && S.user.role === 'admin');
 
-    // 1) 统计卡片 4 个
-    $('task-stats').innerHTML = [
-      statCard('处理中', q.active_count, '并发上限 2'),
-      statCard('排队中', q.queue_count, '超出并发闸', 'var(--warn)'),
-      statCard('涉及用户', q.user_count, '仅显示聚合'),
-      statCard('涉及部门', q.department_count, '按部门标签'),
-    ].join('');
+    // 1) 顶部口径条：排队 / 分析中来自队列真值，已就绪 / 失败来自自己的 documents.status
+    const ready = docs.filter(d => d.status === 'ready').length;
+    const error = docs.filter(d => d.status === 'error').length;
+    const statItems = [
+      ['排队中', q.queue_count, '超出并发闸'],
+      ['分析中', q.active_count, '并发上限 2'],
+      ['已就绪', ready, '自己的文档'],
+      ['失败', error, '自己的文档'],
+    ];
+    statsEl.innerHTML = statItems.map(([label, value, hint]) =>
+      `<div class="meta-item"><span>${esc(t(label))}</span><b>${value == null ? '—' : value}</b><span class="muted small">${esc(t(hint))}</span></div>`).join('');
+    statsEl.dataset.ready = '1';
 
     // 2) 当前队列：状态 + 后端 message + note；绝不渲染 busy.active/queued 的文件名
-    $('task-queue').innerHTML = (q.total_pending > 0)
-      ? `<div class="kv-line"><span>状态</span><b>${esc(q.busy ? '繁忙' : '空闲')}</b></div>
-         <div class="kv-line"><span>积压合计</span><b>${q.total_pending}（处理 ${q.active_count} · 排队 ${q.queue_count}）</b></div>
-         <div class="note-box">${esc(q.message || '')}${q.note ? '<br/>' + esc(q.note) : ''}</div>`
-      : `<div class="empty-state"><div class="big">◫</div>系统空闲，可即时分析。<br/><span class="small">${esc(q.note || '')}</span></div>`;
+    if ((q.total_pending || 0) > 0) {
+      queueEl.innerHTML = `
+        <div class="kv-line"><span>${esc(t('状态'))}</span><b>${esc(q.busy ? t('繁忙') : t('空闲'))}</b></div>
+        <div class="kv-line"><span>${esc(t('积压合计'))}</span><b>${q.total_pending}（${esc(t('处理'))} ${q.active_count} · ${esc(t('排队'))} ${q.queue_count}）</b></div>
+        <p class="note">${esc(q.message || '')}${q.note ? '<br/>' + esc(q.note) : ''}</p>`;
+    } else {
+      queueEl.innerHTML = uiState('empty', t('系统空闲，可即时分析'), q.note || '', '', true);
+    }
 
     // 3) 按用户积压（后端已按 total 降序）
     const bu = q.by_user || [];
     $('task-by-user').innerHTML = bu.length
-      ? '<table class="table"><thead><tr><th>部门</th><th>用户</th><th>处理中</th><th>排队</th><th>合计</th></tr></thead><tbody>' +
+      ? '<table class="table"><thead><tr>' +
+        [t('部门'), t('用户'), t('处理中'), t('排队'), t('合计')].map(h => `<th>${esc(h)}</th>`).join('') +
+        '</tr></thead><tbody>' +
         bu.map(x => `<tr><td>${esc(x.department)}</td><td><b>${esc(x.username)}</b><div class="small muted">${esc(x.user_id_short)}</div></td><td>${x.active}</td><td>${x.queued}</td><td><b>${x.total}</b></td></tr>`).join('') +
-        '</tbody></table><p class="muted small" style="margin:8px 0 0">' +
-        (isAdmin ? '管理员可见完整用户名与文件名明细。' : '普通用户只看到部门与用户短码，文件名 / 邮箱不可见。') + '</p>'
-      : '<div class="empty-state"><div class="big">◫</div>暂无积压任务。</div>';
+        '</tbody></table><p class="note" style="margin-top:10px">' +
+        (isAdmin ? t('管理员可见完整用户名与文件名明细。') : t('普通用户只看到部门与用户短码，文件名 / 邮箱不可见。')) + '</p>'
+      : uiState('empty', t('暂无积压任务'), '', '', true);
 
-    // 4) 按部门：department_count > 1 时才显示（单部门意义不大）
+    // 4) 按部门：仅管理员区块
     const bd = q.by_department || [];
-    if ((q.department_count || 0) > 1 && bd.length) {
+    if (isAdmin && bd.length) {
       $('task-by-dept-card').classList.remove('hidden');
-      $('task-by-dept').innerHTML = '<table class="table"><thead><tr><th>部门</th><th>处理中</th><th>排队</th><th>合计</th></tr></thead><tbody>' +
+      $('task-by-dept').innerHTML = '<table class="table"><thead><tr>' +
+        [t('部门'), t('处理中'), t('排队'), t('合计')].map(h => `<th>${esc(h)}</th>`).join('') +
+        '</tr></thead><tbody>' +
         bd.map(x => `<tr><td>${esc(x.department)}</td><td>${x.active}</td><td>${x.queued}</td><td><b>${x.total}</b></td></tr>`).join('') +
         '</tbody></table>';
     } else {
@@ -1126,7 +1514,9 @@ async function loadTasks() {
     const det = q.details || [];
     if (q.scope === 'full' && det.length) {
       $('task-details-card').classList.remove('hidden');
-      $('task-details').innerHTML = '<table class="table"><thead><tr><th>文档</th><th>状态</th><th>大小</th><th>提交时间</th><th>部门</th><th>用户</th></tr></thead><tbody>' +
+      $('task-details').innerHTML = '<table class="table"><thead><tr>' +
+        [t('文档'), t('状态'), t('大小'), t('提交时间'), t('部门'), t('用户')].map(h => `<th>${esc(h)}</th>`).join('') +
+        '</tr></thead><tbody>' +
         det.map(d => {
           const [c, l] = DOC_BADGE[d.status] || ['badge-gray', d.status];
           return `<tr><td>${esc(d.filename)}</td><td><span class="badge ${c}">${l}</span></td>` +
@@ -1141,36 +1531,74 @@ async function loadTasks() {
     // 6) 最近文档状态（/api/docs 只含自己的文档，保持不变）
     const recent = docs.slice(0, 8);
     $('task-docs').innerHTML = recent.length
-      ? '<table class="table"><thead><tr><th>文档</th><th>状态</th><th>分块</th><th>说明 / 时间</th></tr></thead><tbody>' +
+      ? '<table class="table"><thead><tr>' +
+        [t('文档'), t('状态'), t('分块'), t('说明 / 时间')].map(h => `<th>${esc(h)}</th>`).join('') +
+        '</tr></thead><tbody>' +
         recent.map(d => {
           const [c, l] = DOC_BADGE[d.status] || ['badge-gray', d.status];
           return `<tr><td>${esc(d.filename)}</td><td><span class="badge ${c}">${l}</span></td><td>${d.chunk_count}</td><td class="small">${esc(d.error_msg || fmtTime(d.updated_at))}</td></tr>`;
         }).join('') + '</tbody></table>'
-      : '<div class="empty-state"><div class="big">◫</div>暂无文档，去「文档管理」上传。</div>';
-  } catch (e) { safeToast(e); }
+      : uiState('empty', t('暂无文档'), t('去「文档管理」上传。'), '', true);
+  } catch (e) {
+    safeToast(e);
+    queueEl.innerHTML = uiState('error', t('队列读取失败'), e.message,
+      `<button class="btn btn-sm" onclick="loadTasks()">${esc(t('重试'))}</button>`, true);
+  }
 }
 
 /* ---------- 评测中心 ---------- */
 async function loadEval() {
+  const box = $('eval-objects');
+  box.innerHTML = uiState('loading', '', '', '', true);
+  let r;
   try {
-    const r = await api('/api/eval/objects');
-    const isAdmin = S.user.role === 'admin';
-    $('eval-banner').innerHTML = '<div class="banner banner-note">档位 offline_placeholder · 质量结论 <b>NOT_COMPARABLE</b> · comparable=false · 真实 API 字段仍 __TBC__</div>';
-    $('eval-stats').innerHTML = [
-      statCard('版本化对象', r.count, '注册表 ' + esc(r.registry_id) + '@' + esc(r.registry_version)),
-      statCard('版本策略', '禁原地改', '已产生 run 的对象必须升版本'),
-      statCard('质量基线', '未冻结', '占位结果不写基线', 'var(--warn)'),
-      isAdmin ? null : statCard('任务完成度', '仅 admin', '采集仍可用'),
-    ].filter(Boolean).join('');
-    if (isAdmin) {
+    r = await api('/api/eval/objects');
+  } catch (e) {
+    safeToast(e);
+    box.innerHTML = uiState('error', t('对象清单读取失败'), e.message,
+      `<button class="btn btn-sm" onclick="loadEval()">${esc(t('重试'))}</button>`, true);
+    return;
+  }
+  const isAdmin = !!(S.user && S.user.role === 'admin');
+  const objects = r.objects || [];
+
+  $('eval-banner').innerHTML = `<div class="banner banner-note">${esc(t('档位 offline_placeholder · 质量结论 NOT_COMPARABLE · comparable=false · 真实 API 字段仍 __TBC__'))}</div>`;
+  const statItems = [
+    ['版本化对象', r.count == null ? '—' : r.count, t('注册表') + ' ' + esc(r.registry_id || '—') + '@' + esc(r.registry_version || '—')],
+    ['可比性', r.comparable === false ? 'NOT_COMPARABLE' : '—', r.quality_verdict || '—'],
+    ['质量基线', '未冻结', '占位结果不写基线'],
+  ];
+  $('eval-stats').innerHTML = statItems.map(([label, value, hint]) =>
+    `<div class="meta-item"><span>${esc(t(label))}</span><b>${esc(String(value))}</b><span class="muted small">${hint}</span></div>`).join('');
+
+  if (isAdmin) {
+    try {
       const c = await api('/api/admin/completion');
-      $('eval-stats').innerHTML += statCard('评测完成率', (c.overall.completion_rate * 100).toFixed(1) + '%',
-        c.overall.completed_total + ' / ' + c.overall.target_total + ' 样本');
-    }
-    $('eval-objects').innerHTML = '<table class="table"><thead><tr><th>#</th><th>对象 ID</th><th>类型</th><th>版本</th><th>文件</th></tr></thead><tbody>' +
-      r.objects.map((o, i) => `<tr><td>${i + 1}</td><td><b>${esc(o.object_id)}</b></td><td>${esc(o.object_type)}</td><td><span class="badge badge-gray">${esc(o.version)}</span></td><td class="small">${esc(o.file)}</td></tr>`).join('') +
-      '</tbody></table>';
-  } catch (e) { safeToast(e); }
+      $('eval-stats').innerHTML += `<div class="meta-item"><span>${esc(t('评测完成率'))}</span><b>${(c.overall.completion_rate * 100).toFixed(1)}%</b><span class="muted small">${c.overall.completed_total} / ${c.overall.target_total} ${esc(t('样本'))}</span></div>`;
+    } catch (_) { /* 完成度拿不到不阻塞清单 */ }
+  }
+
+  if (!objects.length) {
+    box.innerHTML = uiState('empty', t('注册表暂无对象'), r.note || '', '', true);
+  } else {
+    const head = ['#', '对象 ID', '类型', '版本', '状态', '可比性', '文件'];
+    box.innerHTML = '<table class="table"><thead><tr>' +
+      head.map(h => `<th>${esc(t(h))}</th>`).join('') + '</tr></thead><tbody>' +
+      objects.map((o, i) => {
+        const cmpFalse = (o.comparable === false) || (r.comparable === false);
+        const cmpBadge = cmpFalse ? `<span class="badge badge-red" title="NOT_COMPARABLE">${esc(t('不可比'))}</span>` : uiBadge(t('可比'), 'green');
+        const status = o.status ? uiBadge(t(o.status), 'gray') : '—';
+        return `<tr>
+          <td>${i + 1}</td>
+          <td><b>${esc(o.object_id)}</b></td>
+          <td>${esc(o.object_type)}</td>
+          <td><span class="mono">${esc(o.version)}</span></td>
+          <td>${status}</td>
+          <td>${cmpBadge}</td>
+          <td class="small truncate">${esc(o.file || '—')}</td></tr>`;
+      }).join('') + '</tbody></table>';
+  }
+  $('eval-note').innerHTML = `<b>${esc(t('口径边界：'))}</b>${esc(r.note || '')} ${esc(t('占位档不可作为质量基线，禁止据此冻结阈值；评测 CI 闸门只落地了 badcase 数据侧，闸门接 CI 仍未做。'))}`;
 }
 
 /* ---------- 审计日志（仅 admin） ---------- */
@@ -1178,41 +1606,117 @@ const ACT_LABEL = {
   login: '登录', register: '注册', upload: '上传', delete: '删除',
   chat: '问答', search: '检索调试', badcase: 'badcase', export: '导出',
 };
+const AUDIT_PAGE = 20;
+let AUDIT_ROWS = [];
+let AUDIT_PAGE_NO = 1;
+
+function resetAuditFilter() {
+  ['a-action', 'a-actor', 'a-start', 'a-end'].forEach(id => $(id).value = '');
+  AUDIT_PAGE_NO = 1;
+  loadAudit();
+}
+
 async function loadAudit() {
   if (!S.user || S.user.role !== 'admin') return;
+  $('audit-table').innerHTML = uiState('loading', '正在读取审计台账…', '', '', true);
+  $('audit-pager').innerHTML = '';
+  $('audit-count').textContent = '…';
   const p = new URLSearchParams();
   if ($('a-action').value) p.set('action', $('a-action').value);
   if ($('a-actor').value.trim()) p.set('actor', $('a-actor').value.trim());
   try {
     const rows = await api('/api/admin/audit?' + p.toString());
-    $('audit-table').innerHTML = rows.length
-      ? '<table class="table"><thead><tr><th>时间</th><th>操作人</th><th>角色</th><th>动作</th><th>对象</th><th>详情</th></tr></thead><tbody>' +
-        rows.map(x => `<tr><td class="small">${esc(fmtTime(x.created_at))}</td><td>${esc(x.actor)}</td><td><span class="badge ${x.role === 'admin' ? 'badge-purple' : 'badge-gray'}">${esc(x.role)}</span></td><td><b>${esc(ACT_LABEL[x.action] || x.action)}</b></td><td class="small">${esc(x.target || '—')}</td><td class="small">${esc(x.detail || '—')}</td></tr>`).join('') +
-        '</tbody></table>'
-      : '<div class="empty-state"><div class="big">◫</div>当前筛选下没有审计记录。<br/><span class="small">登录、上传、问答、导出都会写入台账。</span></div>';
-  } catch (e) { safeToast(e); }
+    // 后端未提供 start/end：时间窗在前端按落库日期裁剪
+    const s = $('a-start').value, e = $('a-end').value;
+    AUDIT_ROWS = rows.filter(x => {
+      const t = (x.created_at || '').slice(0, 10);
+      if (s && t < s) return false;
+      if (e && t > e) return false;
+      return true;
+    });
+    AUDIT_PAGE_NO = 1;
+    renderAudit();
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    $('audit-count').textContent = '—';
+    $('audit-table').innerHTML = uiState('error', '读取审计台账失败', e.message, '<button class="btn btn-sm" onclick="loadAudit()">重试</button>', true);
+  }
 }
+function renderAudit() {
+  const total = AUDIT_ROWS.length;
+  $('audit-count').textContent = t('共 {n} 条', { n: total });
+  if (!total) {
+    $('audit-table').innerHTML = uiState('empty', '还没有审计事件', '做一次受审计的操作（登录、上传、问答、标记 badcase、导出）就会在这里出现。', '', true);
+    $('audit-pager').innerHTML = '';
+    return;
+  }
+  const shown = AUDIT_ROWS.slice(0, AUDIT_PAGE_NO * AUDIT_PAGE);
+  const body = shown.map(x => {
+    const roleBadge = x.role === 'admin' ? 'badge-purple' : 'badge-gray';
+    return `<tr>
+      <td class="small" style="font-family:ui-monospace,monospace">${esc(fmtTime(x.created_at))}</td>
+      <td><b>${esc(x.actor)}</b></td>
+      <td><span class="badge ${roleBadge}">${esc(x.role)}</span></td>
+      <td><b>${esc(ACT_LABEL[x.action] || x.action)}</b></td>
+      <td class="small">${esc(x.target || '—')}</td>
+      <td class="small">${esc(x.detail || '—')}</td>
+    </tr>`;
+  }).join('');
+  $('audit-table').innerHTML = `<table class="table"><thead><tr><th>时间</th><th>操作人</th><th>角色</th><th>动作</th><th>对象</th><th>结果 / 详情</th></tr></thead><tbody>${body}</tbody></table>`;
+  const more = total > shown.length;
+  $('audit-pager').innerHTML = more
+    ? `<button class="btn btn-sm" onclick="auditMore()">${t('加载更多（已显示 {a} / {b}）', { a: shown.length, b: total })}</button>`
+    : `<span class="muted small">${t('已显示全部 {n} 条', { n: total })}</span>`;
+}
+function auditMore() { AUDIT_PAGE_NO += 1; renderAudit(); }
 
 /* ---------- 系统设置与边界 ---------- */
+const SYS_BOUNDARY = [
+  { cap: '状态真值', here: 'PostgreSQL 16 + pgvector：documents / chunk_embeddings / audit_logs / runtime_state 全部落库', prod: 'PostgreSQL：ingest_jobs、审计台账；向量另上 Milvus 集群', link: ['docs', '文档管理'] },
+  { cap: '任务投递', here: '进程内信号量 + 2.5s 轮询；队列真值取自 documents.status，重启后可重建', prod: 'Celery + Redis broker → v0.2 RabbitMQ；页级 chord 与 SSE 权威快照', link: ['tasks', '任务中心'] },
+  { cap: '限流', here: '进程内窗口（内存 deque），Redis 不可用时的降级实现', prod: 'Redis zset 滑动窗口；生产建议 Redis Cluster / 网关层令牌桶 + 全局限流', link: ['evaltest', '评估测试 · 限流与插件'] },
+  { cap: '检索', here: '词法门禁 + 本地 / 云端 bge-m3 向量排序（可切离线词法），未接重排', prod: 'PG 全文 + Milvus 向量 + RRF 融合 + 权限双过滤，P0 才加 Rerank', link: ['search', '检索调试'] },
+  { cap: '生成', here: '外部 DeepSeek / 本地 LM Studio / 离线占位（可切），离线档不外发请求', prod: '外部 DeepSeek SSE 流式接口', link: ['settings', '模型设置'] },
+  { cap: '实时进度', here: '2.5s 轮询 + SSE 心跳', prod: 'Redis pub/sub + SSE 权威快照', link: ['tasks', '任务中心'] },
+  { cap: '缓存', here: 'L1 内存 LRU + L2 PostgreSQL，版本感知懒失效', prod: 'L2 + Redis 实时通道；严禁 FLUSHALL', link: ['runtime', '缓存与恢复'] },
+  { cap: '前端', here: '无构建静态页（原生 JS）', prod: 'React + Vite', link: [] },
+];
+
+function renderBoundaryRows() {
+  $('sys-boundary-rows').innerHTML = SYS_BOUNDARY.map(r => `
+    <tr>
+      <td><b>${esc(r.cap)}</b></td>
+      <td class="small">${esc(r.here)}</td>
+      <td class="small">${esc(r.prod)}</td>
+      <td class="small">${r.link.length ? `<button class="btn btn-sm sys-link" onclick="switchView('${r.link[0]}')">${esc(r.link[1])}</button>` : '<span class="muted">—</span>'}</td>
+    </tr>`).join('');
+}
+
 async function loadSystem() {
-  const isAdmin = S.user.role === 'admin';
+  const isAdmin = !!(S.user && S.user.role === 'admin');
   $('sys-me').innerHTML = `
     <div class="kv-line"><span>账号</span><b>${esc(S.user.username)}</b></div>
     <div class="kv-line"><span>角色</span><b>${esc(S.user.role)}</b></div>
     <div class="kv-line"><span>${esc(t('可见入口'))}</span><b>${esc(t(isAdmin ? '全部 {n} 项' : '{n} 项（无管理后台 / 审计日志 / 模型设置）', { n: isAdmin ? VIEWS.length : 8 }))}</b></div>
-    <div class="note-box">生产骨架把权限判定收敛到 decide() 一个纯函数；切片里是 admin 门禁 + owner 过滤。
-      逐行 / 逐段落 ACL 与多租户行级权限<b>只预留架构，未实现</b>。</div>`;
+    <div class="state-block compact"><div class="st-ico">!</div><div class="st-text">
+      <div class="st-title">${t('权限判定边界')}</div>
+      <div class="st-desc">${t('生产骨架把权限判定收敛到 decide() 一个纯函数；本切片是 admin 门禁 + owner 过滤。')} ${t('逐行 / 逐段落 ACL 与多租户行级权限')} <b>${t('只预留架构，未实现')}。</b></div>
+    </div></div>`;
   try {
     const b = await api('/api/system/busy');
     $('sys-live').innerHTML = `
       <div class="kv-line"><span>连接</span><b style="color:var(--success)">正常</b></div>
       <div class="kv-line"><span>分析队列</span><b>${b.busy ? '处理 ' + b.active_count + ' / 排队 ' + b.queue_count : '空闲'}</b></div>
-      <div class="kv-line"><span>真值存储</span><b>PostgreSQL 16</b></div>
+      <div class="kv-line"><span>真值存储</span><b>PostgreSQL 16 + pgvector</b></div>
       <div class="kv-line"><span>外部依赖</span><b>可离线；可选外部 DeepSeek / 本地 LM Studio</b></div>
       <div class="kv-line"><span>断线恢复</span><b>2.5s 探测 + 自动刷新</b></div>`;
-  } catch (_) { $('sys-live').innerHTML = '<div class="note-box">后端不可达，顶部横幅正在自动重连。</div>'; }
+  } catch (_) {
+    $('sys-live').innerHTML = uiState('error', '后端不可达', '顶部横幅正在自动重连。', '', true);
+  }
+  renderBoundaryRows();
+  $('sys-users-badge').innerHTML = isAdmin ? '' : uiBadge('仅管理员', 'purple');
   if (!isAdmin) {
-    $('sys-users').innerHTML = '<div class="empty-state">成员列表仅管理员可见（接口同样 403）。</div>';
+    $('sys-users').innerHTML = uiState('empty', '成员列表仅管理员可见', '普通用户调用 /api/admin/users 同样返回 403。', '', true);
     return;
   }
   try {
@@ -1221,6 +1725,11 @@ async function loadSystem() {
       rows.map(x => `<tr><td><b>${esc(x.username)}</b><div class="small muted">${esc(x.email || '—')}</div></td><td><span class="badge ${x.role === 'admin' ? 'badge-purple' : 'badge-gray'}">${esc(x.role)}</span></td><td>${x.doc_count}</td><td>${x.badcase_count}</td><td class="small">${esc(fmtTime(x.created_at))}</td></tr>`).join('') +
       '</tbody></table>';
   } catch (e) { safeToast(e); }
+  $('sys-tier').innerHTML = `
+    <div class="kv-line"><span>A 档（当前）</span><b>离线可跑、闭环可演示、降级可见</b></div>
+    <div class="kv-line"><span>B 档（增强演示）</span><b>真实 embedding / 中文分词 / Rerank / 压测 / 越权用例 / trace 全链路</b></div>
+    <div class="kv-line"><span>C 档（团队质量工作）</span><b>容灾演练、容量基线、审计留存合规、监控告警、灰度回滚</b></div>
+    <p class="note"><b>明确不做：</b>真实 API 上线口径、UI 框架迁移、多租户行级权限、压测、质量基线、物理隔离。</p>`;
 }
 
 /* ---------- 模型设置（仅 admin） ---------- */
@@ -1257,8 +1766,9 @@ async function loadSettings() {
     $('st-wiki-scenario').value = c.wiki_scenario || '';
     $('st-wiki-stale').value = c.wiki_stale_ratio_max || '0.1';
     onLlmProviderChange(); onEmbProviderChange(); onRerankProviderChange(); onRouteChange();
+    renderRouteChips();
     loadRouteStatus();
-    const routesOn = ROUTE_KEYS.filter(k => c[ROUTE_KEYS[k]] === 'on').map(k => t(ROUTE_LABEL[k])).join(' + ');
+    const routesOn = Object.keys(ROUTE_KEYS).filter(k => c[ROUTE_KEYS[k]] === 'on').map(k => t(ROUTE_LABEL[k])).join(' + ');
     const okColor = r.local.reachable ? 'var(--success)' : 'var(--danger)';
     const extEmb = r.external_embedding || {};
     const extColor = extEmb.configured ? 'var(--success)' : 'var(--danger)';
@@ -1270,7 +1780,7 @@ async function loadSettings() {
       `硅基流动密钥：<b style="color:${extColor}">${extEmb.configured ? '已配置（嵌入 + 重排共用）' : '未配置'}</b>` +
       ` · ${esc(t('本地 LM Studio'))}：<b style="color:${okColor}">${esc(t(r.local.reachable ? '可达' : '不可达'))}</b>` +
       esc(t('（{n} 个模型）', { n: r.local.models.length }));
-    $('st-llm-result').textContent = ''; $('st-emb-result').textContent = ''; $('st-rerank-result').textContent = '';
+    $('st-llm-result').innerHTML = ''; $('st-emb-result').innerHTML = ''; $('st-rerank-result').innerHTML = '';
   } catch (e) { safeToast(e); }
 }
 function fillModelSelect(id, models, current) {
@@ -1286,6 +1796,12 @@ function onLlmProviderChange() {
   $('st-deepseek-box').classList.toggle('hidden', v !== 'deepseek');
   $('st-local-llm-box').classList.toggle('hidden', v !== 'local');
   $('st-offline-note').style.display = v === 'offline' ? '' : 'none';
+  const think = $('st-llm-thinking');
+  if (think) {
+    // DeepSeek 官方固定低思考；只有内网/离线渠道才允许改档。
+    think.disabled = v === 'deepseek';
+    if (v === 'deepseek') think.value = 'disabled';
+  }
 }
 function onEmbProviderChange() {
   const v = $('st-emb-provider').value;
@@ -1298,12 +1814,16 @@ function onRerankProviderChange() {
   $('st-llm-rerank-box').classList.toggle('hidden', v !== 'llm');
 }
 async function testProvider(target) {
-  const map = { llm: 'st-llm-result', embedding: 'st-emb-result', rerank: 'st-rerank-result' };
-  const el = $(map[target]); if (el) el.textContent = '测试中…';
+  const map = { llm: ['st-llm-result', 'st-llm-test'], embedding: ['st-emb-result', 'st-emb-test'], rerank: ['st-rerank-result', 'st-rerank-test'] };
+  const [resId, btnId] = map[target] || [];
+  const el = $(resId), btn = $(btnId);
+  if (btn) btn.disabled = true;
+  if (el) el.innerHTML = uiBadge(t('测试中…'), 'gray');
   try {
     const r = await api('/api/settings/test', { method: 'POST', body: JSON.stringify({ target }) });
-    if (el) el.innerHTML = `<span style="color:var(${r.ok ? '--success' : '--danger'})">${r.ok ? '✓ ' : '✗ '}${esc(r.message)}</span>`;
-  } catch (e) { if (el) el.textContent = '测试失败：' + e.message; }
+    if (el) el.innerHTML = r.ok ? uiBadge('✓ ' + r.message, 'green') : uiBadge('✗ ' + r.message, 'red');
+  } catch (e) { if (el) el.innerHTML = uiBadge(t('测试失败：') + e.message, 'red'); }
+  finally { if (btn) btn.disabled = false; }
 }
 async function saveSettings() {
   const patch = {
@@ -1330,20 +1850,42 @@ async function saveSettings() {
     wiki_scenario: $('st-wiki-scenario').value.trim(),
     wiki_stale_ratio_max: $('st-wiki-stale').value.trim(),
   };
+  const btn = $('st-save-btn');
+  if (btn) { btn.disabled = true; btn.textContent = t('保存中…'); }
   try {
     await api('/api/settings', { method: 'PUT', body: JSON.stringify({ patch }) });
     toast(t('设置已保存，已即时生效'), 'ok');
     await loadSettings();
   } catch (e) { safeToast(e); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = t('保存设置'); } }
 }
 
 /* ---------- 三路取证的开关与构建动作（仅 admin） ---------- */
 const ROUTE_KEYS = { vector: 'rag_route_vector', graph: 'rag_route_graph', wiki: 'rag_route_wiki' };
 let routePollTimer = null;
 
+const ROUTE_CHIP_META = {
+  vector: { label: '向量检索', tone: 'green', note: '已接入' },
+  graph:  { label: '图谱检索', tone: 'amber', note: '演示级 · 依赖 Neo4j' },
+  wiki:   { label: 'LLM Wiki', tone: 'amber', note: '演示级 · 门禁 + 后台构建' },
+};
+function renderRouteChips() {
+  const box = $('route-chips'); if (!box) return;
+  const vals = {
+    vector: $('st-route-vector').value,
+    graph: $('st-route-graph').value,
+    wiki: $('st-route-wiki').value,
+  };
+  box.innerHTML = Object.keys(ROUTE_CHIP_META).map(k => {
+    const m = ROUTE_CHIP_META[k];
+    const on = vals[k] === 'on';
+    return `<span class="chip${on ? ' active' : ''}">${esc(t(m.label))}${uiBadge(t(m.note), m.tone)}</span>`;
+  }).join('');
+}
 function onRouteChange() {
   $('st-graph-box').classList.toggle('hidden', $('st-route-graph').value !== 'on');
   $('st-wiki-box').classList.toggle('hidden', $('st-route-wiki').value !== 'on');
+  renderRouteChips();
 }
 
 function jobText(job, label) {
@@ -1401,23 +1943,31 @@ async function buildWiki() {
 }
 
 /* ================= 评估测试子页（可观测） ================= */
-const ET_TABS = ['config', 'runs', 'metrics', 'logs', 'cost', 'gov'];
+const ET_TABS = ['config', 'runs', 'metrics', 'gov'];
+const ET_LOADED = {};
 function switchEvalTab(tab) {
   if (!ET_TABS.includes(tab)) return;
   S.evalTab = tab;
-  document.querySelectorAll('#et-tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('#et-tabs .sub-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   ET_TABS.forEach(x => $('et-' + x).classList.toggle('active', x === tab));
   loadEvalTest();
   if (window.applyI18n) applyI18n($('et-' + tab));
 }
-function loadEvalTest() {
+function loadEvalTest(force) {
   const map = {
-    config: loadEtConfig, runs: loadEtRuns, metrics: loadEtMetrics,
-    logs: loadEtLogs, cost: loadEtCost, gov: loadEtGov,
+    config: loadEtConfig,
+    runs: () => { loadEtRuns(); loadEtLogs(); },
+    metrics: () => { loadEtMetrics(); loadEtUsage(); },
+    gov: () => { loadEtBudget(); loadEtGov(); },
   };
-  const fn = map[S.evalTab];
-  if (fn) fn();
-  const isAdmin = S.user && S.user.role === 'admin';
+  const tab = ET_TABS.includes(S.evalTab) ? S.evalTab : 'config';
+  // 分段懒加载：首次进入才拉该段接口，切回复用已有数据；页面头刷新（force）才重拉当前段
+  if (force || !ET_LOADED[tab]) {
+    const fn = map[tab];
+    if (fn) fn();
+    ET_LOADED[tab] = true;
+  }
+  const isAdmin = !!(S.user && S.user.role === 'admin');
   ['et-save', 'et-run', 'et-budget-save'].forEach(id => {
     if ($(id)) $(id).classList.toggle('hidden', !isAdmin);
   });
@@ -1426,7 +1976,7 @@ function loadEvalTest() {
     : '只读视图：用量与日志按本人范围过滤；配置与预算仅管理员可改。'))}</div>`;
 }
 function etTh(key) { return `<th data-i18n="${esc(key)}">${esc(t(key))}</th>`; }
-function etEmpty(key) { return `<div class="empty-state"><div class="big">◫</div><span data-i18n="${esc(key)}">${esc(t(key))}</span></div>`; }
+function etEmpty(key) { return uiState('empty', t(key), '', '', true); }
 
 async function loadEtConfig() {
   try {
@@ -1469,7 +2019,7 @@ async function runEvalOnce() {
     if (!r.ok) { toast(t('预算超限：新的付费调用已被拒绝'), 'err'); return; }
     toast(t('评估已完成（离线，comparable=false）') + ' · ' + r.run_id, 'ok');
     $('et-config-msg').textContent = `${r.run_id} · ${esc(r.branch)}/${esc(r.commit)} · ${r.n_records} records`;
-    await Promise.all([loadEtRuns(), loadEtCost(), loadEtLogs()]);
+    await Promise.all([loadEtRuns(), loadEtUsage(), loadEtLogs()]);
   } catch (e) { toast(t('评估运行失败：') + e.message, 'err'); }
 }
 
@@ -1506,17 +2056,38 @@ async function openRunDetail(key) {
   const x = takeModalData(key);
   if (!x) return;
   try {
-    const d = await api('/api/evaltest/runs/' + encodeURIComponent(x.run_id));
+    const [d, m, lg] = await Promise.all([
+      api('/api/evaltest/runs/' + encodeURIComponent(x.run_id)),
+      api('/api/evaltest/metrics?run_id=' + encodeURIComponent(x.run_id)),
+      api('/api/evaltest/logs?run_id=' + encodeURIComponent(x.run_id) + '&limit=50'),
+    ]);
     const s = d.summary || {};
-    openModal(`<h3>${esc(t('运行记录'))}</h3><div class="sub mono">${esc(d.run_id)}</div>
+    const groups = m.groups || [];
+    const logs = lg.logs || [];
+    const metricRows = groups.length
+      ? '<table class="table"><thead><tr>' +
+        [etTh('模型'), etTh('任务类别'), etTh('维度'), etTh('均值'), etTh('记录数')].join('') +
+        '</tr></thead><tbody>' +
+        groups.map(g => `<tr><td class="small">${esc(g.model)}</td><td>${esc(g.task_category)}</td><td>${esc(g.dimension)}</td><td><b>${Number(g.mean).toFixed(4)}</b></td><td class="small">${esc(g.n)}</td></tr>`).join('') +
+        '</tbody></table>'
+      : uiState('empty', t('该 run 暂无指标'), '', '', true);
+    const logRows = logs.length
+      ? '<table class="table"><thead><tr>' +
+        [etTh('时间'), etTh('级别'), etTh('事件'), etTh('详情')].join('') +
+        '</tr></thead><tbody>' +
+        logs.map(l => `<tr><td class="log-time">${esc(fmtTime(l.ts))}</td><td><span class="badge ${l.level === 'ERROR' ? 'badge-red' : (l.level === 'WARN' ? 'badge-amber' : 'badge-blue')}">${esc(l.level)}</span></td><td class="small mono">${esc(l.event)}</td><td class="small">${esc(l.detail || '—')}</td></tr>`).join('') +
+        '</tbody></table>'
+      : uiState('empty', t('该 run 暂无日志'), '', '', true);
+    openModal(`<h3>${esc(t('运行记录'))}</h3><div class="sub mono">${esc(d.run_id || x.run_id)}</div>
       <div class="stack">
         <div class="kv-line"><span>${esc(t('时间'))}</span><b>${esc(fmtTime(x.created_at))}</b></div>
         <div class="kv-line"><span>${esc(t('状态'))}</span><b>${esc(x.mode)} · ${x.comparable ? 'comparable' : 'NOT_COMPARABLE'}</b></div>
-        <div class="kv-line"><span>${esc(t('样本'))}</span><b>${esc(d.n_records)}</b></div>
+        <div class="kv-line"><span>${esc(t('样本'))}</span><b>${esc(d.n_records == null ? '—' : d.n_records)}</b></div>
         <div class="kv-line"><span>Git</span><b class="small mono">${esc(x.git_branch || '—')} / ${esc(x.git_commit || '—')}</b></div>
         <div class="kv-line"><span>${esc(t('主指标'))}</span><b class="small">${esc(JSON.stringify(s.status_counts || {}))}</b></div>
-        <div class="quoted">${esc(JSON.stringify(d.config_snapshot || {}, null, 2).slice(0, 900))}</div>
       </div>
+      <div class="panel" style="margin-top:14px"><div class="panel-body">${metricRows}</div></div>
+      <div class="panel" style="margin-top:14px"><div class="panel-body">${logRows}</div></div>
       <div class="actions"><button class="btn btn-primary" data-i18n="关闭" onclick="closeModal()">${esc(t('关闭'))}</button></div>`);
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -1544,7 +2115,7 @@ async function loadEtMetrics() {
            <td>${esc(g.dimension)}</td><td><b>${Number(g.mean).toFixed(4)}</b>
            <div class="progress-mini"><i style="width:${Math.min(100, g.mean * 100)}%"></i></div></td>
            <td class="small">${esc(g.n)}</td></tr>`).join('') + '</tbody></table>'
-      : etEmpty('暂无指标数据');
+      : uiState('empty', t('暂无指标数据'), r.note || '', '', true);
   } catch (e) { safeToast(e); }
 }
 
@@ -1567,18 +2138,15 @@ async function loadEtLogs() {
   } catch (e) { safeToast(e); }
 }
 
-async function loadEtCost() {
+async function loadEtUsage() {
   try {
     const dim = $('et-cost-dim') ? $('et-cost-dim').value : 'project';
-    const [u, b] = await Promise.all([
-      api('/api/evaltest/usage?dim=' + encodeURIComponent(dim)),
-      api('/api/evaltest/budget'),
-    ]);
+    const u = await api('/api/evaltest/usage?dim=' + encodeURIComponent(dim));
     const rows = u.rows || [], t0 = u.totals || {};
     $('et-cost-summary').innerHTML =
-      `<div class="kv-line"><span>${esc(t('调用次数'))}</span><b>${esc(t0.calls || 0)}</b></div>
-       <div class="kv-line"><span>${esc(t('输入 token'))} / ${esc(t('输出 token'))}</span><b>${esc(t0.prompt_tokens || 0)} / ${esc(t0.completion_tokens || 0)}</b></div>
-       <div class="kv-line"><span>${esc(t('总 token'))}</span><b>${esc(t0.total_tokens || 0)}</b></div>
+      `<div class="kv-line"><span>${esc(t('调用次数'))}</span><b>${esc(t0.calls ?? 0)}</b></div>
+       <div class="kv-line"><span>${esc(t('输入 token'))} / ${esc(t('输出 token'))}</span><b>${esc(t0.prompt_tokens ?? 0)} / ${esc(t0.completion_tokens ?? 0)}</b></div>
+       <div class="kv-line"><span>${esc(t('总 token'))}</span><b>${esc(t0.total_tokens ?? 0)}</b></div>
        <div class="kv-line"><span>${esc(t('统计范围'))}</span><b>${esc(t(u.scope || '仅本人调用'))}</b></div>`;
     const max = Math.max(1, ...rows.map(x => x.cost_cny || 0));
     $('et-cost-rows').innerHTML = rows.length
@@ -1590,7 +2158,13 @@ async function loadEtCost() {
           <span><div class="cost-bar"><i style="width:${Math.round((x.cost_cny / max) * 100)}%"></i></div></span>
           <span class="mono">¥${Number(x.cost_cny).toFixed(4)}</span>
           <span>${esc(x.calls)}</span><span>${esc(x.total_tokens)}</span></div>`).join('')
-      : etEmpty('暂无用量数据');
+      : uiState('empty', t('暂无用量数据'), '', '', true);
+  } catch (e) { safeToast(e); }
+}
+
+async function loadEtBudget() {
+  try {
+    const b = await api('/api/evaltest/budget');
     $('et-budget-spend').textContent = '¥' + Number(b.spend_cny || 0).toFixed(4);
     $('et-budget-limit').textContent = Number(b.limit_cny || 0).toFixed(2);
     $('et-budget-rate').textContent = (Number(b.usage_rate || 0) * 100).toFixed(1) + '%';
@@ -1607,6 +2181,9 @@ async function loadEtCost() {
       : t('超限处理') + ': ' + t('告警并拒绝新的付费调用（留痕）') + ' · policy=' + b.policy;
   } catch (e) { safeToast(e); }
 }
+/* 兼容旧调用名：预算段入口 */
+async function loadEtCost() { loadEtBudget(); }
+
 async function saveBudget() {
   const limit = Number($('et-budget-input').value);
   if (!isFinite(limit) || limit < 0) { toast(t('预算保存失败：') + 'invalid limit', 'err'); return; }
@@ -1616,7 +2193,7 @@ async function saveBudget() {
       method: 'PUT', body: JSON.stringify({ limit_cny: limit, policy }),
     });
     toast(t('预算已更新'), 'ok');
-    await loadEtCost();
+    await loadEtBudget();
   } catch (e) { toast(t('预算保存失败：') + e.message, 'err'); }
 }
 
@@ -1647,13 +2224,23 @@ async function loadEtGov() {
     $('et-plugins').innerHTML = (p.plugins || []).map(x =>
       `<div class="plugin-card"><h5>${esc(x.name)}<span class="badge ${stBadge[x.status] || 'badge-gray'}">${esc(t(x.status))}</span></h5>
        <p><b>${esc(t('接入模块'))}：</b><span class="mono">${esc(x.module)}</span></p>
-       <p style="margin-top:6px"><b>${esc(t('边界'))}：</b>${esc(x.boundary)}</p>
-       <p style="margin-top:6px"><b>${esc(t('设计关注点'))}：</b>${esc(x.why)}</p></div>`).join('');
+       <p><b>${esc(t('边界'))}：</b>${esc(x.boundary)}</p>
+       <p><b>${esc(t('设计关注点'))}：</b>${esc(x.why)}</p></div>`).join('');
   } catch (e) { safeToast(e); }
 }
 
 /* ================= 解析实验室（可插拔三级策略） ================= */
 let PS_STATUS = null;
+const PARSE_LEVEL_FIT = {
+  local: '纯文本 / Markdown / 带文本层 PDF',
+  ocr_api: '扫描件、图片、复杂版面（需外接 OCR / 版面解析端点）',
+  multimodal: '图片兜底、图文混排页面（多模态模型传图）',
+};
+const PARSE_CONTRACT_LABEL = {
+  endpoint: '接入端点', auth: '鉴权', request_schema: '请求契约',
+  response_schema: '响应契约', image_sources: '图片来源',
+  quotas: '配额', error_codes: '错误码', model_version: '模型版本', pricing: '计价',
+};
 
 async function loadParsing() {
   try {
@@ -1665,24 +2252,43 @@ async function loadParsing() {
         `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
       sel.value = r.strategy;
     }
+    $('ps-current-strategy').textContent = t('当前策略：{v}', { v: r.strategy || '—' });
+
+    $('ps-levels').innerHTML = (r.levels || []).map(x => {
+      const ok = !!x.available;
+      const badge = ok ? uiBadge(t('可用'), 'green') : uiBadge(t('未接通'), 'red');
+      const contract = x.contract || {};
+      const tbc = Object.keys(contract).length > 0 &&
+        Object.values(contract).every(v => String(v).includes('__TBC__'));
+      const designBadge = (!ok && tbc) ? uiBadge(t('只设计'), 'gray') : '';
+      const contractRows = Object.entries(contract).map(([k, v]) => {
+        const val = String(v).includes('__TBC__') ? '<span class="muted">__TBC__</span>' : esc(v);
+        const label = PARSE_CONTRACT_LABEL[k] || k;
+        return `<div class="kv-line"><span>${esc(t(label))}</span><b class="small">${val}</b></div>`;
+      }).join('');
+      const reason = !ok && x.reason ? `<div class="doc-error-reason"><span>${esc(x.reason)}</span></div>` : '';
+      return `<div class="parse-level-card">
+        <div class="plc-head"><b>${esc(x.name)}</b>${badge}${designBadge}</div>
+        <div class="kv-line"><span>${esc(t('引擎 / 来源'))}</span><b class="small">${esc(x.source || '—')}</b></div>
+        <div class="kv-line"><span>${esc(t('适用文件（设计口径）'))}</span><b class="small">${esc(t(PARSE_LEVEL_FIT[x.level] || '—'))}</b></div>
+        <div class="kv-line"><span>${esc(t('成本'))}</span><b class="small">${esc(x.cost || '—')}</b></div>
+        ${reason}${contractRows}
+      </div>`;
+    }).join('');
+
     const th = r.thresholds || {}, bud = r.budget || {};
     $('ps-budget').innerHTML =
-      `<div class="kv-line"><span>最贵链路占比上限</span><b>${esc(String((bud.vision_escalation_ratio ?? 0.1) * 100) + '%')}</b></div>` +
-      `<div class="kv-line"><span>单次任务最小名额</span><b>${esc(String(bud.vision_min_slots ?? 1))} 页</b></div>` +
-      `<div class="kv-line"><span>质量门禁置信度阈值</span><b>${esc(String(th.confidence_min ?? '—'))}</b></div>` +
-      `<div class="kv-line"><span>OCR 字符阈值</span><b>${esc(String(th.ocr_text_chars_min ?? '—'))}</b></div>` +
+      `<div class="kv-line"><span>${esc(t('最贵链路占比上限'))}</span><b>${esc(String((bud.vision_escalation_ratio ?? 0.1) * 100) + '%')}</b></div>` +
+      `<div class="kv-line"><span>${esc(t('单次任务最小名额'))}</span><b>${esc(String(bud.vision_min_slots ?? 1))} ${esc(t('页'))}</b></div>` +
+      `<div class="kv-line"><span>${esc(t('质量门禁置信度阈值'))}</span><b>${esc(String(th.confidence_min ?? '—'))}</b></div>` +
+      `<div class="kv-line"><span>${esc(t('OCR 字符阈值'))}</span><b>${esc(String(th.ocr_text_chars_min ?? '—'))}</b></div>` +
       `<p class="muted small" style="margin:10px 0 0">${esc(bud.meaning || '')}<br/>${esc(th.threshold_note || '')}</p>`;
     const vp = r.vision_models_probe || {};
     $('ps-vision').innerHTML =
-      `<div class="kv-line"><span>探测端点</span><b>${esc(vp.gateway || '—')}</b></div>` +
-      `<div class="kv-line"><span>可用模型数</span><b>${esc(String((vp.models || []).length))}</b></div>` +
-      `<div class="kv-line"><span>视觉模型</span><b style="color:var(${vp.has_vision ? '--success' : '--danger'})">${vp.has_vision ? ((vp.vision_capable || []).length + ' 个支持 image') : '无'}</b></div>` +
+      `<div class="kv-line"><span>${esc(t('探测端点'))}</span><b>${esc(vp.gateway || '—')}</b></div>` +
+      `<div class="kv-line"><span>${esc(t('可用模型数'))}</span><b>${esc(String((vp.models || []).length))}</b></div>` +
+      `<div class="kv-line"><span>${esc(t('视觉模型'))}</span><b style="color:var(${vp.has_vision ? '--success' : '--danger'})">${vp.has_vision ? ((vp.vision_capable || []).length + ' 个支持 image') : t('无')}</b></div>` +
       `<p class="muted small" style="margin:10px 0 0">${esc(vp.note || '')}</p>`;
-    $('ps-levels').innerHTML = (r.levels || []).map(x =>
-      `<div class="card padded" style="box-shadow:none">` +
-      `<div class="kv-line"><span>${esc(x.name)}</span><b style="color:var(${x.available ? '--success' : '--danger'})">${x.available ? '可用' : '未接通'}</b></div>` +
-      `<div class="muted small" style="margin-top:6px">${esc(x.source || x.reason || '')}</div>` +
-      `<div class="muted small" style="margin-top:6px">成本：${esc(x.cost || '__TBC__')}</div></div>`).join('');
   } catch (e) { safeToast(e); }
 }
 
@@ -1740,6 +2346,19 @@ function renderParsingReport(rep) {
 
 /* ================= 知识治理（新鲜度 + 事实冲突） ================= */
 let KN_DATA = null;
+const KN_INT_LABEL = {
+  algorithm_package: '算法包（knowledge/）',
+  demo_scenario: '演示场景',
+  retrieval_chain: '检索链路叠加',
+  generation_chain: '生成链路注入',
+  frontend: '前端视图',
+};
+function knIntBadge(v) {
+  if (String(v).includes('只设计')) return uiBadge(t('只设计'), 'gray');
+  if (String(v).includes('已实现')) return uiBadge(t('已实现'), 'green');
+  if (String(v).includes('默认关闭') || String(v).includes('可选')) return uiBadge(t('可选关闭'), 'amber');
+  return uiBadge('—', 'gray');
+}
 
 async function loadKnowledge() {
   try {
@@ -1754,6 +2373,24 @@ async function loadKnowledge() {
     $('kn-blend').value = p.blend;
     $('kn-policy-msg').textContent = '当前策略：' + (p.enabled ? '启用' : '关闭') +
       ' · 阈值说明：' + p.note;
+
+    const int = st.integration || {};
+    $('kn-integration').innerHTML = Object.entries(int).map(([k, v]) =>
+      `<div class="kn-int-item">
+        <div class="kn-int-h"><b>${esc(t(KN_INT_LABEL[k] || k))}</b>${knIntBadge(v)}</div>
+        <div class="muted small">${esc(v)}</div>
+      </div>`).join('');
+
+    const fmtP = (v) => v == null ? '—' : String(v);
+    $('kn-policy-current').innerHTML =
+      `<div class="section-title g1-sub-title g1-policy-title">${esc(t('当前生效值'))}</div>` +
+      `<div class="kv-line"><span>${esc(t('时间衰减'))}</span><b>${p.enabled ? t('启用') : t('关闭')}</b></div>` +
+      `<div class="kv-line"><span>${esc(t('半衰期（天）'))}</span><b>${fmtP(p.half_life_days)}</b></div>` +
+      `<div class="kv-line"><span>stale_after_days（天）</span><b>${fmtP(p.stale_after_days)}</b></div>` +
+      `<div class="kv-line"><span>${esc(t('过期处置'))}</span><b>${esc(p.expired_action)}</b></div>` +
+      `<div class="kv-line"><span>demote_floor</span><b>${fmtP(p.demote_floor)}</b></div>` +
+      `<div class="kv-line"><span>blend</span><b>${fmtP(p.blend)}</b></div>` +
+      `<div class="kv-line"><span>${esc(t('stale 告警线'))}</span><b>${fmtP(p.stale_alert_ratio)}</b></div>`;
 
     const s = sc.freshness.summary;
     $('kn-summary').innerHTML =
@@ -1775,13 +2412,14 @@ async function loadKnowledge() {
       `<td>${esc(String(r.base_score))}</td><td><b>${esc(String(r.effective_score))}</b></td>` +
       `<td>${esc(r.action)}${r.excluded ? ' · 排除' : ''}${r.is_expired ? ' · 已过期' : ''}${r.not_yet_effective ? ' · 未生效' : ''}</td>` +
       `<td class="small">${esc(r.reason)}</td></tr>`).join('');
-    $('kn-freshness').innerHTML =
-      `<table class="table"><thead><tr><th>文档</th><th>年龄</th><th>衰减</th><th>原分</th><th>有效分</th><th>处置</th><th>判定依据</th></tr></thead><tbody>${rows}</tbody></table>`;
+    $('kn-freshness').innerHTML = rows
+      ? `<table class="table"><thead><tr><th>文档</th><th>年龄</th><th>衰减</th><th>原分</th><th>有效分</th><th>处置</th><th>判定依据</th></tr></thead><tbody>${rows}</tbody></table>`
+      : uiState('empty', t('暂无新鲜度记录'), t('合成场景未返回文档样本。'), null, true);
 
     const ev = sc.evidence;
     $('kn-warnings').innerHTML = (ev.warnings || []).length
       ? ev.warnings.map(w => `<div class="banner banner-warn" style="margin-bottom:6px">${esc(w)}</div>`).join('')
-      : '<div class="muted small">未检测到冲突</div>';
+      : uiState('empty', t('未检测到冲突'), t('当前合成场景下没有命中 claim 级互斥取值。'), null, true);
     const cRows = (ev.conflicts || []).map(c =>
       `<tr><td class="small">${esc(c.key)}</td><td><b>${esc(c.values.join(' vs '))}</b></td>` +
       `<td>${esc(c.kind)}</td><td>${esc(c.resolution)}</td>` +
@@ -1789,7 +2427,7 @@ async function loadKnowledge() {
       `<td>${esc(c.winner_id || '并列转人工')}</td><td class="small">${esc(c.reason)}</td></tr>`).join('');
     $('kn-conflicts').innerHTML = cRows
       ? `<table class="table"><thead><tr><th>冲突键</th><th>互斥取值</th><th>类型</th><th>裁决</th><th>复核</th><th>胜出</th><th>理由</th></tr></thead><tbody>${cRows}</tbody></table>`
-      : '<div class="muted small">无冲突</div>';
+      : uiState('empty', t('无冲突'), t('检测器在负向对照样本上未误报。'), null, true);
     $('kn-evidence').innerHTML =
       `<div class="kv-line"><span>claim 数 / 冲突数 / conflict_signal</span><b>${ev.claims.length} / ${ev.conflicts.length} / ${ev.conflict_signal}</b></div>` +
       `<div class="kv-line"><span>选中 / 排除 claim</span><b>${ev.selected_claim_ids.length} / ${ev.excluded_claim_ids.length}</b></div>` +
@@ -1823,81 +2461,178 @@ async function saveKnowledgePolicy() {
 /* ================= 缓存与恢复（运行时状态） ================= */
 let RT_DATA = null;
 
+function setRtBusy(btnId, busy, label) {
+  const btn = $(btnId); if (!btn) return;
+  btn.disabled = busy;
+  if (label) btn.textContent = label;
+}
+
 async function loadRuntime() {
+  $('rt-policy').innerHTML = uiState('loading', '正在读取缓存状态…', '', '', true);
+  $('rt-recovery').innerHTML = uiState('loading', '正在读取恢复报告…', '', '', true);
   try {
     const r = await api('/api/runtime/status');
     RT_DATA = r;
-    const p = r.cache_policy, st = r.stats, v = r.versions;
+    const p = r.cache_policy;
     $('rt-l1').value = p.l1_capacity; $('rt-l2').value = p.l2_capacity;
     $('rt-ttl').value = p.ttl_seconds;
-    $('rt-policy').innerHTML =
-      `<div class="kv-line"><span>L1 / L2 容量</span><b>${p.l1_capacity} / ${p.l2_capacity}</b></div>` +
-      `<div class="kv-line"><span>正常 TTL / 负缓存 TTL</span><b>${p.ttl_seconds}s / ${p.negative_ttl_seconds}s</b></div>` +
-      `<div class="kv-line"><span>命中 / 未命中 / 命中率</span><b>${st.hits} / ${st.misses} / ${(st.hit_rate * 100).toFixed(1)}%</b></div>` +
-      `<div class="kv-line"><span>L1 / L2 命中</span><b>${st.l1_hits} / ${st.l2_hits}</b></div>` +
-      `<div class="kv-line"><span>写入 / 淘汰 / 过期清理</span><b>${st.writes} / ${st.evictions} / ${st.expired_purged}</b></div>` +
-      `<div class="kv-line"><span>版本 data / grant / policy</span><b>${esc(v.data_version)} / ${esc(v.grant_version)} / ${esc(v.policy_version)}</b></div>` +
-      `<div class="kv-line"><span>L2 持久化条目</span><b>${r.l2_entries}</b></div>` +
-      `<p class="muted small" style="margin:8px 0 0">${esc(p.note)}</p>` +
-      `<p class="muted small" style="margin:6px 0 0">失效原因分布：${esc(JSON.stringify(st.invalidations))}</p>`;
-
-    const ke = r.key_example;
-    $('rt-key').innerHTML =
-      `<div class="kv-line"><span>key</span><b class="small">${esc(ke.key)}</b></div>` +
-      `<table class="table" style="margin-top:8px"><thead><tr><th>段</th><th>取值</th></tr></thead><tbody>` +
-      Object.entries(ke.parts).map(([k, val]) => `<tr><td class="small">${esc(k)}</td><td class="small">${esc(String(val))}</td></tr>`).join('') +
-      `</tbody></table><p class="muted small" style="margin:8px 0 0">${esc(ke.note)}</p>`;
-
-    const rep = r.recovery_report;
-    if (rep) {
-      const CAT = { discardable: '可安全丢弃', rebuildable: '可从真值重建', must_persist: '必须持久化' };
-      $('rt-recovery').innerHTML =
-        `<div class="kv-line"><span>启动健康 / 启动次数</span><b style="color:var(${rep.healthy ? '--success' : '--danger'})">${rep.healthy ? '正常' : '异常'} · ${rep.boot_count}</b></div>` +
-        `<div class="kv-line"><span>孤儿任务重投 / 幽灵向量清理</span><b>${rep.requeued} / ${rep.ghost_vectors}</b></div>` +
-        `<div class="kv-line"><span>过期缓存清理 / 容量淘汰</span><b>${rep.expired_cache_purged} / ${rep.capacity_evicted}</b></div>` +
-        `<div class="kv-line"><span>上次优雅关闭</span><b>${rep.graceful_last_shutdown ? '是' : '否（强停不写标记，真值层仍完好）'}</b></div>` +
-        `<div class="kv-line"><span>恢复的策略</span><b>${esc((rep.restored_policies || []).join(', ') || '无（使用默认值）')}</b></div>` +
-        `<table class="table" style="margin-top:8px"><thead><tr><th>检查项</th><th>分类</th><th>结论</th></tr></thead><tbody>` +
-        (rep.checks || []).map(c => `<tr><td class="small">${esc(c.name)}</td><td class="small">${esc(CAT[c.category] || c.category)}</td><td class="small">${c.passed ? '✓' : '✗'} ${esc(c.detail)}</td></tr>`).join('') +
-        `</tbody></table>`;
-    } else {
-      $('rt-recovery').textContent = '尚未启动自检';
+    renderRuntimePolicy(r);
+    renderRuntimeRecovery(r.recovery_report);
+    renderRuntimeIntegration(r.integration);
+    if (!$('rt-demo').innerHTML.trim()) {
+      $('rt-demo').innerHTML = uiState('empty', '尚未运行缓存演示', '输入查询后点击「运行缓存演示」，依次展示首次命中、先过滤后写、清 L1 后的 L2 命中与版本变化懒失效。', '', true);
     }
-  } catch (e) { safeToast(e); }
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    $('rt-policy').innerHTML = uiState('error', '读取缓存状态失败', e.message, '<button class="btn btn-sm" onclick="loadRuntime()">重试</button>', true);
+    $('rt-recovery').innerHTML = '';
+  }
+}
+
+function renderRuntimePolicy(r) {
+  const p = r.cache_policy, st = r.stats, v = r.versions, ke = r.key_example;
+  $('rt-policy').innerHTML =
+    `<div class="kv-line"><span>L1 / L2 容量</span><b>${p.l1_capacity} / ${p.l2_capacity}</b></div>` +
+    `<div class="kv-line"><span>正常 TTL / 负缓存 TTL</span><b>${p.ttl_seconds}s / ${p.negative_ttl_seconds}s</b></div>` +
+    `<div class="kv-line"><span>命中 / 未命中 / 命中率</span><b>${st.hits} / ${st.misses} / ${(st.hit_rate * 100).toFixed(1)}%</b></div>` +
+    `<div class="kv-line"><span>L1 / L2 命中</span><b>${st.l1_hits} / ${st.l2_hits}</b></div>` +
+    `<div class="kv-line"><span>写入 / 淘汰 / 过期清理</span><b>${st.writes} / ${st.evictions} / ${st.expired_purged}</b></div>` +
+    `<div class="kv-line"><span>版本 data / grant / policy</span><b class="small">${esc(v.data_version)} / ${esc(v.grant_version)} / ${esc(v.policy_version)}</b></div>` +
+    `<div class="kv-line"><span>L2 持久化条目</span><b>${r.l2_entries}</b></div>` +
+    `<div class="section-title" style="margin-top:6px">缓存 key 逐段拆解</div>` +
+    `<div class="kv-line"><span>key</span><b class="small">${esc(ke.key)}</b></div>` +
+    `<div class="table-wrap" style="max-height:220px"><table class="table"><thead><tr><th>段</th><th>取值</th></tr></thead><tbody>` +
+    Object.entries(ke.parts).map(([k, val]) => `<tr><td class="small">${esc(k)}</td><td class="small">${esc(String(val))}</td></tr>`).join('') +
+    `</tbody></table></div>` +
+    `<p class="note">${esc(p.note)}；${esc(ke.note)}</p>`;
+}
+
+function renderRuntimeRecovery(rep) {
+  if (!rep) {
+    $('rt-recovery').innerHTML = uiState('empty', '尚未启动自检', '服务启动时会自动跑一遍启动自检。', '', true);
+    $('rt-recovery-meta').textContent = '';
+    return;
+  }
+  const CAT = { discardable: '可安全丢弃', rebuildable: '可从真值重建', must_persist: '必须持久化' };
+  $('rt-recovery-meta').textContent = rep.healthy ? '自检通过' : '自检异常';
+  $('rt-recovery').innerHTML =
+    `<div class="kv-line"><span>启动健康 / 启动次数</span><b style="color:var(${rep.healthy ? '--success' : '--danger'})">${rep.healthy ? t('正常') : t('异常')} · ${rep.boot_count}</b></div>` +
+    `<div class="kv-line"><span>孤儿任务重投 / 幽灵向量清理</span><b>${rep.requeued} / ${rep.ghost_vectors}</b></div>` +
+    `<div class="kv-line"><span>过期缓存清理 / 容量淘汰</span><b>${rep.expired_cache_purged} / ${rep.capacity_evicted}</b></div>` +
+    `<div class="kv-line"><span>上次优雅关闭</span><b>${rep.graceful_last_shutdown ? '是' : '否（强停不写标记，真值层仍完好）'}</b></div>` +
+    `<div class="kv-line"><span>恢复的策略</span><b class="small">${esc((rep.restored_policies || []).join(', ') || '无（使用默认值）')}</b></div>` +
+    `<div class="evidence-list">` +
+    (rep.checks || []).map(c => `
+      <div class="evidence-row ${c.passed ? 'ok' : 'bad'}">
+        <span class="ev-ico">${c.passed ? '✓' : '✗'}</span>
+        <div class="ev-body">
+          <div class="ev-title">${esc(c.name)} ${uiBadge(CAT[c.category] || c.category, 'gray')}</div>
+          <div class="ev-desc">${esc(c.detail)}</div>
+        </div>
+      </div>`).join('') +
+    `</div><p class="note">${esc(rep.note)}</p>`;
+}
+
+function runtimeIntegrationBadge(text) {
+  if (text.includes('未做')) return uiBadge('未做', 'red');
+  if (text.includes('演示级')) return uiBadge('演示级', 'amber');
+  return uiBadge('已实现', 'green');
+}
+function renderRuntimeIntegration(integration) {
+  $('rt-integration').innerHTML = Object.entries(integration || {}).map(([k, v]) => `
+    <div class="kv-line"><span class="small">${esc(k)}</span><b class="small">${runtimeIntegrationBadge(v)} ${esc(v)}</b></div>`).join('');
 }
 
 async function runCacheDemo() {
   const q = $('rt-query').value.trim() || '配网';
+  setRtBusy('rt-demo-btn', true, '运行中…');
+  $('rt-demo').innerHTML = uiState('loading', '正在跑缓存演示…', '', '', true);
   try {
     const d = await api('/api/runtime/cache-demo?question=' + encodeURIComponent(q));
-    $('rt-demo').innerHTML =
-      `<div class="kv-line"><span>首次查询</span><b>${esc(d.first_lookup)}</b></div>` +
-      `<div class="kv-line"><span>先过滤后写</span><b>${d.permission_filter.before} → ${d.permission_filter.after} 条可见</b></div>` +
-      `<div class="kv-line"><span>清 L1 后（模拟重启）</span><b style="color:var(${d.after_l1_cleared.hit ? '--success' : '--danger'})">${d.after_l1_cleared.hit ? 'L2 命中，缓存可恢复' : '未命中'}</b></div>` +
-      `<div class="kv-line"><span>data_version 变化后新 key</span><b>${d.after_version_change.hit ? '命中（异常）' : '未命中（懒失效生效）'}</b></div>` +
-      `<p class="muted small" style="margin:8px 0 0">key: ${esc(d.key)}</p>` +
-      `<pre class="small" style="white-space:pre-wrap;max-height:180px;overflow:auto;margin:8px 0 0">${esc(JSON.stringify(d.parts, null, 2))}</pre>`;
+    renderCacheDemo(d);
     await loadRuntime();
-  } catch (e) { safeToast(e); }
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    $('rt-demo').innerHTML = uiState('error', '缓存演示失败', e.message, '', true);
+  } finally { setRtBusy('rt-demo-btn', false, '运行缓存演示'); }
+}
+
+function renderCacheDemo(d) {
+  const l2 = d.after_l1_cleared, vc = d.after_version_change;
+  const firstHit = d.first_lookup === 'hit';
+  $('rt-demo').innerHTML =
+    `<div class="evidence-list">
+      <div class="evidence-row ${firstHit ? 'ok' : ''}">
+        <span class="ev-ico">${firstHit ? '✓' : '◫'}</span>
+        <div class="ev-body">
+          <div class="ev-title">首次查询：${firstHit ? '命中' : '未命中'}</div>
+          <div class="ev-desc">key: ${esc(d.key)}</div>
+        </div>
+      </div>
+      <div class="evidence-row ok">
+        <span class="ev-ico">✓</span>
+        <div class="ev-body">
+          <div class="ev-title">先过滤后写：${d.permission_filter.before} → ${d.permission_filter.after} 条可见</div>
+          <div class="ev-desc">${esc(d.permission_filter.note)}</div>
+        </div>
+      </div>
+      <div class="evidence-row ${l2.hit ? 'ok' : 'bad'}">
+        <span class="ev-ico">${l2.hit ? '✓' : '✗'}</span>
+        <div class="ev-body">
+          <div class="ev-title">清 L1 后（模拟重启）：${l2.level} ${l2.hit ? '命中，缓存可恢复' : '未命中'}</div>
+          <div class="ev-desc">${esc(l2.note)}</div>
+        </div>
+      </div>
+      <div class="evidence-row ${!vc.hit ? 'ok' : 'bad'}">
+        <span class="ev-ico">${!vc.hit ? '✓' : '✗'}</span>
+        <div class="ev-body">
+          <div class="ev-title">data_version 变化后：${vc.hit ? '命中（异常）' : '未命中（懒失效生效）'}</div>
+          <div class="ev-desc">${esc(vc.note)}</div>
+        </div>
+      </div>
+    </div>` +
+    `<div class="table-wrap" style="max-height:220px"><table class="table"><thead><tr><th>key 段</th><th>取值</th></tr></thead><tbody>` +
+    Object.entries(d.parts).map(([k, val]) => `<tr><td class="small">${esc(k)}</td><td class="small">${esc(String(val))}</td></tr>`).join('') +
+    `</tbody></table></div>`;
 }
 
 async function simulateRuntimeRestart() {
+  setRtBusy('rt-restart-btn', true, '重启中…');
+  $('rt-demo').innerHTML = uiState('loading', '正在模拟重启…', '', '', true);
   try {
     const d = await api('/api/runtime/simulate-restart', { method: 'POST' });
     $('rt-demo').innerHTML =
-      `<div class="kv-line"><span>L1 已清空</span><b>${d.l1_cleared}</b></div>` +
-      `<div class="kv-line"><span>L2 条目 / 自检健康</span><b>${d.l2_entries} / ${d.healthy}</b></div>` +
-      `<p class="muted small" style="margin:8px 0 0">${esc(d.note)}</p>`;
+      `<div class="evidence-list">
+        <div class="evidence-row ok"><span class="ev-ico">✓</span><div class="ev-body">
+          <div class="ev-title">L1 已清空</div>
+          <div class="ev-desc">${d.l1_cleared ? '内存 LRU 已清空，重启必然丢弃' : '未清空'}</div>
+        </div></div>
+        <div class="evidence-row ${d.healthy ? 'ok' : 'bad'}"><span class="ev-ico">${d.healthy ? '✓' : '✗'}</span><div class="ev-body">
+          <div class="ev-title">L2 条目 ${d.l2_entries} · 自检 ${d.healthy ? '通过' : '异常'}</div>
+          <div class="ev-desc">${esc(d.note)}</div>
+        </div></div>
+      </div>` +
+      `<div class="table-wrap" style="max-height:220px"><table class="table"><thead><tr><th>检查项</th><th>分类</th><th>结论</th></tr></thead><tbody>` +
+      (d.checks || []).map(c => `<tr><td class="small">${esc(c.name || '')}</td><td class="small">${esc(c.category || '')}</td><td class="small">${c.passed ? '✓' : '✗'} ${esc(c.detail || '')}</td></tr>`).join('') +
+      `</tbody></table></div>`;
     await loadRuntime();
-  } catch (e) { safeToast(e); }
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    $('rt-demo').innerHTML = uiState('error', '模拟重启失败', e.message, '', true);
+  } finally { setRtBusy('rt-restart-btn', false, '模拟重启'); }
 }
 
 async function invalidateRuntime() {
+  setRtBusy('rt-inval-btn', true, '失效中…');
   try {
     const d = await api('/api/runtime/invalidate', { method: 'POST' });
-    $('rt-msg').textContent = `已主动清空 ${d.purged} 条缓存（${d.reason}）`;
+    $('rt-msg').textContent = t('已主动清空 {n} 条缓存（{reason}）', { n: d.purged, reason: d.reason });
+    toast(d.note, 'ok');
     await loadRuntime();
-  } catch (e) { safeToast(e); }
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    safeToast(e);
+  } finally { setRtBusy('rt-inval-btn', false, '主动失效'); }
 }
 
 async function saveRuntimePolicy() {
@@ -1918,76 +2653,135 @@ let SF_DATA = null;
 const SF_GATE_LABEL = { ingest: '入库前', context: '进模型前', output: '输出前', audit: '日志与导出前' };
 
 async function loadSafety() {
+  $('sf-policy').innerHTML = uiState('loading', '正在读取安全策略…', '', '', true);
+  $('sf-gates').innerHTML = uiState('loading', '正在读取四出口台账…', '', '', true);
+  $('sf-rules').innerHTML = uiState('loading', '正在读取规则…', '', '', true);
   try {
     const r = await api('/api/safety/status');
     SF_DATA = r;
-    const p = r.policy, led = r.ledger;
-    $('sf-enabled').value = p.enabled ? '1' : '0';
-    $('sf-action').value = p.default_action;
-    $('sf-minconf').value = p.min_confidence;
-    $('sf-policy').innerHTML =
-      `<div class="kv-line"><span>规则版本 / 启用状态</span><b>${esc(r.rule_version || '')} · ${p.enabled ? '开启' : '关闭（对照演示）'}</b></div>` +
-      `<div class="kv-line"><span>默认动作 / 最小置信度</span><b>${esc(p.default_action)} / ${p.min_confidence}</b></div>` +
-      `<div class="kv-line"><span>拦截类别 / 可逆 token</span><b>${esc(p.block_kinds.join(', ') || '无')} / ${p.reversible_token ? '开启（有风险）' : '关闭'}</b></div>` +
-      `<div class="kv-line"><span>哈希盐已配置</span><b style="color:var(${p.hash_salt_configured ? '--success' : '--danger'})">${p.hash_salt_configured ? '是' : '否（演示占位盐）'}</b></div>` +
-      `<div class="section-title" style="margin-top:12px">四个出口命中台账（真实链路）</div>` +
-      ['ingest', 'context', 'output', 'audit'].map(g => {
-        const n = (led.by_gate[g] || {}).hits || 0;
-        return `<div class="kv-line"><span>${esc(SF_GATE_LABEL[g])}（${g}）</span><b>${n}</b></div>`;
-      }).join('') +
-      `<div class="kv-line"><span>台账事件行 / 只存统计</span><b>${led.event_rows} / 是</b></div>` +
-      `<p class="muted small" style="margin:8px 0 0">${esc(p.note)}</p>`;
+    renderSafetyPolicy(r);
+    renderSafetyGates(r);
+    renderSafetyRules(r);
+    if (!$('sf-demo').innerHTML.trim()) {
+      $('sf-demo').innerHTML = uiState('empty', '尚未运行规则演示', '点击「运行规则演示」跑一遍正向命中、防误报负向对照、四出口链路与流式跨界验证。', '', true);
+    }
+    if (!$('sf-check').innerHTML.trim()) {
+      $('sf-check').innerHTML = uiState('empty', '尚未检测文本', '在上方输入一段文本，点击「检测」查看四出口命中、类别、动作与脱敏后文本。', '', true);
+    }
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    $('sf-policy').innerHTML = uiState('error', '读取安全策略失败', e.message, '<button class="btn btn-sm" onclick="loadSafety()">重试</button>', true);
+  }
+}
 
-    $('sf-integration').innerHTML =
-      Object.entries(r.integration).map(([k, v]) =>
-        `<div class="kv-line"><span class="small">${esc(k)}</span><b class="small">${esc(v)}</b></div>`).join('');
+function safetyBadge(text) {
+  if (text.includes('未做')) return uiBadge('未做', 'red');
+  if (text.includes('规则级') || text.includes('未接')) return uiBadge('演示级', 'amber');
+  if (text.includes('已接入') || text.includes('已实现')) return uiBadge('已接入', 'green');
+  return uiBadge('演示级', 'gray');
+}
 
-    $('sf-rules').innerHTML =
-      `<table class="table" style="margin-top:4px"><thead><tr><th>类别</th><th>名称</th><th>置信度</th><th>校验 / 门控</th></tr></thead><tbody>` +
-      r.rules.map(x => `<tr><td class="small">${esc(x.kind)}</td><td class="small">${esc(x.label)}</td>` +
-        `<td class="small">${x.confidence}</td><td class="small">${esc(x.validator || (x.context_gated ? '上下文门控' : '格式'))}</td></tr>`).join('') +
-      `</tbody></table>` +
-      `<p class="muted small" style="margin:8px 0 0">共 ${r.rules.length} 条规则；每条命中都带规则版本，便于回放比对。${esc(r.samples_note)}</p>`;
-  } catch (e) { safeToast(e); }
+function renderSafetyPolicy(r) {
+  const p = r.policy, led = r.ledger;
+  $('sf-enabled').value = p.enabled ? '1' : '0';
+  $('sf-action').value = p.default_action;
+  $('sf-minconf').value = p.min_confidence;
+  $('sf-policy').innerHTML =
+    `<div class="kv-line"><span>规则版本 / 启用状态</span><b>${esc(r.rule_version || '')} · ${p.enabled ? '开启' : '关闭（对照演示）'}</b></div>` +
+    `<div class="kv-line"><span>默认动作 / 最小置信度</span><b>${esc(p.default_action)} / ${p.min_confidence}</b></div>` +
+    `<div class="kv-line"><span>拦截类别 / 可逆 token</span><b>${esc(p.block_kinds.join(', ') || '无')} / ${p.reversible_token ? '开启（有风险）' : '关闭'}</b></div>` +
+    `<div class="kv-line"><span>哈希盐已配置</span><b style="color:var(${p.hash_salt_configured ? '--success' : '--danger'})">${p.hash_salt_configured ? '是' : '否（演示占位盐）'}</b></div>` +
+    `<div class="kv-line"><span>台账事件行 / 只存统计</span><b>${led.event_rows} / 是</b></div>` +
+    `<div class="section-title" style="margin-top:6px">链路接入状态</div>` +
+    Object.entries(r.integration).map(([k, v]) =>
+      `<div class="kv-line"><span class="small">${esc(k)}</span><b class="small">${safetyBadge(v)} ${esc(v)}</b></div>`).join('') +
+    `<p class="note">${esc(p.note)}</p>`;
+}
+
+function renderSafetyGates(r) {
+  const led = r.ledger, recent = led.recent || [];
+  $('sf-gates').innerHTML = ['ingest', 'context', 'output', 'audit'].map(g => {
+    const stat = led.by_gate[g] || {};
+    const hits = stat.hits || 0;
+    const rows = recent.filter(x => x.gate === g);
+    const integ = r.integration[g] || '';
+    return `<div class="gate-card">
+      <div class="gate-head"><b>${esc(SF_GATE_LABEL[g])}</b><span class="muted small">${g}</span><span class="tb-right">${safetyBadge(integ)}</span></div>
+      <div class="gate-hits">${uiBadge(t('命中 {n}', { n: hits }), hits ? 'amber' : 'gray')}</div>
+      <div class="gate-recent">${rows.length ? rows.map(x =>
+        `<div class="gate-row"><span>${esc(x.kind)}</span><span class="small muted">${x.hits} ${t('次 ·')} ${esc(fmtTime(x.last_at))}</span></div>`).join('')
+        : '<span class="muted small">暂无最近命中</span>'}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderSafetyRules(r) {
+  $('sf-rules').innerHTML =
+    `<table class="table"><thead><tr><th>类别</th><th>名称</th><th>置信度</th><th>校验 / 门控</th><th>备注</th></tr></thead><tbody>` +
+    r.rules.map(x => `<tr><td class="small">${esc(x.kind)}</td><td class="small">${esc(x.label)}</td>` +
+      `<td class="small">${x.confidence}</td><td class="small">${esc(x.validator || (x.context_gated ? '上下文门控' : '格式'))}</td>` +
+      `<td class="small">${esc(x.note || '')}</td></tr>`).join('') +
+    `</tbody></table>` +
+    `<p class="note">${t('共')} <b>${r.rules.length}</b> ${t('条规则；每条命中都带规则版本，便于回放比对。')}${esc(r.samples_note)}</p>`;
 }
 
 async function runSafetyDemo() {
+  setRtBusy('sf-demo-btn', true, '运行中…');
+  $('sf-demo').innerHTML = uiState('loading', '正在运行规则演示…', '', '', true);
   try {
     const d = await api('/api/safety/demo', { method: 'POST' });
     $('sf-demo').innerHTML =
       `<div class="kv-line"><span>规则版本 / 样本总命中</span><b>${esc(d.rule_version)} / ${d.total_hits}</b></div>` +
       `<div class="kv-line"><span>防误报负向对照</span><b style="color:var(${d.negative_controls.length === 4 ? '--success' : '--danger'})">${d.negative_controls.length} / 4 通过</b></div>` +
-      `<table class="table" style="margin-top:8px"><thead><tr><th>样本</th><th>命中</th><th>类别</th><th>脱敏后</th></tr></thead><tbody>` +
+      `<div class="table-wrap" style="max-height:240px"><table class="table"><thead><tr><th>样本</th><th>命中</th><th>类别</th><th>脱敏后</th></tr></thead><tbody>` +
       d.rows.map(x => `<tr><td class="small">${esc(x.label)}</td><td class="small">${x.hit_count}</td>` +
         `<td class="small">${esc(Object.keys(x.by_kind).join(', ') || '—')}</td><td class="small">${esc(x.redacted)}</td></tr>`).join('') +
-      `</tbody></table>` +
+      `</tbody></table></div>` +
       `<div class="section-title" style="margin-top:14px">四出口链路（同一段文本依次穿过）</div>` +
-      `<table class="table"><thead><tr><th>出口</th><th>命中</th><th>结果文本</th></tr></thead><tbody>` +
+      `<div class="table-wrap" style="max-height:200px"><table class="table"><thead><tr><th>出口</th><th>命中</th><th>结果文本</th></tr></thead><tbody>` +
       d.chain.map(c => `<tr><td class="small">${esc(SF_GATE_LABEL[c.gate] || c.gate)}</td><td class="small">${c.hit_count}</td>` +
         `<td class="small">${esc(c.text)}</td></tr>`).join('') +
-      `</tbody></table>` +
+      `</tbody></table></div>` +
       `<div class="section-title" style="margin-top:14px">流式逐 token 跨界验证</div>` +
       `<div class="kv-line"><span>下发字符数 / 扣留边界 / 命中</span><b>${d.stream.chunks} / ${d.stream.held_boundaries} / ${d.stream.hits}</b></div>` +
       `<div class="kv-line"><span>原文是否泄漏</span><b style="color:var(${d.stream.leaked ? '--danger' : '--success'})">${d.stream.leaked ? '是（异常）' : '否'}</b></div>` +
-      `<pre class="small" style="white-space:pre-wrap;margin:8px 0 0">${esc(d.stream.output)}</pre>` +
-      `<p class="muted small" style="margin:8px 0 0">${esc(d.note)}</p>`;
-  } catch (e) { safeToast(e); }
+      `<pre class="small" style="white-space:pre-wrap;max-height:160px;overflow:auto;margin:8px 0 0">${esc(d.stream.output)}</pre>` +
+      `<p class="note">${esc(d.note)}</p>`;
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    $('sf-demo').innerHTML = uiState('error', '规则演示失败', e.message, '', true);
+  } finally { setRtBusy('sf-demo-btn', false, '运行规则演示'); }
 }
 
 async function runSafetyCheck() {
   const text = $('sf-text').value.trim();
   if (!text) { toast(t('请输入待检测文本'), 'err'); return; }
+  setRtBusy('sf-check-btn', true, '检测中…');
+  $('sf-check').innerHTML = uiState('loading', '正在检测…', '', '', true);
   try {
     const d = await api('/api/safety/check', { method: 'POST', body: JSON.stringify({ text }) });
+    const rep = d.report;
+    const gateRows = rep.results.map(x => {
+      const kinds = Object.keys(x.by_kind).join(', ') || '—';
+      const actions = Object.entries(x.actions || {}).map(([k, v]) => `${k}×${v}`).join(', ');
+      return `<tr>
+        <td class="small">${esc(SF_GATE_LABEL[x.gate] || x.gate)}</td>
+        <td class="small">${x.hit_count}</td>
+        <td class="small">${esc(kinds)}</td>
+        <td class="small">${esc(actions || '—')}</td>
+        <td class="small">${x.blocked ? uiBadge('拦截', 'red') : uiBadge('放行', 'green')}</td>
+        <td class="small">${esc(x.text)}</td>
+      </tr>`;
+    }).join('');
     $('sf-check').innerHTML =
-      `<div class="kv-line"><span>总命中（四出口合计）</span><b>${d.report.total_hits}</b></div>` +
-      `<table class="table" style="margin-top:8px"><thead><tr><th>出口</th><th>命中</th><th>类别</th><th>脱敏后文本</th></tr></thead><tbody>` +
-      d.report.results.map(x => `<tr><td class="small">${esc(SF_GATE_LABEL[x.gate] || x.gate)}</td>` +
-        `<td class="small">${x.hit_count}</td><td class="small">${esc(Object.keys(x.by_kind).join(', ') || '—')}</td>` +
-        `<td class="small">${esc(x.text)}</td></tr>`).join('') +
-      `</tbody></table>` +
-      `<p class="muted small" style="margin:8px 0 0">${esc(d.note)}</p>`;
-  } catch (e) { safeToast(e); }
+      `<div class="kv-line"><span>总命中（四出口合计）</span><b>${rep.total_hits}</b></div>` +
+      `<div class="kv-line"><span>整体结果</span><b>${rep.blocked ? uiBadge('命中即拒', 'red') : uiBadge('未拦截，已脱敏放行', 'green')}</b></div>` +
+      `<div class="table-wrap" style="max-height:260px"><table class="table"><thead><tr><th>出口</th><th>命中</th><th>类别</th><th>动作</th><th>结果</th><th>脱敏后文本</th></tr></thead><tbody>${gateRows}</tbody></table></div>` +
+      `<p class="note">${esc(d.note)}</p>`;
+  } catch (e) {
+    if (e.message === 'unauthorized') return;
+    $('sf-check').innerHTML = uiState('error', '检测失败', e.message, '', true);
+  } finally { setRtBusy('sf-check-btn', false, '检测'); }
 }
 
 async function saveSafetyPolicy() {

@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "shots": [
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\home-1440.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\chat-1440.png"
+  ],
+  "views": [
+    {
+      "view": "home",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 1440,
+      "docScrollWidth": 1440,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 2,
+      "sectionCount": 16,
+      "bodyTextLen": 928,
+      "visibleView": "view-home",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\home-1440.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "chat",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 1440,
+      "docScrollWidth": 1440,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 2,
+      "sectionCount": 16,
+      "bodyTextLen": 13479,
+      "visibleView": "view-chat",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\chat-1440.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    }
+  ]
+}

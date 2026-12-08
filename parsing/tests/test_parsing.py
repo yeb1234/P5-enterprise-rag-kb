@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from parsing import images, tables
-from parsing.config import ParseConfig
+from parsing.config import ParseConfig, VISION_CAPABLE_MODELS
 from parsing.contracts import (LEVEL_LOCAL, LEVEL_MULTIMODAL, STRATEGY_AUTO,
                                STRATEGY_LOCAL_ONLY, STRATEGY_OFF, STRATEGY_MULTIMODAL)
 from parsing.router import ParseRouter, VisionBudget, _is_image_page, PageInput
@@ -59,8 +59,8 @@ def test_vision_message_has_data_uri():
     assert content[0]["type"] == "text"
     assert content[1]["type"] == "image_url"
     assert content[1]["image_url"]["url"].startswith("data:image/png;base64,")
-    # 2026-11-14 实测：模型名是网关 /models 里的真实 id，不再占位
-    assert msg["model"] == "deepseek-v4.1-flash-1017"
+    # 固定官方 V4.1-Flash 的 model id
+    assert msg["model"] == "deepseek-flash"
     assert msg["thinking"] == {"type": "disabled"}
     assert msg["temperature"] == 0
 
@@ -142,14 +142,16 @@ def test_offline_switch_and_p1_contract_are_honest():
     assert levels["ocr_api"]["contract"]["endpoint"] == "__TBC__"
     probe = st["vision_models_probe"]
     assert probe["has_vision"] is True
-    assert len(probe["models"]) == 10
-    assert len(probe["vision_capable"]) == 6
+    assert len(probe["models"]) == 11
+    assert len(probe["vision_capable"]) == 7
+    assert "deepseek-flash" in probe["vision_capable"]
+    assert "deepseek-flash" in VISION_CAPABLE_MODELS
     assert "deepseek-v4.1-flash-1017" in probe["vision_capable"]
 
 
-def test_config_snapshot_of_gateway_modalities():
+def test_config_snapshot_of_vision_modalities():
     from parsing.config import TEXT_ONLY_MODELS, VISION_CAPABLE_MODELS
-    assert len(VISION_CAPABLE_MODELS) == 6 and len(TEXT_ONLY_MODELS) == 4
+    assert len(VISION_CAPABLE_MODELS) == 7 and len(TEXT_ONLY_MODELS) == 4
     assert "deepseek-v4.1-flash-1017" in VISION_CAPABLE_MODELS
     assert not (set(VISION_CAPABLE_MODELS) & set(TEXT_ONLY_MODELS))
 

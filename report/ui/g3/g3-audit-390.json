@@ -1,0 +1,60 @@
+{
+  "ok": true,
+  "shots": [
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\audit-390.png"
+  ],
+  "views": [
+    {
+      "view": "audit",
+      "url": "http://127.0.0.1:8775/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [
+        "audit-table"
+      ],
+      "offenders": [
+        {
+          "tag": "TABLE",
+          "cls": "table",
+          "right": 775
+        },
+        {
+          "tag": "THEAD",
+          "cls": "",
+          "right": 775
+        },
+        {
+          "tag": "TR",
+          "cls": "",
+          "right": 775
+        },
+        {
+          "tag": "TH",
+          "cls": "",
+          "right": 398
+        },
+        {
+          "tag": "TH",
+          "cls": "",
+          "right": 516
+        },
+        {
+          "tag": "TH",
+          "cls": "",
+          "right": 657
+        }
+      ],
+      "emptyStates": 2,
+      "sectionCount": 16,
+      "bodyTextLen": 1462,
+      "visibleView": "view-audit",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\audit-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    }
+  ]
+}

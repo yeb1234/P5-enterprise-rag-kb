@@ -5,7 +5,7 @@
   · 代价是没有 RabbitMQ 的投递确认与死信队列语义，所以这里用
     acks_late + reject_on_worker_lost + visibility_timeout + PG 任务台账 + beat 兜底扫描
     共同补可靠性。切换到 RabbitMQ 不是只改 broker URL：还需重划 ack 时机、死信归属、
-    beat 职责与可观测口径，见 docs/next-version-messaging-and-plugins.md。
+    beat 职责与可观测口径，见 docs/archive/next-version-messaging-and-plugins.md。
 """
 from celery import Celery
 from celery.schedules import crontab

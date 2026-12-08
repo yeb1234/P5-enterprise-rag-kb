@@ -214,7 +214,7 @@
 bash run-demo.sh          # 或 python -m uvicorn webapp.main:app --port 8765
 
 # 1) 确认服务活着
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/api/docs   # 401 属正常
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:12305/api/docs   # 401 属正常
 
 # 2) 小并发基线（限速，确保不触发限流）
 python scripts/loadtest.py --concurrency 4 --duration 10 --qps 5
@@ -225,7 +225,7 @@ python scripts/loadtest.py --concurrency 16 --duration 70 --json .data/lt-c16.js
 python scripts/loadtest.py --concurrency 64 --duration 70 --json .data/lt-c64.json
 
 # 4) 带登录态压问答（SSE，看 TTFT 与 503）
-TK=$(curl -s -X POST http://127.0.0.1:8765/api/auth/login \
+TK=$(curl -s -X POST http://127.0.0.1:12305/api/auth/login \
      -H 'Content-Type: application/json' \
      -d '{"username":"admin","password":"admin123"}' | python -c 'import json,sys;print(json.load(sys.stdin)["access_token"])')
 python scripts/loadtest.py --method POST --path /api/chat/stream \
@@ -300,7 +300,7 @@ python scripts/loadtest.py --method POST --path /api/chat/stream \
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `--url` | `http://127.0.0.1:8765` | 目标根地址（支持 https） |
+| `--url` | `http://127.0.0.1:12305` | 目标根地址（支持 https） |
 | `--path` | `/api/docs` | 压测路径（可含 query） |
 | `--method` | `GET` | HTTP 方法 |
 | `--body` | 无 | 请求体字符串（POST 用） |

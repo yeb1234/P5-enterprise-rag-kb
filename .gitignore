@@ -49,3 +49,10 @@ scripts/out/
 blobs/
 .mineru-service.lock
 
+# 本地过程备份与临时工作目录（端口/UI 改造前的快照，不入库）
+work/
+
+# UI 精修验收截图（264 张 PNG / 43MB，报告正文与 JSON 指标仍入库）
+report/ui/**/*.png
+report/ui/*.png
+

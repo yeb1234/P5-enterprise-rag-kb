@@ -4,7 +4,7 @@
 > 编写日期：**2026-11-14**
 > 适用项目：企业内部知识库 RAG（检索增强生成）——「开发框架骨架 + 可运行演示切片」，演示用，**非上线交付版**
 > 本轮事实基线：`cache/` 通用缓存包 + 重启恢复适配层已落地；本文按**已落地事实**撰写，不推测、不补写尚未存在的代码
-> 上游调研：`docs/cache-recovery/01-research.md`（下文简称「01 调研」），本文**只引用、不修改**；配套口径：`docs/async-upload.md`（异步上传与进度三层通道）、`docs/org-model-change-plan.md`（去多租户、改多用户多部门）、`docs/knowledge/01-research.md`（同期姊妹篇）
+> 上游调研：`docs/cache-recovery/01-research.md`（下文简称「01 调研」），本文**只引用、不修改**；配套口径：`docs/architecture/async-upload.md`（异步上传与进度三层通道）、`docs/architecture/org-model-change-plan.md`（去多租户、改多用户多部门）、`docs/knowledge/01-research.md`（同期姊妹篇）
 
 ---
 

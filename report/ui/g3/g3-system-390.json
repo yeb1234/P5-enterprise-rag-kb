@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "shots": [
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\system-390.png"
+  ],
+  "views": [
+    {
+      "view": "system",
+      "url": "http://127.0.0.1:8775/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 3,
+      "sectionCount": 16,
+      "bodyTextLen": 3221,
+      "visibleView": "view-system",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\system-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    }
+  ]
+}

@@ -43,6 +43,23 @@ def test_deepseek_provider_uses_env(monkeypatch):
     assert providers.get_model_label() == "deepseek:deepseek-flash"
 
 
+def test_deepseek_is_pinned_to_flash_and_low_thinking(monkeypatch):
+    """即使配置被改成 Pro / 开思考，官方渠道也只允许 Flash + disabled。"""
+    from webapp import settings
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+    monkeypatch.setattr(settings, "get_all",
+                        lambda: {**settings.DEFAULTS, "llm_provider": "deepseek",
+                                 "deepseek_model": "deepseek-v4-pro",
+                                 "llm_thinking": "enabled"})
+    p = providers.get_llm()
+    assert isinstance(p, providers.OpenAILikeLLMProvider)
+    assert p.model == "deepseek-flash"
+    assert p.base_url == providers.DEEPSEEK_OFFICIAL_BASE_URL
+    assert p._extras() == {"thinking": {"type": "disabled"}}
+    assert providers.get_model_label() == "deepseek:deepseek-flash"
+    assert providers.get_thinking_mode() == "低思考 · 快速"
+
+
 def test_deepseek_without_key_degrades_to_offline(monkeypatch):
     """选了 deepseek 但没配密钥：降级离线占位，而不是每个请求 401。"""
     from webapp import settings

@@ -2,7 +2,7 @@
 
 > 文档路径：`docs/content-safety/03-runtime-verification.md`｜实测日期：**2026-11-30**
 > 性质：**实测报告**。前两篇的定位是 `01-research.md`（工业调研）、`02-design.md`（代码对照设计），都是「应该怎样」。本篇只回答一个问题：**这条链路真的在跑吗，跑出来的数据长什么样**。
-> 采样环境：本机 docker 栈，`kb-webapp`(127.0.0.1:8765) + `p5-kb-infra-postgres-1` + `kb-worker`，32 篇真实文档在库。
+> 采样环境：本机 docker 栈，`kb-webapp`(127.0.0.1:12305) + `p5-kb-infra-postgres-1` + `kb-worker`，32 篇真实文档在库。
 
 ---
 
@@ -239,7 +239,7 @@ RAG 场景下第二种更危险——**知识库里的一篇文档就能成为�
 ```powershell
 # 造样本（身份证/银行卡都用现算的合法校验位）
 # 上传
-$doc = Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/docs/upload" -Method Post `
+$doc = Invoke-RestMethod -Uri "http://127.0.0.1:12305/api/docs/upload" -Method Post `
   -Headers @{Authorization="Bearer $token"} -Form @{ file = Get-Item "$env:TEMP\pii-test.txt" }
 Start-Sleep 9
 

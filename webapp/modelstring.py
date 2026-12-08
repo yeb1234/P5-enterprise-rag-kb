@@ -1,6 +1,6 @@
 """制造业型号字符串处理。
 
-三条规则全部来自 `docs/model-recall-convergence.md` 的实测：
+三条规则全部来自 `report/evaluation/model-recall-convergence.md` 的实测：
 
 1. 跨行拼接 —— 型号在厂家手册里常被折成两行，不拼就一个都搜不到
 2. 占位符归一化 —— `N5□06-131` 的方框是正式写法，但 OCR 会吞掉它，

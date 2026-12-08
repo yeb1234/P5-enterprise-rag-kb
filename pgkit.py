@@ -68,7 +68,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Iterable, Mapping, Sequence
 
-DEFAULT_DSN = "postgresql://kb:kb_demo_only@127.0.0.1:5432/kb"
+DEFAULT_DSN = "postgresql://kb:kb_demo_only@127.0.0.1:12505/kb"
 
 _ENV_LOADED = False
 

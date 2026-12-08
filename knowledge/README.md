@@ -75,7 +75,7 @@ print(s['freshness']['order_with'], s['freshness']['order_without']); \
 print([(c['kind'], c['resolution'], c['needs_review']) for c in s['evidence']['conflicts']])"
 
 # 3) 前端可视化
-python -m uvicorn webapp.main:app --port 8765
+python -m uvicorn webapp.main:app --port 12305
 #   admin / admin123 → 侧栏「知识治理」→ 改半衰期/过期处置 → 看排序翻转与裁决日志
 ```
 

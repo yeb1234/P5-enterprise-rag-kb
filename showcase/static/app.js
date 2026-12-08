@@ -1578,8 +1578,8 @@
     };
   }
 
-  /* 双向导航：指向「完整功能首页」（webapp，默认 8765）。
-   * 先给同主机名 + 8765 的即时回退，再异步读 A1 的 links.main_site 覆盖；
+  /* 双向导航：指向「完整功能首页」（webapp，宿主 12305）。
+   * 先给同主机名 + 12305 的即时回退，再异步读 A1 的 links.main_site 覆盖；
    * 部署到单域名/反代时由 SHOWCASE_MAIN_SITE_URL 环境变量指定，不硬编码域名。 */
   function bindMainSiteLink() {
     var a = document.getElementById('main-site-link');
@@ -1589,8 +1589,8 @@
     var host = location.hostname;
     var isLoopback = (host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '');
     a.href = isLoopback
-      ? location.protocol + '//' + host + ':8765'
-      : 'http://127.0.0.1:8765';
+      ? location.protocol + '//' + host + ':12305'
+      : 'http://127.0.0.1:12305';
     fetch(API.health, { headers: { 'Accept': 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (h) {

@@ -210,8 +210,8 @@ sudo systemctl enable --now docker
 scp -r ./* root@&lt;公网IP&gt;:/opt/kb/
 ssh root@&lt;公网IP&gt; 'cd /opt/kb &amp;&amp; bash run-demo.sh'
 # 脚本会起：kb-webapp(:8765，多用户完整功能) 与 kb-showcase(:8767，解析工作台)
-curl -fsS http://127.0.0.1:8765/    # 200 即 OK
-curl -fsS http://127.0.0.1:8767/api/health</pre></div>
+curl -fsS http://127.0.0.1:12305/    # 200 即 OK
+curl -fsS http://127.0.0.1:12405/api/health</pre></div>
 <div class="box warn"><div class="t">密钥怎么进去（绝不打进镜像）</div><p><code>run-demo.sh</code> 默认注入 <code>PARSING_OFFLINE=1</code> 等离线开关；要用外部解析/LLM 时，<b>由你本人在服务器上</b>用 <code>-e</code> 或 <code>--env-file</code> 注入真实 Key（如 <code>PARSING_OCR_API_KEY</code>、<code>DISCOVERY_API_KEY</code>），<b>不要把 Key 写进 Dockerfile、不要提交 Git、不要发给 AI</b>。轮换顺序：生成新 Key → 更新 env 文件 → 重启容器 → 验证 → 供应商侧吊销旧 Key。</p></div>
 <div class="code"><div class="bar"><span>bash · 2) CLB 挂后端 + 证书 + NGINX 反代（七层）</span><button type="button">复制</button></div><pre># 控制台：CLB → 创建七层 HTTPS 监听 → 后端组指向 CVM:8765（和/或 8767）
 # 权重 1–100；证书在「证书管理」上传后绑定到 443 监听（腾讯云托管可自动续期）
@@ -223,7 +223,7 @@ server {
     server_name _;
     client_max_body_size 64m;
     location / {
-        proxy_pass http://127.0.0.1:8765;      # 多用户完整功能页
+        proxy_pass http://127.0.0.1:12305;      # 多用户完整功能页
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         # 与 CLB 的转发头对齐后再决定是否信任 X-Forwarded-For（见 §2.3）
@@ -232,7 +232,7 @@ server {
         proxy_read_timeout 120s;
         proxy_buffering off;                    # 流式/SSE 需要关缓冲
     }
-    location /showcase/ { proxy_pass http://127.0.0.1:8767/; }
+    location /showcase/ { proxy_pass http://127.0.0.1:12405/; }
 }
 sudo nginx -t &amp;&amp; sudo systemctl reload nginx</pre></div>
 <div class="code"><div class="bar"><span>bash · 3) WAF 接入 / 日志 / 告警 / CAM</span><button type="button">复制</button></div><pre># WAF：控制台 → Web 应用防火墙 → 添加域名 → 选 CNAME 接入 或 透明接入

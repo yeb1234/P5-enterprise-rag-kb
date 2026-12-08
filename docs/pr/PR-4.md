@@ -23,7 +23,7 @@ feat(queue-ui): 任务中心改为按用户/按部门积压聚合；短码可区
 ## 变更规模
 
 ```
-docs/queue-observability.md         | 256 +++++++++++++++---------------
+docs/architecture/queue-observability.md         | 256 +++++++++++++++---------------
  webapp/demo_seed_queue.py           | 110 +++++++++++++
  webapp/routers_ops.py               |  15 +-
  webapp/static/app.js                |  79 ++++++++--
@@ -35,7 +35,7 @@ docs/queue-observability.md         | 256 +++++++++++++++---------------
 <details><summary>文件清单</summary>
 
 ```
-M	docs/queue-observability.md
+M	docs/architecture/queue-observability.md
 A	webapp/demo_seed_queue.py
 M	webapp/routers_ops.py
 M	webapp/static/app.js

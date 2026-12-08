@@ -169,7 +169,7 @@ def markdown(rows: list[dict]) -> str:
 
 async def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="http://127.0.0.1:8765")
+    ap.add_argument("--base", default="http://127.0.0.1:12305")
     ap.add_argument("--user", default="admin")
     ap.add_argument("--password", default="admin123")
     ap.add_argument("--levels", default="1,4,8,16")

@@ -2,7 +2,7 @@
 
 说明：这是演示级实现，目的是“拿来即可跑”且便于设计讲解 token 结构；
 生产环境应使用框架成熟的 JWT 库 + 强随机盐 + 密钥托管（如 Vault / KMS），
-本项目生产架构见 docs/next-version-messaging-and-plugins.md 的鉴权红线。
+本项目生产架构见 docs/archive/next-version-messaging-and-plugins.md 的鉴权红线。
 """
 from __future__ import annotations
 

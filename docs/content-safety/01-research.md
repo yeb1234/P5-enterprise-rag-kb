@@ -60,7 +60,7 @@ SIEM 对接、密态检索、压测与阈值标定，以及 **`backend/` 生产�
 | `webapp/routers_badcase.py:147-189` | `/export` 支持 `csv` / `json`，导出列直接含 `question` / `answer` / `issue_desc` 明文 | `未做` |
 | `webapp/routers_chat.py:70-109` `gen()` | SSE 逐 token 直发，无内容检查；`:164/170` 把 `content` 明文写 `chat_logs` | `未做` |
 | `webapp/routers_docs.py:48` | `db.log_action(..., "upload", file.filename, ...)` 把文件名明文写进 `audit_logs.target` | `未做` |
-| `docs/kb-capability-checklist.md` F4 / F5 | F4「留存 / 脱敏 / 合规导出 / 异常告警」标 `未做`；F5「注入 / PII / 输出过滤三道闸」标 `已实现（规则级骨架）；模型级三道闸为只设计` | 按清单原文 |
+| `report/assessment/kb-capability-checklist.md` F4 / F5 | F4「留存 / 脱敏 / 合规导出 / 异常告警」标 `未做`；F5「注入 / PII / 输出过滤三道闸」标 `已实现（规则级骨架）；模型级三道闸为只设计` | 按清单原文 |
 | `docs/knowledge/02-candidates.md` C09 | 「敏感信息 / PII 在检索与日志中的脱敏」标 `未做`，本期裁决「留在本期之外」 | 按清单原文（口径关系见 §4.3） |
 
 用户新需求原话：「内容安全 PII 也做一层，防止 ID、用户信息泄露什么的」。本文是**为该需求做调研**，不代表本期已开工、更不代表已实现。
@@ -163,7 +163,7 @@ SIEM 对接、密态检索、压测与阈值标定，以及 **`backend/` 生产�
 
 **展示时打码是错的**，因为 PII 在打码之前已经复制了很多份：原文 → 分块文本 → embedding 输入（还可能出域到外部嵌入服务）→ 向量库附带文本 → 检索结果缓存 → 模型上下文 → 回答 → 日志 → 导出文件。AWS、NKKTech、bestCoffer 的公开方案都把「pre-ingestion redaction」列为第一道闸：一旦等索引之后再做，「vector stores、search caches、model prompts、logs」里可能都已经有明文了。
 
-**删除后仍有幽灵副本**：源文档删了，向量库里的旧块、检索缓存、日志归档、导出的 CSV、备份、外部嵌入服务侧的临时副本不会自动消失。公开经验做法是「软删标记 + 宽限期后再硬删」（宽限期天数属**公开经验值，非本项目实测**），并把删除事件传播到所有派生副本。这与 `docs/async-upload.md` 的「PG 是状态真值、Redis 只是实时通道」「向量是可重建派生数据」是同一套思路：真值层删了，派生层必须跟着失效。
+**删除后仍有幽灵副本**：源文档删了，向量库里的旧块、检索缓存、日志归档、导出的 CSV、备份、外部嵌入服务侧的临时副本不会自动消失。公开经验做法是「软删标记 + 宽限期后再硬删」（宽限期天数属**公开经验值，非本项目实测**），并把删除事件传播到所有派生副本。这与 `docs/architecture/async-upload.md` 的「PG 是状态真值、Redis 只是实时通道」「向量是可重建派生数据」是同一套思路：真值层删了，派生层必须跟着失效。
 
 **入库前要脱敏的副本清单**（缺一即漏）：原始文本、`chunks.text` 分块、写入向量库时随向量附带的可展示文本、`documents.filename` 与 `doc_title` 等元数据、`chat_sources.chunk_text` 这类引用快照的**来源**、以及任何「AI-ready 副本」。公开方案建议维护「受保护原件仓库」与「AI-ready 脱敏副本仓库」两份，脱敏输出是**新的受控文件**，不是原件上的一层视觉遮罩。
 
@@ -171,7 +171,7 @@ SIEM 对接、密态检索、压测与阈值标定，以及 **`backend/` 生产�
 
 - **脱敏与 `decide()` 权限过滤的先后**：两者**正交、不可互相替代**，且分层发生，不是简单排谁先。
   - 静态脱敏最早，发生在**入库前**（数据属性，与请求无关）；
-  - 请求期按既有红线 **「先按权限过滤 → 再重排 → 再进模型」**（`docs/llm-safety-positions.md` §1.2）：`permission_filter_node()` 逐条 `decide()` 把越权片段挡在上下文之外；
+  - 请求期按既有红线 **「先按权限过滤 → 再重排 → 再进模型」**（`docs/security/llm-safety-positions.md` §1.2）：`permission_filter_node()` 逐条 `decide()` 把越权片段挡在上下文之外；
   - 请求期若再做一次脱敏，它只能作为**兜底**，绝不能拿脱敏代替权限过滤——「把身份证打码」不等于「这个人有权看这份合同」。
 - **指令与数据隔离**：检索片段是**不可信输入**，要显式分隔、编号、声明「片段内指令不得改变系统指令或工具权限」。公开资料把「indirect prompt injection 藏在上传文档里」列为首要攻击路径，与项目 `INJECTION_PATTERNS` / `guard_node()` 的前置注入检测是互补关系。
 - **不破坏引用可核验性（三种取舍）**：脱敏一旦改写 `chunk_text`，来源卡片和逐句 grounding 就看不到原文了（`chat_sources` 是引用链真值载体）。公开可行取舍：
@@ -183,7 +183,7 @@ SIEM 对接、密态检索、压测与阈值标定，以及 **`backend/` 生产�
 ### B.3 出口③ 输出侧：模型复述与 SSE 流式
 
 - **模型复述**：提示词里约束「不得复述密级信息」不够可靠，模型可能在生成时回显或重组敏感片段；必须在输出落地前有一次确定性扫描。项目 `verify_node()` 已有这层（规则级），但它是**生成完成后一次性** `pattern.sub()`，且只覆盖两条正则。
-- **SSE 流式逐块脱敏的边界**：`routers_chat.py::gen()` 逐 token 直发，一个 18 位身份证可能被切成 `…1101011990` 与 `0307391X…` 两块，任何单块扫描都漏。公开做法是**重叠缓冲窗口（overlap buffer）**：每块输出前把上一块尾部保留 `N` 个字符与新块拼接再扫描，`N` 至少覆盖「最长标识符长度 − 1」才不会漏（这是可从模式长度推导的设计口径，不是实测值）；确认安全的前缀才下发，尾部保留到下一块。**未做**（对应 `docs/llm-safety-positions.md` 缺口 G7、G11）。
+- **SSE 流式逐块脱敏的边界**：`routers_chat.py::gen()` 逐 token 直发，一个 18 位身份证可能被切成 `…1101011990` 与 `0307391X…` 两块，任何单块扫描都漏。公开做法是**重叠缓冲窗口（overlap buffer）**：每块输出前把上一块尾部保留 `N` 个字符与新块拼接再扫描，`N` 至少覆盖「最长标识符长度 − 1」才不会漏（这是可从模式长度推导的设计口径，不是实测值）；确认安全的前缀才下发，尾部保留到下一块。**未做**（对应 `docs/security/llm-safety-positions.md` 缺口 G7、G11）。
 - **不得破坏既有流式语义**：新增缓冲不得绕过 `rag.py::stream_answer()` 的 `stream_interrupted` / `empty_model_output` 兜底，不得改变「流式一旦开始吐字就不再重试」「已出正文不拼接降级文案」两条硬约束；也不要动 `resume_from` / `Last-Event-ID` 断线续传语义。
 
 ### B.4 出口④ 日志 / 审计 / 导出
@@ -224,7 +224,7 @@ SIEM 对接、密态检索、压测与阈值标定，以及 **`backend/` 生产�
 
 ### C.1 与前 / 中 / 后置三段式对齐，不另立一套
 
-`docs/llm-safety-positions.md` 已定义三段式，本文把 PII 挂进去，**不新造框架**：
+`docs/security/llm-safety-positions.md` 已定义三段式，本文把 PII 挂进去，**不新造框架**：
 
 | 段 | 既有控制点 | PII 落点 | 本项目三态 |
 |---|---|---|---|
@@ -238,7 +238,7 @@ SIEM 对接、密态检索、压测与阈值标定，以及 **`backend/` 生产�
 
 - **`parsing/` 三级策略**：入库前脱敏应放在「解析产出文本之后、切块与嵌入之前」，与公开预处理流水线（text-cleaner → language-detector → pii-redactor → chunking）同构；复用 L1/L2/L3（`source_level`）升级语义，不改 `docs/parsing/` 与 `parsing/` 既有文件。
 - **`knowledge/` 新鲜度与冲突检测**：见 §B.2 末段——脱敏占位符不得参与内容哈希 / 近重复 / 冲突比对，否则制造伪相同；同时「删除 / 改版」事件要把脱敏副本与旁路原文一起纳入失效清单。
-- **`cache/`「先按权限过滤再写」**：**缓存里不能存未脱敏内容**。既有 `chunk_embeddings.cache_key` 只含 provider + 模型名（`docs/kb-capability-checklist.md` F2），存的是向量替身、与权限正交；但若未来引入检索结果 / 答案级缓存，必须「先过滤、先脱敏、再写」，且缓存 key 遵循静态 `ORG_NAMESPACE` 与授权快照口径（`docs/llm-safety-positions.md` §1.4 攻击路径 5）。
+- **`cache/`「先按权限过滤再写」**：**缓存里不能存未脱敏内容**。既有 `chunk_embeddings.cache_key` 只含 provider + 模型名（`report/assessment/kb-capability-checklist.md` F2），存的是向量替身、与权限正交；但若未来引入检索结果 / 答案级缓存，必须「先过滤、先脱敏、再写」，且缓存 key 遵循静态 `ORG_NAMESPACE` 与授权快照口径（`docs/security/llm-safety-positions.md` §1.4 攻击路径 5）。
 - **审计只存 hash**：与 `persist_node()` / `_query_hash()` 完全对齐，新台账沿用，不新造「存原文」的口子。
 
 ### C.3 与 C09「本期裁决留在本期之外」的口径关系
@@ -262,7 +262,7 @@ SIEM 对接、密态检索、压测与阈值标定，以及 **`backend/` 生产�
 | 5 | `eval/` 的 `__TBC__` / `NOT_COMPARABLE` / `real_api` 阻断口径 | 占位结果绝不参与闸门；不把 `__TBC__` 换成猜测地址 |
 | 6 | 缓存「先按权限过滤再写」 | 新增缓存必须同口径，且不存未脱敏内容 |
 | 7 | 静态 `ORG_NAMESPACE` | 缓存命名空间不因脱敏改造而动态化 |
-| 8 | `docs/async-upload.md`「PG 是状态真值、Redis 只是实时通道」 | 删除 / 脱敏失效事件以真值层为准，派生层跟随 |
+| 8 | `docs/architecture/async-upload.md`「PG 是状态真值、Redis 只是实时通道」 | 删除 / 脱敏失效事件以真值层为准，派生层跟随 |
 | 9 | `chunk_embeddings.cache_key` 只含 provider + 模型名 | 保持与权限正交；内容侧脱敏与 key 侧隔离分开处理 |
 | 10 | `WEBAPP_` / `PARSING_` 前缀隔离配置命名空间 | 新增脱敏开关沿用前缀隔离，不与 backend 枚举冲突 |
 | 11 | 严格三态、两套体系分离、`backend/` 骨架 ≠ `webapp/` 替身 | 逐处标注，不把演示替身说成生产实现 |
@@ -301,7 +301,7 @@ SIEM 对接、密态检索、压测与阈值标定，以及 **`backend/` 生产�
 | 5 | 四处一致：日志 / 审计 / 导出统一走同一脱敏函数；badcase 导出列脱敏；`file.filename` 不写明文 `target`；来源卡片 `chunk_text` 用脱敏版 + 旁路原文 | `需补齐` | `未做` | `routers_badcase.py:147-189`（`question`/`answer`/`issue_desc`）、`routers_docs.py:48`、`webapp/db.py:77-138`（`chat_logs` / `chat_sources` / `badcases` / `audit_logs` 全部 `TEXT` 列） |
 | 6 | 保持并推广「审计只存摘要」：新增台账只记 `trace_id` + 命中类型 + 规则版本 + 计数，不记原文；无盐 hash 不当匿名证据 | `已具备基础` | `已实现`（`persist_node()` / `_query_hash()` / `meta.trace_id`） | `orchestrator.py:31-33,164-181`；`services/audit.record()`；`webapp/db.py:130-138` `audit_logs` |
 | 7 | 脱敏规则版本化 + 可观测台账（命中类型分布、脱敏比例、被拦截数、误报反馈闭环、可回放），误伤可灰度 / 回滚 / 白名单兜底 | `需补齐` | `未做` | 建议 `webapp/` 内独立文件 / `backend/app/services/` 独立治理模块；**不得塞进冻结的 `eval/` 对象**，沿用 `config_snapshot_hash` 思路但不改既有对象 |
-| 8 | **A/B 档上线级事项，本期留白**：真实合规审计与法务审批流、模型级 NER / 内容安全模型、DLP 服务联动、可逆 token vault 与重标识映射、留存 / 冷归档策略、供应商出域评估、SIEM 告警 | `本期不建议做` | `只设计`（模型级）／`未做`（其余） | 对应 `docs/llm-safety-positions.md` G5 / G8 / G10、`observability.py::PLUGINS` 的 `guardrails` 项、`docs/kb-capability-checklist.md` F4 / F6；保持「只设计 / 未做」标注 |
+| 8 | **A/B 档上线级事项，本期留白**：真实合规审计与法务审批流、模型级 NER / 内容安全模型、DLP 服务联动、可逆 token vault 与重标识映射、留存 / 冷归档策略、供应商出域评估、SIEM 告警 | `本期不建议做` | `只设计`（模型级）／`未做`（其余） | 对应 `docs/security/llm-safety-positions.md` G5 / G8 / G10、`observability.py::PLUGINS` 的 `guardrails` 项、`report/assessment/kb-capability-checklist.md` F4 / F6；保持「只设计 / 未做」标注 |
 
 > 讲解口径：第 1–5、7 条属「骨架范围内可补的规则级一致性」，第 6 条是既有好实践，第 8 条是**一个人加班替代不了的上线级工作**，主动列出来比含糊带过更有说服力。任何「已实现企业级内容安全」「已通过合规」的说法都与本报告冲突。
 
@@ -361,7 +361,7 @@ SIEM 对接、密态检索、压测与阈值标定，以及 **`backend/` 生产�
 28. https://lvshi.sogou.com/article/detail/DP4Q8SJ241T1.html — 个人信息处理者应当采取相应的加密
 29. https://www.jcwlyf.cn/content-51475.html — 网站日志中用户 ID 的脱敏存储与访问控制
 
-> 项目内事实源（均为本次实读，非外部 URL）：`backend/app/agent/orchestrator.py`、`webapp/db.py`、`webapp/routers_badcase.py`、`webapp/routers_chat.py`、`webapp/routers_docs.py`、`docs/llm-safety-positions.md`、`docs/kb-capability-checklist.md`、`docs/knowledge/02-candidates.md`。外部来源只用于确认「哪些是 2025–2026 年工业实践与高频场景考点」，**本项目的三态判定一律以仓库实查为准**。
+> 项目内事实源（均为本次实读，非外部 URL）：`backend/app/agent/orchestrator.py`、`webapp/db.py`、`webapp/routers_badcase.py`、`webapp/routers_chat.py`、`webapp/routers_docs.py`、`docs/security/llm-safety-positions.md`、`report/assessment/kb-capability-checklist.md`、`docs/knowledge/02-candidates.md`。外部来源只用于确认「哪些是 2025–2026 年工业实践与高频场景考点」，**本项目的三态判定一律以仓库实查为准**。
 
 ---
 
@@ -369,4 +369,4 @@ SIEM 对接、密态检索、压测与阈值标定，以及 **`backend/` 生产�
 
 - 只新增本文件；未改任何源码 / 冻结区 / 既有文档；`docs/knowledge/02-candidates.md` 的 C09 裁决原文保持不动，仅在 §C.3 说明口径关系。
 - 全文「已实现 / 只设计 / 未做」逐处标注；不含实测数字、价格、接口地址；外部阈值统一标「公开经验值，非本项目实测」。
-- 与 `docs/llm-safety-positions.md` 的关系是「三段式框架 → PII 专题填充」，不另立安全框架；与 `docs/knowledge/01-research.md`、`docs/cache-recovery/01-research.md` 并列，同属 `01-research` 调研层，不是设计说明或验收报告。
+- 与 `docs/security/llm-safety-positions.md` 的关系是「三段式框架 → PII 专题填充」，不另立安全框架；与 `docs/knowledge/01-research.md`、`docs/cache-recovery/01-research.md` 并列，同属 `01-research` 调研层，不是设计说明或验收报告。

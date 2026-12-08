@@ -19,7 +19,7 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 DDL_PATH = ROOT / "scripts" / "pg_init.sql"
-DSN = "postgresql://kb:kb_demo_only@127.0.0.1:5432/kb"
+DSN = "postgresql://kb:kb_demo_only@127.0.0.1:12505/kb"
 
 
 def _dsn() -> str:

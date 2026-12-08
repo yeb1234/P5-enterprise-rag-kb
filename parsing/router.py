@@ -120,12 +120,12 @@ class ParseRouter:
                                   "P2 已接通后它是真实的成本控制点"},
             "thresholds": self.cfg.as_dict(),
             "vision_models_probe": {
-                "gateway": "Intern-AI Discovery /models",
+                "gateway": "DeepSeek 官方 API（discovery 旧别名已指向官方）",
                 "models": list(VISION_CAPABLE_MODELS) + list(TEXT_ONLY_MODELS),
                 "vision_capable": list(VISION_CAPABLE_MODELS),
                 "text_only": list(TEXT_ONLY_MODELS),
                 "has_vision": True,
-                "verified_by": "双图对照传图实测（2026-11-14）：不同数字/背景色/标签均精确命中",
+                "verified_by": "官方 deepseek-flash 直连实测（2026-12-01）；历史网关双图对照亦通过",
                 "note": VISION_PROBE_NOTE,
                 "reprobe": "python -m parsing.vision_probe",
             },
@@ -344,7 +344,7 @@ class ParseRouter:
             "traces": [t.as_dict() for t in traces],
             "results": [r.as_dict() for r in results],
             "note": ("P1 收费 OCR 未接通，契约字段保持 __TBC__；"
-                     "P2 已接通 Discovery 网关的视觉能力（deepseek-v4.1-flash-1017，"
+                     "P2 已接通官方 DeepSeek Flash 的视觉能力（deepseek-flash，"
                      "双图对照实测通过）。auto 策略仅在质量门禁命中且预算闸门允许时才调用 P2；"
                      "设置 PARSING_OFFLINE=1 可全程零外部请求"),
         }

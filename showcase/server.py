@@ -1,10 +1,10 @@
 """showcase FastAPI 入口。
 
 启动（项目根目录）：
-    python -m uvicorn showcase.server:app --host 127.0.0.1 --port 8767
+    python -m uvicorn showcase.server:app --host 127.0.0.1 --port 12405
 
 直接运行等价：
-    python -m showcase.server        # 内部调 uvicorn.run，端口 8767
+    python -m showcase.server        # 内部调 uvicorn.run，端口 12405
 
 职责：FastAPI app、同源挂载 showcase/static/、CORS、全局异常处理统一
       {"code","message","trace_id"}。10 个路由在 showcase/api.py。

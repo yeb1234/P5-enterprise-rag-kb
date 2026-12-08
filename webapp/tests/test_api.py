@@ -143,6 +143,16 @@ def test_badcase_create_filter_completion(client):
     assert t["completed"] >= 1
 
 
+def test_overview_completion_matches_admin_scope(client):
+    """工作台完成率必须与 /api/admin/completion 同口径，且不超过 100%。"""
+    h = _login(client, {"username": "admin", "password": "admin123"})
+    ov = client.get("/api/overview", headers=h).json()
+    comp = client.get("/api/admin/completion", headers=h).json()
+    assert ov["admin"]["eval_done"] == comp["overall"]["completed_total"]
+    assert ov["admin"]["eval_target"] == comp["overall"]["target_total"]
+    assert 0 <= ov["admin"]["completion_rate"] <= 1
+
+
 def test_user_cannot_access_admin(client):
     uname = "u" + __import__("uuid").uuid4().hex[:8]
     r = client.post("/api/auth/register",

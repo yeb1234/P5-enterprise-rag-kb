@@ -8,7 +8,7 @@
 
 ```bash
 export HF_ENDPOINT=https://hf-mirror.com          # 直连 HF 在国内不通
-export WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb
+export WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:12505/kb
 
 python evalfmt/industrial/prepare_corpus.py       # 下载 + 剥离 base64 + 落 jsonl
 python evalfmt/industrial/baseline_bm25.py        # 页级 BM25

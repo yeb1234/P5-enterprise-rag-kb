@@ -164,7 +164,7 @@ def main() -> int:
             cands.append((url, "explicit"))
         if os.environ.get("WEBAPP_DATABASE_URL"):
             cands.append((os.environ["WEBAPP_DATABASE_URL"], "env"))
-        cands.append(("postgresql://kb:kb_demo_only@127.0.0.1:5432/kb", "default"))
+        cands.append(("postgresql://kb:kb_demo_only@127.0.0.1:12505/kb", "default"))
         wait_s = 90
         i = 0
         while i * 3 <= wait_s:

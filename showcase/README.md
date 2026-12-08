@@ -14,23 +14,23 @@
 
 ```bash
 # 项目根目录执行（Python 3.10+，需 fastapi / uvicorn / python-multipart）
-python -m uvicorn showcase.server:app --host 127.0.0.1 --port 8767
+python -m uvicorn showcase.server:app --host 127.0.0.1 --port 12405
 # 或
 python -m showcase.server
 
-# 打开 http://127.0.0.1:8767/
-# 健康检查 http://127.0.0.1:8767/api/health
+# 打开 http://127.0.0.1:12405/
+# 健康检查 http://127.0.0.1:12405/api/health
 ```
 
-端口 **8767**（与 webapp 8765、独立 parse 服务 8766 分离）。
+端口 **12405**（与 webapp 12305、独立 parse 服务 12805 分离）。
 
 Docker（可选，站点镜像）：
 
 ```bash
 docker build -f showcase/Dockerfile -t kb-showcase .
-docker run --rm -p 8767:8767 kb-showcase
+docker run --rm -p 12405:12405 kb-showcase
 # 需要凭证时由使用者本人注入（镜像内不含任何密钥值）：
-# docker run --rm -p 8767:8767 -e PARSING_OCR_API_KEY=... -e DISCOVERY_API_KEY=... kb-showcase
+# docker run --rm -p 12405:12405 -e PARSING_OCR_API_KEY=... -e DISCOVERY_API_KEY=... kb-showcase
 ```
 
 ---

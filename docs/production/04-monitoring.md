@@ -58,7 +58,7 @@
 **实测（容器内真实输出，2026-11-16）**
 
 ```
-$ curl -s -D - -o /dev/null http://127.0.0.1:8765/api/definitely-missing
+$ curl -s -D - -o /dev/null http://127.0.0.1:12305/api/definitely-missing
 HTTP/1.1 404 Not Found
 x-trace-id: e3c0cb9a2aae41b2
 

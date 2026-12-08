@@ -627,7 +627,7 @@ async def analyze(file: UploadFile = File(...), user: dict = Depends(get_current
             overlay["note"] = f"图片回显失败（{type(exc).__name__}）"
 
     # ---- ⑤ 型号提取：文本层与解析产物交叉校验 ----
-    # 依据 docs/model-recall-convergence.md 的实测：文本层字符 100% 保真但会丢表格结构，
+    # 依据 report/evaluation/model-recall-convergence.md 的实测：文本层字符 100% 保真但会丢表格结构，
     # MinerU 结构好但会吞占位符（N5□06-131 认成 N506-131，召回从 100% 掉到 10%）。
     # 两条来源都抽，取并集，并显式列出「只在文本层出现」的那些——那正是解析器弄丢的。
     model_info: dict = {"count": 0, "items": [], "sources": {}, "note": ""}

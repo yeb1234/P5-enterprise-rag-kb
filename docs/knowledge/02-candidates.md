@@ -37,7 +37,7 @@
 - 检索链路：`webapp/rag.py`（`retrieve()` / `search_debug()`）
 - 生成链路：`webapp/routers_chat.py`（SSE 流式、`chat_sources` 落库）— 本次按目录与引用关系核对，未改动
 - 插件现状清单：`webapp/observability.py` 的 `PLUGINS`（自带 `status` / `boundary`，是三态判定的一手依据）
-- 范围纪律：`docs/architecture-review.md`、`docs/change-manifest.md`、`docs/cost-metrics-spec.md`、`demo/scenario.json`
+- 范围纪律：`report/review/architecture-review.md`、`report/change-manifest.md`、`docs/quality/cost-metrics-spec.md`、`demo/scenario.json`
 - 解析策略：`parsing/strategies/`、`parsing/contracts.py`（只读取目录与文件名，未打开修改）
 
 ## 1. 联网检索确认的 2025–2026 高频考点
@@ -93,7 +93,7 @@
 
 **评审方会怎么追问**：① 多次采样投票和「让模型自己复核证据」各解决什么，为什么不能只靠调低温度？② 多采样把 token 成本翻几倍，怎么和预算闸门共存、什么时候该直接弃答？
 
-**与本项目契合度**：中。`docs/agent-extension.md:17` 的节点链 `guard → retrieve → permission_filter → assemble → generate → verify → persist` 里已有 `verify`（校验）节点的设计位；`webapp/providers.py` 已有非流式补全能力，可作为第二次调用通道。但 `routers_chat.py` 当前是单次生成。
+**与本项目契合度**：中。`docs/architecture/agent-extension.md:17` 的节点链 `guard → retrieve → permission_filter → assemble → generate → verify → persist` 里已有 `verify`（校验）节点的设计位；`webapp/providers.py` 已有非流式补全能力，可作为第二次调用通道。但 `routers_chat.py` 当前是单次生成。
 
 **实现成本**：中偏高。多次采样会直接放大成本与延迟，且要给出可解释的「一致 / 不一致」判据，容易与三维限流、预算口径打架。
 
@@ -259,7 +259,7 @@
 
 - **HyDE、step-back 单独成项**：合并进 C05，三者都是查询侧改写，单列会重复计条目且演示收益重叠。
 - **答案级语义缓存单独成项**：合并进 C13，与「版本感知失效」是同一缓存链路的两段。
-- **多租户 / 行级 ACL 单独成项**：淘汰。项目本轮已做过「去多租户、改多用户多部门」专项变更（`docs/architecture-review.md`、`docs/change-manifest.md`），再列会与既有范围口径打架，相关字段只在 C12 提及。
+- **多租户 / 行级 ACL 单独成项**：淘汰。项目本轮已做过「去多租户、改多用户多部门」专项变更（`report/review/architecture-review.md`、`report/change-manifest.md`），再列会与既有范围口径打架，相关字段只在 C12 提及。
 - **真实压测、监控告警 SLO、SSO/OIDC、真实账单校准、屏幕阅读器实测、质量基线冻结**：淘汰出候选清单，统一登记在 §4「明确不做清单」，不写成已完成。
 - **逐句高亮定位**：合并进 C02，它是 claim 级引用的展示层，不是独立功能。
 
@@ -301,7 +301,7 @@
 
 ## 4. 明确不做清单（A/B 档上线级事项，留在本期之外，不写成已完成）
 
-按项目既有范围纪律，以下事项**本期不做、也不宣称已完成**。它们多已在 `webapp/observability.py` 的 `PLUGINS` 边界、`docs/architecture-review.md` 与 `docs/cost-metrics-spec.md` 中被标注为「生产须…」「只设计 / 未做」，本文沿用同一口径，逐条点名：
+按项目既有范围纪律，以下事项**本期不做、也不宣称已完成**。它们多已在 `webapp/observability.py` 的 `PLUGINS` 边界、`report/review/architecture-review.md` 与 `docs/quality/cost-metrics-spec.md` 中被标注为「生产须…」「只设计 / 未做」，本文沿用同一口径，逐条点名：
 
 1. **真实压测与性能基线**：不跑真实并发压测、不产出 p50/p95 实测值；`README`/演示页已自述「压测、越权用例集、trace 全链路仍未做」。
 2. **监控告警与 SLO**：不接告警系统、不定义 SLO 与值班响应；`observability.py` 的可观测插件自述「演示级，未接 OpenTelemetry / Langfuse，无跨服务 trace 传播」。
@@ -327,10 +327,10 @@
 
 ### 5.2 不要打乱的既有口径（逐字沿用，不重新定义）
 
-- **三维限流**：`("user", "endpoint", "model")` 三维计数（`docs/change-manifest.md:23` 明确「四维方案未采纳」），`department` 只作成本归因、不参与计数、不产生按部门 429。
+- **三维限流**：`("user", "endpoint", "model")` 三维计数（`report/change-manifest.md:23` 明确「四维方案未采纳」），`department` 只作成本归因、不参与计数、不产生按部门 429。
 - **90:10 预算闸门**：沿用团队既有口径原文，本期不重新解释、不调整 `policy=warn` / `policy=block` 的默认行为。
 - **C33 的 10 具名 view + 6 具名 loader 存在性检查**：既有自检口径逐字沿用，本期不增不减检查项、不改计数。
-- **冻结区零改动**：`eval/`、`demo/`、`evalbench/` 保持零 diff；`docs/CHANGELOG.md`、`docs/evaluation-plan.md` 的 `__TBC__` 行、`demo/` 的 `run_id` 与 `config_snapshot` 均不动（`docs/architecture-review.md` 明确「已实现（冻结，禁止改动）」）。
+- **冻结区零改动**：`eval/`、`demo/`、`evalbench/` 保持零 diff；`docs/archive/CHANGELOG.md`、`docs/quality/evaluation-plan.md` 的 `__TBC__` 行、`demo/` 的 `run_id` 与 `config_snapshot` 均不动（`report/review/architecture-review.md` 明确「已实现（冻结，禁止改动）」）。
 - **三态与范围纪律**：`backend/` 是生产骨架、`webapp/` 是演示替身、冻结评测 `comparable=false`，不把演示替身说成生产实现，不把只设计 / 未做写成已验收。
 
 ### 5.3 本文自身的边界

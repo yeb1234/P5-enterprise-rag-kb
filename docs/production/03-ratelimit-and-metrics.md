@@ -142,7 +142,7 @@ python scripts/verify_infra.py --skip-pg --redis-url "$WEBAPP_REDIS_URL"
 # 这一行就是本节的核心结论，详见 §8.1
 
 # 4) 抓指标（实测已通，不再是「代码就绪」）
-curl -s http://127.0.0.1:8765/metrics | head
+curl -s http://127.0.0.1:12305/metrics | head
 # 期望：Content-Type: text/plain; version=0.0.4，含 6 个指标名
 
 # 5) 降级验证：停掉 Redis，再打接口 —— 业务仍正常，日志出现

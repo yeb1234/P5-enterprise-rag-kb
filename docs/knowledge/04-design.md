@@ -42,7 +42,7 @@
 | `knowledge/__init__.py` | 统一导出 29 个符号，目录地图自解释 |
 | `webapp/` 接入层 | #41 已全部落地、#43 实跑：`db.py` 6 个时效列 + `_migrate_knowledge_columns()` 幂等迁移、`routers_knowledge.py` 四端点、`rag.py::_apply_freshness()`、`routers_chat.py::_source_dict()`、前端第 13 视图、`knowledge/samples.py`；按 team-lead 最终口径标 `已实现（演示级）` |
 
-> 按 team-lead 最终确认，接入层与前端「知识治理」视图标 **`已实现（演示级）`**；但保留两条限定：`webapp/rag.py` 新鲜度重排**默认关闭**（`WEBAPP_FRESHNESS_ENABLED=1` 才开，避免打断 33 项端到端自测），**生成层注入 `EvidenceRecord` 仍为 `只设计`**（证据已就绪、未注入 prompt）。遵循 `docs/kb-capability-checklist.md` §0.4：**文档与源码有出入以源码为准**。
+> 按 team-lead 最终确认，接入层与前端「知识治理」视图标 **`已实现（演示级）`**；但保留两条限定：`webapp/rag.py` 新鲜度重排**默认关闭**（`WEBAPP_FRESHNESS_ENABLED=1` 才开，避免打断 33 项端到端自测），**生成层注入 `EvidenceRecord` 仍为 `只设计`**（证据已就绪、未注入 prompt）。遵循 `report/assessment/kb-capability-checklist.md` §0.4：**文档与源码有出入以源码为准**。
 
 ### 0.4 不编造声明
 
@@ -290,7 +290,7 @@ effective = base_score * (1 - blend + blend * decay)
 | 冻结区 `eval/` `demo/` `evalbench/` | **零改动**；§5 验收走 `knowledge/tests/`，不进 `eval/`，不触碰 `__TBC__` / `NOT_COMPARABLE` / `real_api` 阻断口径；金标 / 金丝雀集若将来引入，须走 `eval/config/objects/` 版本化对象新增 |
 | 低思考档（DeepSeek V4.1 Flash） | `knowledge/` 不调 LLM，与生成模型档位无关；`EvidenceRecord.conflict_signal` 只是交给生成层的结构化输入，不改变提示词档位 |
 | P2 视觉能力（已接通、双图功能连通性实测） | 治理层不消费视觉端点、不改 `image_url` 契约；P2 仍是「功能连通性、非质量基线」，本设计篇不改该判定 |
-| `backend` 13 步去 tenant 数据模型改造 | **方案已定、代码尚未改造**（`docs/parsing/01-overview.md` §7、`docs/kb-capability-checklist.md` §4.3）；本期 `knowledge/` 是独立纯函数包，不依赖、不推动、不代表该改造已落地 |
+| `backend` 13 步去 tenant 数据模型改造 | **方案已定、代码尚未改造**（`docs/parsing/01-overview.md` §7、`report/assessment/kb-capability-checklist.md` §4.3）；本期 `knowledge/` 是独立纯函数包，不依赖、不推动、不代表该改造已落地 |
 | `docs/parsing/05` 三态图例与诚实边界 | 本篇三态是设计判断，与 `eval/` 冻结口径相互独立、不绕过；沿用「成本与延迟只做定性、不写实测数字」 |
 
 ## 7. 三态表
@@ -334,7 +334,7 @@ effective = base_score * (1 - blend + blend * decay)
 
 ### 7.4 口径对齐
 
-本篇三态与 `01-research.md`（调研篇专用三态）、`docs/kb-capability-checklist.md`（四档：已实现 / 演示级 / 架构预留 / 未做）、`docs/parsing/05`（三态图例）**相互独立**：本篇不改写任何既有文档的状态列，引用既有能力时沿用原词。§7.2 按 team-lead 最终口径标 `已实现（演示级）`，但生成层 prompt 注入仍 `只设计`；凡 `只设计` 项一律说「留了扩展点、能讲清为什么现在不做、什么条件下才做」，不说成已落地。
+本篇三态与 `01-research.md`（调研篇专用三态）、`report/assessment/kb-capability-checklist.md`（四档：已实现 / 演示级 / 架构预留 / 未做）、`docs/parsing/05`（三态图例）**相互独立**：本篇不改写任何既有文档的状态列，引用既有能力时沿用原词。§7.2 按 team-lead 最终口径标 `已实现（演示级）`，但生成层 prompt 注入仍 `只设计`；凡 `只设计` 项一律说「留了扩展点、能讲清为什么现在不做、什么条件下才做」，不说成已落地。
 
 ## 8. 诚实边界
 

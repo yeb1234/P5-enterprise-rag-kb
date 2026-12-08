@@ -31,8 +31,8 @@ def test_parse_status_reports_p1_contract_and_gateway_vision_facts(client, auth)
     assert levels["multimodal"]["available"] is False          # 单测离线开关
     assert levels["ocr_api"]["contract"]["endpoint"] == "__TBC__"
     assert d["vision_models_probe"]["has_vision"] is True
-    assert len(d["vision_models_probe"]["models"]) == 10
-    assert len(d["vision_models_probe"]["vision_capable"]) == 6
+    assert len(d["vision_models_probe"]["models"]) == 11
+    assert len(d["vision_models_probe"]["vision_capable"]) == 7
     assert d["budget"]["vision_escalation_ratio"] == 0.10
     assert d["thresholds"]["offline"] is True
 

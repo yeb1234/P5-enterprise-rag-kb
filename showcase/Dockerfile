@@ -35,11 +35,11 @@ COPY showcase/ ./showcase/
 # 运行产物目录：.gitignore 已忽略 showcase/out/*，镜像内只需占位
 RUN mkdir -p /app/showcase/out
 
-EXPOSE 8767
+EXPOSE 12405
 
 # 健康检查只打 /api/health（A1 只回布尔，不回密钥值）
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD python -c "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8767/api/health', timeout=4); exit(0 if r.status == 200 else 1)"
+  CMD python -c "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:12405/api/health', timeout=4); exit(0 if r.status == 200 else 1)"
 
 # 默认离线：站点本身恒定 offline=True；如需凭证由使用者 `-e` 注入，镜像不含值
-CMD ["python", "-m", "uvicorn", "showcase.server:app", "--host", "0.0.0.0", "--port", "8767"]
+CMD ["python", "-m", "uvicorn", "showcase.server:app", "--host", "0.0.0.0", "--port", "12405"]

@@ -1,16 +1,13 @@
-"""P2 多模态 LLM 传图兜底（已接通，2026-11-14 实测跑通）。
+"""P2 多模态 LLM 传图（固定官方 DeepSeek Flash）。
 
-实测事实（此前「网关无视觉模型」的判断是错的，只看了模型名）：
-- 网关 `/models` 的 `input_modalities` 显示 10 个模型里 6 个支持 `image`：
-  Agents-A1 / Sage-A1.5 / deepseek-v4.1-flash-1017 / intern-s2 /
-  kimi-k3.1-pro / qwen3.8-27b。目标模型支持 `url` 与 `base64` 两种图片来源。
-- 用 OpenAI 兼容 `image_url` + base64 data URI 做双图对照：图 A（浅蓝/73492/CODE-A）
-  与图 B（浅黄/18620/CODE-B）都被精确识别且回答不同，耗时 1406 ms / 2463 ms。
+- 官方 `deepseek-flash`（V4.1-Flash）支持 `image_url` 的 `url` 与 `base64` 两种来源。
+- 用 base64 data URI 做双图对照：图 A（浅蓝/73492/CODE-A）与图 B（浅黄/18620/CODE-B）
+  都被精确识别且回答不同；历史网关 deepseek-v4.1-flash-1017 同样跑通。
 - `thinking={"type":"disabled"}` 实测把 reasoning_tokens 从 55 降到 0、
   耗时 979 ms → 467 ms；元数据里的布尔 `reasoning` 参数实测无效。
 
-因此本层默认复用现成的 `DISCOVERY_*` 网关，无需额外凭证；
-`PARSING_VISION_*` 可覆盖成别的端点，`PARSING_OFFLINE=1` 一键全离线。
+因此本层默认走官方端点和 `deepseek-flash`；`PARSING_VISION_*` 可覆盖，
+`DISCOVERY_*` 仅作旧脚本兼容别名（现也指向官方），`PARSING_OFFLINE=1` 一键全离线。
 `structured_fallback()` 不再是默认路径，只用于离线开关或调用失败时兜底。
 """
 from __future__ import annotations

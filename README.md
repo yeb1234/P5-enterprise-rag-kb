@@ -1,7 +1,7 @@
 # P5 · 企业级知识库与 RAG 问答系统
 
 <p align="center">
-  <a href="README.md">中文</a> · <a href="README.en.md">English</a> · <a href="docs/architecture-review.md">架构说明</a> · <a href="docs/README.md">文档索引</a>
+  <a href="README.md">中文</a> · <a href="README.en.md">English</a> · <a href="report/review/architecture-review.md">架构说明</a> · <a href="docs/README.md">文档索引</a>
 </p>
 
 **面向企业内部多部门的知识库系统：文档接入 → 解析分块 → 检索重排 → 带引用生成，一条链路跑通，权限、审计、降级与评测都在主链路里。**
@@ -60,11 +60,11 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 </p>
 
 ```text
-接入层   React 管理端 (:8080)   webapp 演示切片 (:8765)   showcase 解析工作台 (:8767)
+接入层   React 管理端 (:12305)   webapp 演示切片 (:12305)   showcase 解析工作台 (:12405)
               │                         │                         │
-应用层   FastAPI 服务层 · backend :8000 / webapp 单进程 / Celery 异步任务
+应用层   FastAPI 服务层 · backend API :12705 / webapp 同源 / Celery 异步任务
               │
-数据层   PostgreSQL 16 + pgvector   Redis 7   MinIO   Neo4j（可选）   Milvus（可选）
+数据层   PostgreSQL 16 + pgvector :12505   Redis 7 :12605   MinIO   Neo4j（可选）   Milvus（可选）
               │
 模型层   DeepSeek 生成   BGE-M3 嵌入   BGE-reranker 精排
 ```
@@ -76,6 +76,20 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 3. **DDL 单一事实源**：`scripts/pg_init.sql`，不在业务代码里建表。
 4. **失败要可见**：解析、检索、模型、缓存各层降级都写状态与原因，不静默吞异常。
 5. **可选能力不污染默认路径**：Neo4j / Milvus 只在对应 compose profile 启动；图谱与 Wiki 两路默认关闭。
+
+### P5 宿主端口（1XX05）
+
+| 用途 | 宿主端口 | 说明 |
+|---|---:|---|
+| 主站 / 前端 | `12305` | webapp 页面；前端用相对 `/api`，同源即可 |
+| 解析工作台 | `12405` | showcase；左侧解析、右侧入库 JSON |
+| PostgreSQL | `12505` | 容器内仍是 `5432`，数据卷不变 |
+| Redis | `12605` | 容器内仍是 `6379`，AOF 卷不变 |
+| API 直连 | `12705` | 同一 webapp 容器；`/api` 与 `/api-docs` 可直接调 |
+| 解析 API（可选） | `12805` | 独立 `parsing/server.py`；`--profile parsing` 才启动 |
+| Langfuse | `12795` | 自托管观测台；仅本机绑定 |
+
+完整启停、冒烟与回滚见 [`docs/runbook/port-matrix.md`](docs/runbook/port-matrix.md)。
 
 ## 检索链路：三路取证
 
@@ -126,7 +140,7 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 <p align="center">
   <img src="docs/assets/langfuse-token-cost.png" width="100%" alt="Langfuse trace 页面">
 </p>
-<p align="center"><sub>自托管 Langfuse（<code>127.0.0.1:1275</code>）：左侧 trace 列表，中间一次问答的 span 树，右侧是这次生成的真实 token、成本与缓存命中率。</sub></p>
+<p align="center"><sub>自托管 Langfuse（<code>127.0.0.1:12795</code>）：左侧 trace 列表，中间一次问答的 span 树，右侧是这次生成的真实 token、成本与缓存命中率。</sub></p>
 
 图里这一条 trace 就是一次真实问答，没有合成数据：
 
@@ -146,16 +160,16 @@ docker compose -f docker-compose.infra.yml up -d postgres redis
 
 # 2) 配置
 cp .env.example .env
-#    至少确认 WEBAPP_DATABASE_URL；本机 5432 被占用时改 KB_PG_PORT，
-#    并同步 .env 里的端口
+#    至少确认 WEBAPP_DATABASE_URL；P5 宿主端口已统一为 12505（PG）/ 12605（Redis），
+#    容器内仍是 5432 / 6379，不要改内部端口
 
 # 3) 起服务（Python 3.11+）
 pip install "fastapi>=0.115" "uvicorn>=0.30" "psycopg[binary]>=3.2" \
             "SQLAlchemy>=2.0,<2.1" "pypdf>=5.0" "Pillow>=10.0" "python-multipart>=0.0.9"
-python -m uvicorn webapp.main:app --host 127.0.0.1 --port 8765
+python -m uvicorn webapp.main:app --host 127.0.0.1 --port 12305
 ```
 
-打开 `http://127.0.0.1:8765`，用 `admin / admin123` 登录；首次可在登录页初始化演示数据。也可以直接跑 `./run-demo.sh`，一次拉起 webapp（8765）与解析工作台（8767）。
+打开 `http://127.0.0.1:12305`，用 `admin / admin123` 登录；首次可在登录页初始化演示数据。也可以直接跑 `./run-demo.sh`，一次拉起 webapp（12305 / API 直连 12705）与解析工作台（12405）。
 
 ### 起完整栈
 
@@ -163,7 +177,7 @@ python -m uvicorn webapp.main:app --host 127.0.0.1 --port 8765
 cp .env.example .env
 docker compose up -d --build
 docker compose exec api alembic upgrade head
-# http://localhost:8080
+# http://localhost:12305
 # admin@demo.local / Admin@12345
 ```
 
@@ -230,7 +244,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_all_tests.ps1
 ./scripts/run_all_tests.sh
 
 # 等价的手工写法（脚本只是替你补了 DSN 与三个环境变量）
-WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb \
+WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:12505/kb \
 LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 ```
 
@@ -288,35 +302,35 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 | v1.3.5 | 提示词缓存修复（system 固化 + 参考前置 + usage 采集） | 同问题命中 **0 → 99.3%**，重复问 678 → 26ms；新问题 60–65%（长 prompt 7.2%） |
 | v1.3.6 | 参考内容上下文预算（3 层：3000/1200/160 字符） | 超长问答 prompt **3535 → 1946（−45%）**，命中率 7.2% → 98.7%；未超限问答零裁剪 |
 
-参数收敛结论：公开集采纳 `temperature=0.2`（A 组）；重排深度 20 仍最优。2026-11-27 的 482 项全量测试、3000/12000 双池复核与公开基准复跑见 `docs/retrieval-param-review-2026-11-27.md`；历史方法与逐项推导见 `docs/retrieval-param-convergence.md`、`docs/cmrc-chain-evaluation.md`、`docs/cmedqa-retrieval-evaluation.md`。
+参数收敛结论：公开集采纳 `temperature=0.2`（A 组）；重排深度 20 仍最优。2026-11-27 的 482 项全量测试、3000/12000 双池复核与公开基准复跑见 `report/review/retrieval-param-review-2026-11-27.md`；历史方法与逐项推导见 `report/evaluation/retrieval-param-convergence.md`、`report/evaluation/cmrc-chain-evaluation.md`、`report/evaluation/cmedqa-retrieval-evaluation.md`。
 
 ## 文档导航
 
-完整索引见 [`docs/README.md`](docs/README.md)：按“先读 / 架构 / 检索与治理 / 解析与安全 / 生产化 / 变更记录”分组，覆盖 `docs/` 下全部页面。常用入口：
+完整索引见 [`docs/README.md`](docs/README.md)：按“先读 / 架构 / 检索与治理 / 解析与安全 / 生产化 / 变更记录”分组，覆盖 `docs/` 下全部页面。**所有报告（验收 / 评审 / 评测 / 验证 / 就绪 / 可观测体检）统一在 [`report/README.md`](report/README.md)**。常用入口：
 
 | 主题 | 文档 |
 |---|---|
 | English README | [`README.en.md`](README.en.md) |
-| 版本与改动 | `docs/CHANGELOG.md`、`docs/change-manifest.md` |
-| 架构复核 | `docs/architecture-review.md`、`docs/enterprise-readiness.md` |
-| 上传与解析 | `docs/async-upload.md`、`docs/parsing/01–07`、[`mineru-local.md`](docs/mineru-local.md) |
-| 权限与安全 | `docs/permission-model.md`、`docs/rate-limit-and-security-review.md`、`docs/content-safety/01–02`、`docs/llm-safety-positions.md` |
+| 版本与改动 | `docs/archive/CHANGELOG.md`、`report/change-manifest.md` |
+| 架构复核 | `report/review/architecture-review.md`、`report/assessment/enterprise-readiness.md` |
+| 上传与解析 | `docs/architecture/async-upload.md`、`docs/parsing/01–07`、[`mineru-local.md`](docs/parsing/mineru-local.md) |
+| 权限与安全 | `docs/architecture/permission-model.md`、`report/review/rate-limit-and-security-review.md`、`docs/content-safety/01–02`、`docs/security/llm-safety-positions.md` |
 | 知识治理 | `docs/knowledge/01–02`、`docs/knowledge/04-design.md` |
 | 三路取证 | `docs/kb-routes/01–05` |
 | 缓存与恢复 | `docs/cache-recovery/01–02` |
-| 可观测与成本 | [`observability-langfuse.md`](docs/observability-langfuse.md)、[`prompt-caching.md`](docs/prompt-caching.md)、[`latency-report.md`](docs/perf/latency-report.md) |
-| 生产化 | `docs/production/00–08`、`docs/deployment-guide.md`、`docs/operations.md` |
-| 队列 | [`celery-queue.md`](docs/celery-queue.md) |
-| 多轮与结构化 | [`conversational-context.md`](docs/conversational-context.md)、[`docai-pipeline.md`](docs/docai-pipeline.md) |
-| 工具与沙箱 | [`tool-layer.md`](docs/tool-layer.md)、[`security-hardening.md`](docs/security-hardening.md) |
-| 设置与提示词 | [`settings-and-prompts.md`](docs/settings-and-prompts.md)、[`llm-channel-deepseek.md`](docs/llm-channel-deepseek.md) |
-| 选型决策 | [`rbac-decision.md`](docs/rbac-decision.md)、[`vector-backend.md`](docs/vector-backend.md)、[`model-recall-convergence.md`](docs/model-recall-convergence.md) |
-| 评测 | `docs/evaluation-plan.md`、`docs/evaluation-report.md`、[`multimodal-retrieval-strata.md`](docs/multimodal-retrieval-strata.md)、`docs/retrieval-param-convergence.md`、`docs/retrieval-param-review-2026-11-27.md`、`docs/image-retrieval-baseline.md` |
+| 可观测与成本 | [`observability-langfuse.md`](docs/production/observability-langfuse.md)、[`prompt-caching.md`](docs/production/prompt-caching.md)、[`latency-report.md`](docs/perf/latency-report.md) |
+| 生产化 | `docs/production/00–09`、`docs/runbook/deployment-guide.md`、`docs/runbook/operations.md` |
+| 队列 | [`celery-queue.md`](docs/architecture/celery-queue.md) |
+| 多轮与结构化 | [`conversational-context.md`](docs/retrieval/conversational-context.md)、[`docai-pipeline.md`](docs/parsing/docai-pipeline.md) |
+| 工具与沙箱 | [`tool-layer.md`](docs/architecture/tool-layer.md)、[`security-hardening.md`](docs/security/security-hardening.md) |
+| 设置与提示词 | [`settings-and-prompts.md`](docs/retrieval/settings-and-prompts.md)、[`llm-channel-deepseek.md`](docs/retrieval/llm-channel-deepseek.md) |
+| 选型决策 | [`rbac-decision.md`](docs/security/rbac-decision.md)、[`vector-backend.md`](docs/retrieval/vector-backend.md)、[`model-recall-convergence.md`](report/evaluation/model-recall-convergence.md) |
+| 评测 | `docs/quality/evaluation-plan.md`、`report/evaluation/evaluation-report.md`、[`multimodal-retrieval-strata.md`](report/evaluation/multimodal-retrieval-strata.md)、`report/evaluation/retrieval-param-convergence.md`、`report/review/retrieval-param-review-2026-11-27.md`、`report/evaluation/image-retrieval-baseline.md` |
 | 测试 | 本文件 §测试（一条命令跑 13 个套件）、[`pytest.ini`](pytest.ini)、`scripts/run_all_tests.ps1` / `.sh` |
-| 对外接口 | `docs/mcp.md` |
-| 排障记录 | `docs/troubleshooting.md` |
-| 工程规范 | `docs/HARNESS.md`、`docs/git-conventions.md` |
-| 组织模型 | `docs/org-model-change-plan.md`、`docs/multi-user-hardening.md` |
+| 对外接口 | `docs/retrieval/mcp.md` |
+| 排障记录 | `docs/runbook/troubleshooting.md` |
+| 工程规范 | `docs/conventions/HARNESS.md`、`docs/conventions/git-conventions.md` |
+| 组织模型 | `docs/architecture/org-model-change-plan.md`、`docs/architecture/multi-user-hardening.md` |
 
 ## 配置
 
@@ -339,7 +353,7 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 
 ## 已知限制
 
-- **组织口径**：单组织 + 多用户多部门；多租户只写方向，未实现。`backend/` 的 `tenant_id` 是历史命名，改造方案在 `docs/org-model-change-plan.md`，代码尚未改。
+- **组织口径**：单组织 + 多用户多部门；多租户只写方向，未实现。`backend/` 的 `tenant_id` 是历史命名，改造方案在 `docs/architecture/org-model-change-plan.md`，代码尚未改。
 - **没有部门级权限**：部门只用于成本/限流统计维度，授权仍靠角色与显式 ACL。
 - **未做压测与容灾演练**：无 P95 首 token 基线、无主备切换 RTO/RPO、无告警通道；单机 Compose，非高可用部署。
 - **解析边界**：已接入本地 MinerU（basic 档，版面/表格/公式/扫描件 OCR 可用）；但表格截图不做多模态检索、双栏复杂版式未专项调优、`standard` 档需 8 GB 显存故默认关闭，MinerU 不可用时回退 pypdf 文本层。
@@ -350,4 +364,4 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 
 ## 版本
 
-当前 **v1.7.1**（2026-11-30）：v1.7.0 的 Celery 解析队列之上，收敛出单命令全量测试入口（667 passed），CI 同步改跑全量。版本坐标与逐项改动见 `docs/CHANGELOG.md`；性能与参数收敛的实测记录见 `docs/retrieval-param-convergence.md`。
+当前 **v1.7.1**（2026-11-30）：v1.7.0 的 Celery 解析队列之上，收敛出单命令全量测试入口（667 passed），CI 同步改跑全量。版本坐标与逐项改动见 `docs/archive/CHANGELOG.md`；性能与参数收敛的实测记录见 `report/evaluation/retrieval-param-convergence.md`。

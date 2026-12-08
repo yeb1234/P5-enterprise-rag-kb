@@ -51,10 +51,14 @@ def overview(user: dict = Depends(get_current_user)):
         if is_admin:
             users = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
             audits = conn.execute("SELECT COUNT(*) AS c FROM audit_logs").fetchone()["c"]
-            target = conn.execute(
-                "SELECT COALESCE(SUM(target_count),0) AS c FROM eval_tasks"
-            ).fetchone()["c"]
-            done = conn.execute("SELECT COUNT(*) AS c FROM badcases").fetchone()["c"]
+            task_rows = conn.execute(
+                "SELECT t.target_count, COUNT(b.id) AS recorded "
+                "FROM eval_tasks t LEFT JOIN badcases b ON b.eval_task_id=t.id "
+                "GROUP BY t.id, t.target_count"
+            ).fetchall()
+            target = sum(r["target_count"] for r in task_rows)
+            # 完成度按任务封顶后再汇总：某个任务超额采集不能掩盖其他任务未完成。
+            done = sum(min(r["recorded"], r["target_count"]) for r in task_rows)
             extra = {
                 "user_count": users,
                 "audit_count": audits,

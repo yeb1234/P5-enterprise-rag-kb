@@ -24,7 +24,7 @@ from webapp.envfile import load_env  # noqa: E402
 
 load_env()
 os.environ.setdefault(
-    "WEBAPP_DATABASE_URL", "postgresql://kb:kb_demo_only@127.0.0.1:5432/kb"
+    "WEBAPP_DATABASE_URL", "postgresql://kb:kb_demo_only@127.0.0.1:12505/kb"
 )
 os.environ["WEBAPP_DB_SCHEMA"] = TEST_SCHEMA
 os.environ["WEBAPP_LLM_PROVIDER"] = "offline"

@@ -229,6 +229,19 @@
 .docai-lg-dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
 .docai-lg-p { background: #6366f1; }
 .docai-lg-t { background: #f59e0b; }
+
+/* ---------- G1 增补：阶段输入/输出口径、流程边界 badge ---------- */
+.docai-node-h { flex-wrap: wrap; }
+.docai-node-h .badge, .docai-stage-h .badge { font-size: var(--fs-xs); }
+.docai-stage-io {
+  margin: 0 0 12px; padding: 8px 12px; background: var(--surface-2);
+  border-left: 3px solid var(--border-strong); border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  font-size: var(--fs-xs); color: var(--text-2); line-height: 1.6;
+}
+@media (max-width:620px) {
+  .docai-flow-track { grid-template-columns: 1fr; }
+  .docai-overlay-grid { grid-template-columns: 1fr; }
+}
 .docai-lg-h { background: #10b981; }
 .docai-lg-l { background: #06b6d4; }
 .docai-lg-g { background: #a855f7; }

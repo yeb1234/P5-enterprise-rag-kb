@@ -3,7 +3,7 @@
 现在：LinearRAGOrchestrator 按固定节点顺序跑，节点是可注册的函数，
 每步写 state.audit，方便学习「状态机怎么串」。
 以后：换 LangGraph 只需实现 Orchestrator 协议、把 nodes 注册成 StateGraph 的 node，
-API 层、工具注册表、权限层、审计层都不用动（见 docs/agent-extension.md）。
+API 层、工具注册表、权限层、审计层都不用动（见 docs/architecture/agent-extension.md）。
 """
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def rescue_answer_with_evidence(query: str, answer: str, candidates: list[dict])
     【定位：评测适配的启发式，不是通用能力】
     这两条正则面向公开基准里的具体题型（书目 / 时间）做兜底，属于规则补丁，
     不具备语义泛化能力，也不是「能力判定」——项目里能力判定仍以结构化元数据
-    + 实测为准（见 docs/HARNESS.md）。它只保证「证据里明明有字面事实时别整题拒答」，
+    + 实测为准（见 docs/conventions/HARNESS.md）。它只保证「证据里明明有字面事实时别整题拒答」，
     换题型/换语料需重新评估，不能当通用 RAG 质量提升来宣传。
     """
     if not answer or not _REFUSAL_RE.search(answer):

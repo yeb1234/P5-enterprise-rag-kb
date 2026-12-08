@@ -1,7 +1,8 @@
 # 企业级知识库 · 一体化开发编排
 # 用法：cp .env.example .env && docker compose up -d --build
-# 生产化提示：PG 流复制、Redis Sentinel、MinIO 分布式、Milvus 集群、nginx 双 upstream 见 docs/operations.md
-# 本轮韧性补齐说明：docs/deployment-guide.md §3（纯增量字段，未删服务/未改服务名与端口）
+# 生产化提示：PG 流复制、Redis Sentinel、MinIO 分布式、Milvus 集群、nginx 双 upstream 见 docs/runbook/operations.md
+# 本轮端口收口：宿主端口统一 P5 的 1XX05（12305 前端 / 12705 API / 12505 PG / 12605 Redis）；
+# 容器内部端口保持不变。可选解析 profile 用 12805（P3 的 MCP 已占 12415）。
 
 # 统一日志轮转：默认 json-file 无上限，长期运行会撑爆磁盘。
 # 上限约 10m × 3 = 30MB/服务；x- 扩展字段为 Compose 原生支持的锚点载体。
@@ -26,7 +27,7 @@ services:
       TZ: Asia/Shanghai
     volumes:
       - pgdata:/var/lib/postgresql/data
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:12505:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kb} -d ${POSTGRES_DB:-kb}"]
       interval: 5s
@@ -43,7 +44,7 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     volumes:
       - redisdata:/data
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:12605:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -63,7 +64,7 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-kb_minio_pwd}
     volumes:
       - miniodata:/data
-    ports: ["9000:9000", "9001:9001"]
+    ports: ["127.0.0.1:19005:9000", "127.0.0.1:19015:9001"]
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 5s
@@ -103,7 +104,7 @@ services:
       MINIO_ADDRESS: minio:9000
     volumes: ["milvusdata:/var/lib/milvus"]
     depends_on: [etcd, minio]
-    ports: ["19530:19530", "9091:9091"]
+    ports: ["127.0.0.1:19505:19530", "127.0.0.1:19095:9091"]
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
       interval: 10s
@@ -127,7 +128,7 @@ services:
       redis: {condition: service_healthy}
       minio: {condition: service_healthy}
       milvus: {condition: service_healthy}
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:12705:8000"]
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health/live"]
       interval: 10s
@@ -198,7 +199,7 @@ services:
     logging: *default-logging
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
-    ports: ["8080:80"]
+    ports: ["127.0.0.1:12305:80"]
     depends_on: [api, frontend]
 
   # 可插拔文档解析服务（独立进程、可单独扩容）。
@@ -223,23 +224,21 @@ services:
       PARSING_VISION_ENABLED: ${PARSING_VISION_ENABLED:-1}
       PARSING_VISION_LOW_THINKING: ${PARSING_VISION_LOW_THINKING:-1}
       PARSING_VISION_TIMEOUT_S: ${PARSING_VISION_TIMEOUT_S:-60}
-      # P2 已接通（2026-11-14 实测）。默认复用 Discovery 网关的视觉能力，无需额外凭证。
-      # 官方 deepseek-flash 同样支持图像理解（deepseek-v4-pro 不支持），要切过去就把下面
-      # PARSING_VISION_* 三项一起填：https://api.deepseek.com + DEEPSEEK_API_KEY + deepseek-flash。
-      # 三项必须同时给，只填 BASE_URL 会让 key 回退成网关 key，打官方端点直接 401。
+      # 视觉固定官方 DeepSeek Flash；PARSING_VISION_* 留空则复用 DISCOVERY_*（也已指向官方）。
+      # 三项必须同时给，只填 BASE_URL 会让 key 回退成 DISCOVERY_API_KEY。
       # 密钥只从 .env 注入，不写进镜像、不下发前端。
-      DISCOVERY_BASE_URL: ${DISCOVERY_BASE_URL:-}
+      DISCOVERY_BASE_URL: ${DISCOVERY_BASE_URL:-https://api.deepseek.com}
       DISCOVERY_API_KEY: ${DISCOVERY_API_KEY:-}
-      DISCOVERY_MODEL: ${DISCOVERY_MODEL:-deepseek-v4.1-flash-1017}
+      DISCOVERY_MODEL: ${DISCOVERY_MODEL:-deepseek-flash}
       # 可显式覆盖成别的视觉端点；留空则走上面的 DISCOVERY_* 回退
       PARSING_VISION_BASE_URL: ${PARSING_VISION_BASE_URL:-}
       PARSING_VISION_API_KEY: ${PARSING_VISION_API_KEY:-}
-      PARSING_VISION_MODEL: ${PARSING_VISION_MODEL:-}
+      PARSING_VISION_MODEL: ${PARSING_VISION_MODEL:-deepseek-flash}
       # P1 收费 OCR 仍未接通，契约字段保持 __TBC__
       PARSING_OCR_BASE_URL: ${PARSING_OCR_BASE_URL:-}
       PARSING_OCR_API_KEY: ${PARSING_OCR_API_KEY:-}
       PARSING_OCR_MODEL: ${PARSING_OCR_MODEL:-}
-    ports: ["127.0.0.1:8766:8766"]
+    ports: ["127.0.0.1:12805:8766"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/health/live', timeout=3)"]
       interval: 15s

@@ -1,0 +1,131 @@
+{
+  "ok": true,
+  "shots": [
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\docs-900.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\tasks-900.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\evaltest-900.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\knowledge-900.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\admin-900.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\runtime-900.png"
+  ],
+  "views": [
+    {
+      "view": "docs",
+      "url": "http://127.0.0.1:8780/",
+      "viewWidth": 900,
+      "docScrollWidth": 900,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [
+        "table-wrap"
+      ],
+      "offenders": [],
+      "emptyStates": 2,
+      "sectionCount": 16,
+      "bodyTextLen": 13799,
+      "visibleView": "view-docs",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\docs-900.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "tasks",
+      "url": "http://127.0.0.1:8780/",
+      "viewWidth": 900,
+      "docScrollWidth": 900,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 1365,
+      "visibleView": "view-tasks",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\tasks-900.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "evaltest",
+      "url": "http://127.0.0.1:8780/",
+      "viewWidth": 900,
+      "docScrollWidth": 900,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 874,
+      "visibleView": "view-evaltest",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\evaltest-900.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "knowledge",
+      "url": "http://127.0.0.1:8780/",
+      "viewWidth": 900,
+      "docScrollWidth": 900,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 3661,
+      "visibleView": "view-knowledge",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\knowledge-900.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "admin",
+      "url": "http://127.0.0.1:8780/",
+      "viewWidth": 900,
+      "docScrollWidth": 900,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [
+        "bc-table"
+      ],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 16518,
+      "visibleView": "view-admin",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\admin-900.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "runtime",
+      "url": "http://127.0.0.1:8780/",
+      "viewWidth": 900,
+      "docScrollWidth": 900,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 5,
+      "sectionCount": 16,
+      "bodyTextLen": 2196,
+      "visibleView": "view-runtime",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\runtime-900.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    }
+  ]
+}

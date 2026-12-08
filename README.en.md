@@ -1,7 +1,7 @@
 # P5 — Enterprise Knowledge Base & RAG Q&A
 
 <p align="center">
-  <a href="README.md">中文</a> · <a href="README.en.md">English</a> · <a href="docs/architecture-review.md">Architecture</a> · <a href="docs/README.md">Docs index</a>
+  <a href="README.md">中文</a> · <a href="README.en.md">English</a> · <a href="report/review/architecture-review.md">Architecture</a> · <a href="docs/README.md">Docs index</a>
 </p>
 
 **A multi-department enterprise knowledge base: document ingestion → parsing and chunking → retrieval and reranking → grounded answers with citations. Permissions, audit, graceful degradation and evaluation stay on the main path.**
@@ -59,11 +59,11 @@ Positioning: a **runnable enterprise knowledge-base prototype and engineering ba
 </p>
 
 ```text
-Access      React admin (:8080)   webapp demo slice (:8765)   showcase parser (:8767)
+Access      React admin (:12305)   webapp demo slice (:12305)   showcase parser (:12405)
                  │                        │                        │
-Application FastAPI services · backend :8000 / webapp single process / Celery workers
+Application FastAPI services · backend API :12705 / webapp same-origin / Celery workers
                  │
-Data        PostgreSQL 16 + pgvector   Redis 7   MinIO   Neo4j (optional)   Milvus (optional)
+Data        PostgreSQL 16 + pgvector :12505   Redis 7 :12605   MinIO   Neo4j (optional)   Milvus (optional)
                  │
 Models      DeepSeek generation   BGE-M3 embedding   BGE-reranker
 ```
@@ -75,6 +75,18 @@ Five design constraints:
 3. **One DDL source.** `scripts/pg_init.sql` owns schema creation; business code does not create tables.
 4. **Failures must be visible.** Parsing, retrieval, model and cache degradation all write a status and reason; exceptions are not swallowed.
 5. **Optional capabilities do not pollute the default path.** Neo4j and Milvus only start under their compose profiles; graph and Wiki routes are off by default.
+
+### P5 host ports (1XX05)
+
+| Purpose | Host port | Notes |
+|---|---:|---|
+| Main site / frontend | `12305` | webapp; frontend uses relative `/api` |
+| Parser workbench | `12405` | showcase; parsing left, ingest JSON right |
+| PostgreSQL | `12505` | container-internal port stays `5432` |
+| Redis | `12605` | container-internal port stays `6379` |
+| Direct API | `12705` | same webapp container; `/api`, `/api-docs` |
+| Parser API (optional) | `12805` | standalone `parsing/server.py`; only with `--profile parsing` |
+| Langfuse | `12795` | self-hosted observability, loopback only |
 
 ## Retrieval pipeline
 
@@ -95,7 +107,7 @@ Only the vector route is on by default. Set `WEBAPP_RAG_ROUTE_GRAPH` / `WEBAPP_R
 <p align="center">
   <img src="docs/assets/langfuse-token-cost.png" width="100%" alt="Langfuse trace view">
 </p>
-<p align="center"><sub>Self-hosted Langfuse on <code>127.0.0.1:1275</code>: trace list on the left, the span tree of one question in the middle, real token count, cost and cache hit rate on the right.</sub></p>
+<p align="center"><sub>Self-hosted Langfuse on <code>127.0.0.1:12795</code>: trace list on the left, the span tree of one question in the middle, real token count, cost and cache hit rate on the right.</sub></p>
 
 The trace above is a real question, not sample data:
 
@@ -127,16 +139,16 @@ docker compose -f docker-compose.infra.yml up -d postgres redis
 
 # 2) Configure
 cp .env.example .env
-#    At minimum, check WEBAPP_DATABASE_URL. If local port 5432 is occupied,
-#    change KB_PG_PORT and update the port in .env as well.
+#    P5 host ports are standardized as 12505 (PG) / 12605 (Redis);
+#    container-internal ports stay 5432 / 6379.
 
 # 3) Start the service (Python 3.11+)
 pip install "fastapi>=0.115" "uvicorn>=0.30" "psycopg[binary]>=3.2" \
             "SQLAlchemy>=2.0,<2.1" "pypdf>=5.0" "Pillow>=10.0" "python-multipart>=0.0.9"
-python -m uvicorn webapp.main:app --host 127.0.0.1 --port 8765
+python -m uvicorn webapp.main:app --host 127.0.0.1 --port 12305
 ```
 
-Open `http://127.0.0.1:8765` and sign in with `admin / admin123`. The login page can initialize demo data on first use. `./run-demo.sh` starts both the webapp (8765) and the parser workbench (8767).
+Open `http://127.0.0.1:12305` and sign in with `admin / admin123`. The login page can initialize demo data on first use. `./run-demo.sh` starts both the webapp (12305 / API 12705) and the parser workbench (12405).
 
 ### Run the full stack
 
@@ -144,7 +156,7 @@ Open `http://127.0.0.1:8765` and sign in with `admin / admin123`. The login page
 cp .env.example .env
 docker compose up -d --build
 docker compose exec api alembic upgrade head
-# http://localhost:8080
+# http://localhost:12305
 # admin@demo.local / Admin@12345
 ```
 
@@ -207,7 +219,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_all_tests.ps1
 ./scripts/run_all_tests.sh
 
 # equivalent manual form (the scripts only fill in the DSN and three env vars)
-WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb \
+WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:12505/kb \
 LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 ```
 
@@ -232,23 +244,23 @@ The 2026-11-27 dual-pool review used 200 queries on 3k and 12k document pools wi
 | 3,000 docs | 0.6747 | 0.7419 | 625 ms | 29.0% |
 | 12,000 docs | 0.5547 | 0.6086 | 850 ms | 24.5% |
 
-The converged defaults are `top_k=5`, `rerank_depth=20`, `rerank=external`, `margin=0.05`. Details and limitations: [`docs/retrieval-param-review-2026-11-27.md`](docs/retrieval-param-review-2026-11-27.md).
+The converged defaults are `top_k=5`, `rerank_depth=20`, `rerank=external`, `margin=0.05`. Details and limitations: [`report/review/retrieval-param-review-2026-11-27.md`](report/review/retrieval-param-review-2026-11-27.md).
 
 ## Documentation
 
-The full documentation map is [`docs/README.md`](docs/README.md). Most design documents are written in Chinese; the index gives the topic and status of each page. Common entry points:
+The full documentation map is [`docs/README.md`](docs/README.md). Most design documents are written in Chinese; the index gives the topic and status of each page. **All reports (acceptance, review, evaluation, verification, readiness, observability checks) live in [`report/README.md`](report/README.md).** Common entry points:
 
-- [`docs/architecture-review.md`](docs/architecture-review.md) — architecture boundaries and current scope
-- [`docs/acceptance-report.md`](docs/acceptance-report.md) — final acceptance and test report
-- [`docs/evaluation-plan.md`](docs/evaluation-plan.md) — evaluation plan
-- [`docs/retrieval-param-convergence.md`](docs/retrieval-param-convergence.md) — historical parameter convergence
-- [`docs/deployment-guide.md`](docs/deployment-guide.md) — deployment guide
-- [`docs/operations.md`](docs/operations.md) — operations, security and high-availability boundaries
-- [`docs/mcp.md`](docs/mcp.md) — read-only MCP gateway
+- [`report/review/architecture-review.md`](report/review/architecture-review.md) — architecture boundaries and current scope
+- [`report/acceptance/acceptance-report.md`](report/acceptance/acceptance-report.md) — final acceptance and test report
+- [`docs/quality/evaluation-plan.md`](docs/quality/evaluation-plan.md) — evaluation plan
+- [`report/evaluation/retrieval-param-convergence.md`](report/evaluation/retrieval-param-convergence.md) — historical parameter convergence
+- [`docs/runbook/deployment-guide.md`](docs/runbook/deployment-guide.md) — deployment guide
+- [`docs/runbook/operations.md`](docs/runbook/operations.md) — operations, security and high-availability boundaries
+- [`docs/retrieval/mcp.md`](docs/retrieval/mcp.md) — read-only MCP gateway
 
 ## Known limitations
 
-- **Single organization, multiple users and departments.** Multi-tenancy is a direction, not implemented. The `tenant_id` naming in `backend/` is technical debt; see `docs/org-model-change-plan.md`.
+- **Single organization, multiple users and departments.** Multi-tenancy is a direction, not implemented. The `tenant_id` naming in `backend/` is technical debt; see `docs/architecture/org-model-change-plan.md`.
 - **No department-level permission.** Departments are used for cost and rate-limit dimensions; authorization still relies on roles and explicit ACL grants.
 - **No load or disaster-recovery drill.** There is no P95 first-token baseline, no primary/standby RTO/RPO exercise and no alert channel. The default deployment is single-host Compose, not high availability.
 - **Parsing boundary.** pypdf is the main path; scanned documents, two-column layouts and complex tables do not have full OCR/multimodal fallback. Paid OCR is not connected; fields remain `__TBC__`.
@@ -259,4 +271,4 @@ The full documentation map is [`docs/README.md`](docs/README.md). Most design do
 
 ## Version
 
-Current **v1.7.1** (2026-11-30): on top of the v1.7.0 Celery ingest queue, the whole test suite now runs as one command (667 passed) and CI runs the full suite. Version coordinates and per-item changes are in `docs/CHANGELOG.md`; measured performance and parameter convergence are in `docs/retrieval-param-convergence.md`.
+Current **v1.7.1** (2026-11-30): on top of the v1.7.0 Celery ingest queue, the whole test suite now runs as one command (667 passed) and CI runs the full suite. Version coordinates and per-item changes are in `docs/archive/CHANGELOG.md`; measured performance and parameter convergence are in `report/evaluation/retrieval-param-convergence.md`.

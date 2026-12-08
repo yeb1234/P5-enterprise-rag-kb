@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "shots": [
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\admin-1440.png"
+  ],
+  "views": [
+    {
+      "view": "admin",
+      "url": "http://127.0.0.1:8775/",
+      "viewWidth": 1440,
+      "docScrollWidth": 1440,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 2,
+      "sectionCount": 16,
+      "bodyTextLen": 16539,
+      "visibleView": "view-admin",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\admin-1440.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    }
+  ]
+}

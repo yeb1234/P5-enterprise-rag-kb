@@ -78,8 +78,8 @@ parsing/
 python -m pytest parsing/tests -q
 
 # 2) 在演示切片里看轨迹
-python -m uvicorn webapp.main:app --port 8765
-#    浏览器打开 http://127.0.0.1:8765 → admin / admin123 → 侧栏「解析实验室」
+python -m uvicorn webapp.main:app --port 12305
+#    浏览器打开 http://127.0.0.1:12305 → admin / admin123 → 侧栏「解析实验室」
 #    选策略 → 上传 .md / .csv / .png / .pdf → 看逐页轨迹表
 
 # 3) 独立 Docker 解析服务（默认 compose 不受影响）

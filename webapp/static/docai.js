@@ -22,10 +22,18 @@ function docaiBytes(n) {
 function docaiBadge(status) {
   const map = { ok: 'badge-green', degraded: 'badge-amber', fallback: 'badge-amber',
     empty: 'badge-blue', no_table: 'badge-blue', failed: 'badge-red' };
-  const label = { ok: '完成', degraded: '降级', fallback: '回退',
+  const label = { ok: '完成', degraded: '降级', fallback: '规则兜底',
     empty: '无内容', no_table: '无表格', failed: '失败' };
   return `<span class="badge ${map[status] || 'badge-blue'}">${docaiEsc(label[status] || status)}</span>`;
 }
+
+/* 四段流水线各自的实现边界（与后端 /methods 的 here 口径对齐，前端只做标注） */
+const FLOW_BOUNDARY = {
+  1: ['规则级', 'gray'],
+  2: ['外部引擎', 'blue'],
+  3: ['规则级', 'gray'],
+  4: ['LLM / 规则兜底', 'purple'],
+};
 
 /* ---------------- ① 方法对照 ---------------- */
 let DOCAI_METHODS = null;
@@ -42,13 +50,17 @@ async function loadDocaiMethods(force) {
 }
 
 function renderDocaiFlow(m) {
-  const nodes = (m.pipeline || []).map(p => `
+  const nodes = (m.pipeline || []).map(p => {
+    const [boundary, tone] = FLOW_BOUNDARY[p.step] || ['', 'gray'];
+    const badge = boundary ? `<span class="badge badge-${tone}">${docaiEsc(t(boundary))}</span>` : '';
+    return `
     <div class="docai-node">
-      <div class="docai-node-h"><span class="docai-num">${p.step}</span><span>${docaiEsc(p.name)}</span></div>
+      <div class="docai-node-h"><span class="docai-num">${p.step}</span><span>${docaiEsc(p.name)}</span>${badge}</div>
       <div class="docai-node-w">${docaiEsc(p.what)}</div>
-      <div class="docai-node-row"><b>业界</b><span>${docaiEsc(p.industry)}</span></div>
-      <div class="docai-node-row"><b>这里</b><span>${docaiEsc(p.here)}</span></div>
-    </div>`).join('');
+      <div class="docai-node-row"><b>${docaiEsc(t('业界'))}</b><span>${docaiEsc(p.industry)}</span></div>
+      <div class="docai-node-row"><b>${docaiEsc(t('这里'))}</b><span>${docaiEsc(p.here)}</span></div>
+    </div>`;
+  }).join('');
 
   const vendors = (m.vendors || []).map(v =>
     `<div class="docai-vendor"><b>${docaiEsc(v.name)}</b><span>${docaiEsc(v.strength)}</span><i>${docaiEsc(v.cost)}</i></div>`
@@ -57,7 +69,7 @@ function renderDocaiFlow(m) {
   $('docai-flow').innerHTML = `
     <div class="docai-flow-track">${nodes}</div>
     <details class="docai-vendors">
-      <summary>业界方案速览（${(m.vendors || []).length} 家）</summary>
+      <summary>${docaiEsc(t('业界方案速览（{n} 家）', { n: (m.vendors || []).length }))}</summary>
       <div class="docai-vendor-grid">${vendors}</div>
       <p class="muted small" style="margin:10px 0 0">${docaiEsc(m.warning || '')}</p>
     </details>`;
@@ -252,6 +264,23 @@ function docaiBindOverlay() {
   });
 }
 
+function docaiStageIO(s) {
+  const d = s.detail || {};
+  let io = '';
+  if (s.id === 'layout') {
+    io = t('输入：上一步识别出的 Markdown 文本 → 输出：{n} 个区块（标题 / 正文 / 表格 / 列表 / 代码）', { n: d.block_count || 0 });
+  } else if (s.id === 'recognize') {
+    const src = d.input === 'pdf' ? t('PDF 文件') : t('图片文件');
+    io = t('输入：{src} → 输出：{n} 字识别文本', { src, n: s.output_chars || 0 });
+  } else if (s.id === 'structure') {
+    io = t('输入：区块列表与 Markdown 管道表 → 输出：{t} 张表，{c} 个单元格', { t: d.table_count || 0, c: d.cells_total || 0 });
+  } else if (s.id === 'semantic') {
+    const mode = d.mode === 'llm' ? t('LLM 抽取') : t('规则兜底 mode=rule');
+    io = t('输入：结构化 Markdown → 输出：字段 JSON（{mode}）', { mode });
+  }
+  return io ? `<div class="docai-stage-io">${docaiEsc(io)}</div>` : '';
+}
+
 function renderDocaiStage(s, last) {
   return `
     <div class="docai-stage${last ? ' last' : ''}">
@@ -263,6 +292,7 @@ function renderDocaiStage(s, last) {
           ${docaiBadge(s.status)}
           <span class="docai-ms">${s.ms} ms</span>
         </div>
+        ${docaiStageIO(s)}
         <div class="docai-stage-b">${docaiStageBody(s)}</div>
       </div>
     </div>`;
@@ -310,7 +340,7 @@ function docaiLayoutBody(s) {
 function docaiRecognizeBody(s) {
   const d = s.detail || {};
   const warn = d.degraded
-    ? `<div class="docai-note warn">降级：${docaiEsc(d.reason || '未给出原因')}</div>` : '';
+    ? `<div class="docai-note warn">${d.engine === 'failed' ? t('失败原因') : t('降级原因')}：${docaiEsc(d.reason || '未给出原因')}</div>` : '';
   return `
     <div class="docai-metrics">
       <div><span class="muted small">引擎</span><b>${docaiEsc(d.engine || '—')}</b></div>
@@ -360,6 +390,7 @@ function docaiStructureBody(s) {
 function docaiSemanticBody(s) {
   const d = s.detail || {};
   const j = s.json || {};
+  const modeBadge = `<span class="badge badge-${d.mode === 'llm' ? 'purple' : 'amber'}">${docaiEsc(d.mode === 'llm' ? t('LLM 抽取') : t('规则兜底 mode=rule'))}</span>`;
   const chips = [
     j.document_type ? `<span class="docai-chip">类型 · ${docaiEsc(j.document_type)}</span>` : '',
     j.title ? `<span class="docai-chip">标题 · ${docaiEsc(j.title)}</span>` : '',
@@ -374,7 +405,7 @@ function docaiSemanticBody(s) {
 
   return `
     <div class="docai-metrics">
-      <div><span class="muted small">抽取方式</span><b>${docaiEsc(d.mode)}</b></div>
+      <div><span class="muted small">抽取方式</span><b>${modeBadge}</b></div>
       <div><span class="muted small">说明</span><b>${docaiEsc(d.note || '—')}</b></div>
     </div>
     <div class="docai-chips">${chips}</div>

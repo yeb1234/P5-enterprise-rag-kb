@@ -68,17 +68,15 @@ class ParseConfig:
     ocr_api_key: str = os.environ.get("PARSING_OCR_API_KEY", "")
     ocr_api_model: str = os.environ.get("PARSING_OCR_MODEL", "")
 
-    # P2 多模态：2026-11-14 实查网关 /models 的 input_modalities，
-    # 10 个模型里 6 个支持 image，deepseek-v4.1-flash-1017 支持 url/base64。
-    # 双图对照传图实测已跑通，因此默认回退到现成的 Discovery 网关，
-    # 不需要用户再补一份凭证；仍可用 PARSING_VISION_* 显式覆盖成别的端点。
+    # P2 多模态：固定走 DeepSeek 官方 Flash（支持图像理解），
+    # 不再回退到第三方网关；PARSING_VISION_* 可显式覆盖端点和密钥。
     vision_base_url: str = (os.environ.get("PARSING_VISION_BASE_URL")
-                            or os.environ.get("DISCOVERY_BASE_URL", ""))
+                            or os.environ.get("DISCOVERY_BASE_URL", "https://api.deepseek.com"))
     vision_api_key: str = (os.environ.get("PARSING_VISION_API_KEY")
                            or os.environ.get("DISCOVERY_API_KEY", ""))
     vision_model: str = (os.environ.get("PARSING_VISION_MODEL")
                          or os.environ.get("DISCOVERY_MODEL", "")
-                         or "deepseek-v4.1-flash-1017")
+                         or "deepseek-flash")
     vision_timeout_s: int = _i("PARSING_VISION_TIMEOUT_S", 60)
     # 低思考档：实测 thinking={"type":"disabled"} 把 reasoning_tokens 从 55 降到 0、
     # 耗时从 979ms 降到 467ms；元数据里的布尔 reasoning 参数实测无效。
@@ -108,15 +106,15 @@ class ParseConfig:
 # 2026-11-14 实测 /models 元数据得到的静态事实，供 status() 与文档引用。
 # 用 `python -m parsing.vision_probe` 可重新探测（见该模块）。
 VISION_CAPABLE_MODELS = (
-    "Agents-A1", "Sage-A1.5", "deepseek-v4.1-flash-1017",
+    "deepseek-flash", "Agents-A1", "Sage-A1.5", "deepseek-v4.1-flash-1017",
     "intern-s2", "kimi-k3.1-pro", "qwen3.8-27b",
 )
 TEXT_ONLY_MODELS = (
     "Atria-Dawn", "Atria-Dawn-Preview", "Sage-A1.5-Taiyi", "glm-5.3",
 )
 VISION_PROBE_NOTE = (
-    "2026-11-14 实测网关 /models 的 input_modalities：10 个模型中 6 个支持 image；"
-    "deepseek-v4.1-flash-1017 双图对照传图实测通过（数字/背景色/标签均命中）。"
+    "官方 deepseek-flash（V4.1-Flash）支持图像理解，本项目视觉默认用它；"
+    "历史网关 deepseek-v4.1-flash-1017 双图对照实测通过（数字/背景色/标签均命中）。"
     "这是功能连通性实测，不是质量基线。"
 )
 

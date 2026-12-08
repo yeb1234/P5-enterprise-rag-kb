@@ -8,20 +8,27 @@
 > 三态标记：**未做** = 一行代码都没有；**只设计** = 有文档/骨架/接口契约，跑不起来；
 > **半成品** = 能跑但只在演示级条件下成立。
 >
-> **2026-11-16 复核**：20 项里 **4 项已闭环**（#1 向量层切到 pgvector、#2 嵌入命名空间已实测判定、
-> #18 单文件版已重建校验、§2.4 连接池已接 SQLAlchemy Engine），
-> 编号保持不变以便历史引用；真正没做的仍有 **16 项**。末尾 §11 给出「值得做 / 只值得说」的分档。
+> **2026-11-16 编制时口径**：20 项里 **4 项已闭环**（#1 向量层切到 pgvector、#2 嵌入命名空间已实测判定、
+> #18 单文件版已重建校验、§2.4 连接池已接 SQLAlchemy Engine），当时记「16 项未做」；
+> 该数字已被下面 2026-11-30 复核更新为 **5 项已闭环 / 15 项未闭环**，以复核块为准。
 
-> **2026-11-30 复核（v1.5.0，分支 `feat/manufacturing-fde`）——读本文前必看**：
-> 本文编制于 2026-11-16 的 `demo/v1`，仓库之后已推进到 v1.5.0，以下状态变化必须连同本文一起读：
-> - **CI/CD：已补**（本轮）。此前仓库零 CI，`.github/workflows/ci.yml` + 根 `requirements.txt` 补上后，
->   push / PR 会自动跑 `webapp` + `guardrails` 共 305 条；`backend/tests` 因包名与 `eval`/`evalbench` 的
->   `tests` 冲突，仍需单独跑（`PYTHONPATH=backend pytest backend/tests`）。
-> - **MCP 业务工具层：已实现**。`webapp/routers_mcp.py`（JSON-RPC 2.0，只读四路取证），文档 `docs/mcp.md`。
+> **2026-11-30 复核（v1.7.3，分支 `feat/manufacturing-fde`）——读本文前必看**：
+> 本文编制于 2026-11-16 的 `demo/v1`，仓库之后已推进到 v1.7.3，以下状态变化必须连同本文一起读：
+> - **Celery 解析队列：已落地**（v1.7.0）。`webapp/queue.py` 以 Celery + Redis 为主，
+>   Redis 不可达时显式降级为进程内线程，`get_busy_state()` 会带 `backend` 字段说明当前用的是哪条路。
+>   §4 已按本轮复核重写（原来的「Celery 只设计」作废），总表 #12 同步标为已落地。
+> - **CI/CD：已补**。`.github/workflows/ci.yml` 在 push / PR 时跑 `webapp` + `guardrails`；
+>   `backend/tests` 因包名与 `eval`/`evalbench` 的 `tests` 冲突，仍需单独跑（`PYTHONPATH=backend pytest backend/tests`）。
+> - **MCP 业务工具层：已实现**。`webapp/routers_mcp.py`（JSON-RPC 2.0，只读四路取证），文档 `docs/retrieval/mcp.md`。
 >   注意它**不能**放在本文「待做」里讲。
-> - **测试总量：482 → 583**（2026-11-30 全仓实测，逐目录跑）。增量来自 docai 四段流水线、多轮指代 18 条、
->   型号字符串处理 30 条。
-> 其余 16 项的「未做 / 只设计 / 半成品」判断仍然有效，没有因为版本推进而自动闭环。
+> - **Langfuse 自托管：已迁到 v4**，埋点覆盖与实时性体检见
+>   `report/observability/langfuse-health-and-coverage-2026-11-30.md`。
+> - **测试规模**：测试入口收敛为 `scripts/run_all_tests.ps1` / `.sh`；本轮 8 个套件实测收集 **514 条**。
+> - **逐项怎么补**：本文只做「哪些没做」的判定；每一项的具体改法、命令与验收数字见
+>   `09-go-live-gaps.md`，两页配套读。
+>
+> 20 项里 **5 项已闭环**（#1 向量层、#2 命名空间判定、#4 连接池、#12 Celery、#18 单文件版同步），
+> 真正没做的仍有 **15 项**；编号保持不变以便历史引用。末尾 §11 给出「值得做 / 只值得说」的分档。
 
 ---
 
@@ -30,7 +37,7 @@
 真基础设施（PG / Redis / Milvus）这条线**已经通了、有实测数字**；剩下的缺口集中在三类：
 
 1. **替身基本换干净了**——向量召回已走 `embedding vector(1024)` + HNSW（v1.3.0），Milvus 退成对照实验；
-   剩下的替身是「演示级阈值」与「进程内队列 / 并发闸」；
+   解析队列已换 Celery + Redis（v1.7.0）；剩下的替身是「演示级阈值」与「进程内并发闸」；
 2. **横向扩展只验了一半**——限流修了多副本，但并发闸 / 指标 / 台账还是各副本各算各的；
 3. **「证明它扛得住」这件事完全没做**——没压测、没阈值标定、没恢复演练、没标注集。
 
@@ -52,10 +59,10 @@
 | 8 | `rate_hits` 台账多副本 | **半成品** | 各副本各写各库 | 汇总口径明确（或改为只写中心库） |
 | 9 | Prometheus / Grafana 真接 | **未做** | 只写了 `alerts.yml` 8 条规则 | 规则能真触发，不是文本 |
 | 10 | 真实容量结论 + 阈值标定 | **未做** | `02` 只做过连通性抽样 | 有 RPS / P95 / 拐点数字 |
-| 11 | 备份恢复演练 | **只设计** | `05` 有脚本没跑 | 真删库真恢复，RTO 有数字 |
-| 12 | Celery 映射 | **只设计** | `backend/app/tasks/ingest.py` 13 个骨架，`webapp/` 仍是进程内 `deque` | 至少一条链路走 broker |
+| 11 | 备份恢复演练 | **未做** | `05` 只有方案与命令，`scripts/` 下没有脚本；一次没跑过 | 真删库真恢复，RTO 有数字 |
+| 12 | ~~Celery 映射~~ | **已落地**（v1.7.0） | — | `webapp/queue.py` 以 Celery + Redis 为主、Redis 不通时显式降级 inline，见本文开头复核块 |
 | 13 | `backend/` 13 步去 tenant | **未做** | 见 `org-model-change-plan.md` | 与 webapp 口径一致 |
-| 14 | 逐行 / 逐段落 ACL | **只设计** | 只有开关预留（默认关闭） | 段落级判定进 `decide()` |
+| 14 | 逐行 / 逐段落 ACL | **只设计** | 仅 `backend/` 有 `FINE_GRAINED_ACL_ENABLED=False` 与 `chunks.acl` 预留；8765 链路**连文档级 ACL 都没有**（检索只筛 `status='ready'`） | 段落级判定进检索后过滤，见 `09` G12 |
 | 15 | SSO / OIDC / SAML / SCIM | **未做** | — | — |
 | 16 | 评测标注集与质量数值 | **未做** | 无标注集 | 表格 F1 / 校准曲线有真值 |
 | 17 | 无障碍（屏幕阅读器）实测 | **未做** | — | 有读屏走查记录 |
@@ -182,9 +189,12 @@ SQLAlchemy，统一一套依赖比多引一个库更干净）。`connect()` 从 
 
 ## 4. 异步任务与 backend
 
-- **Celery 只设计**：`backend/app/tasks/ingest.py` 有 13 个任务骨架，`webapp/queue.py` 仍是
-  进程内 `deque` + `threading.Semaphore`。重启时靠 `documents.status IN ('queued','analyzing')`
-  幂等重投（这条验证过了），但**没有 broker、没有 worker、没有重试策略**。
+- **Celery 已落地（v1.7.0），但可靠性参数未验**：`webapp/queue.py` 以 Celery + Redis 为主，
+  `WEBAPP_QUEUE_BACKEND=auto` 时先探测 Redis 再选后端，投递失败当场回落 inline 并记日志；
+  重启时仍靠 `documents.status IN ('queued','analyzing')` 幂等重投（这条验证过）。
+  **没做的部分**：死信队列（超限只标 failed，无重放入口）、幂等键（重复上传会重复解析）、
+  以及 `kill -9` 实测（`acks_late` / `visibility_timeout` 配置在 `celery_app.py` 里是对的，但没验过行为）
+  —— 具体补法见 `09-go-live-gaps.md` G9。
 - **`backend/` 13 步去 tenant 未做**：`tenant_id` / `TenantRepository` 还在，是历史命名技术债。
 - **pymilvus ORM 风格技术债**：`backend/app/integrations/milvus_client.py` 全用 ORM 风格 API，
   pymilvus 2.6 已经告警 3.1 移除，升级前必须重写成 MilvusClient 风格。
@@ -197,7 +207,7 @@ SQLAlchemy，统一一套依赖比多引一个库更干净）。`connect()` 从 
 |---|---|---|
 | 容量结论 | `02-load-testing.md` 只有本机连通性抽样 | 没有 RPS / P95 / 拐点数字 |
 | 阈值标定 | 所有阈值都是**演示经验起始值** | 没被压测校准过（10% 视觉升级、0.75 置信度、`floor=0.5` 衰减） |
-| 恢复演练 | `05-backup-dr.md` 有脚本 | **一次没跑过**，RTO / RPO 无数字 |
+| 恢复演练 | `05-backup-dr.md` 只有方案与命令，`scripts/` 下**没有备份脚本** | **一次没跑过**，RTO / RPO 无数字；补法见 `09-go-live-gaps.md` G3 |
 
 对外口径：这三项要主动说「没做」，说成「做了」一问数字就露。
 
@@ -264,8 +274,8 @@ KB_MILVUS_IMAGE=docker.m.daocloud.io/milvusdb/milvus:v2.5.10 \
 ### 10.2 写 `.env`（已 gitignore，新机器必须自己建）
 
 ```
-WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb
-WEBAPP_REDIS_URL=redis://127.0.0.1:6379/0
+WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:12505/kb
+WEBAPP_REDIS_URL=redis://127.0.0.1:12605/0
 MILVUS_URI=http://127.0.0.1:19530
 ```
 
@@ -304,7 +314,7 @@ Milvus 用 `query(count(*))` 取精确存活数 + 错 tenant 命中 0 条 + 按 
 
 ---
 
-## 11. 分档：16 项里哪些真值得做，哪些只值得说
+## 11. 分档：15 项里哪些真值得做，哪些只值得说
 
 > 判断标准只有一条：**做完之后，会不会多出一个可核对的数字、或一个行为差异**。
 > 绝大多数项做完只是「有代码」，不改变任何结论——**那就是只值得说，不值得做**。
@@ -316,20 +326,21 @@ Milvus 用 `query(count(*))` 取精确存活数 + 错 tenant 命中 0 条 + 按 
 |---|---|---|
 | **#11 备份恢复演练** | 半天 | 一个真实的 **RTO 数字** + 一次「删库 → 恢复 → `verify_infra.py` 回到 `INFRA_READY`」的可复述记录 |
 
-**为什么只有它**：这是 16 项里唯一能**不写业务代码**、却产出一个「别人项目里没有的数字」的项。
-脚本在 `05` 里已有，只差真跑一遍；做完之后「我做过恢复演练，RTO 是 X 分钟」是可核对的，
+**为什么只有它**：这是 15 项里唯一能**不写业务代码**、却产出一个「别人项目里没有的数字」的项。
+方案与命令在 `05`，但 `scripts/` 下还没有脚本 —— 先按 `09-go-live-gaps.md` G3 补 `pg_backup.sh` /
+`restore_drill.sh`，再真跑一遍；做完之后「我做过恢复演练，RTO 是 X 分钟」是可核对的，
 而「我设计了备份方案」谁都能说。
 
-### 11.2 只值得说：15 项
+### 11.2 只值得说：14 项
 
-按「被问到时怎么答」分五类（不重叠，合计 15）：
+按「被问到时怎么答」分五类（不重叠，合计 14）：
 
 | 类别 | 包含 | 一句话答法 |
 |---|---|---|
 | **架构选择，不是欠账** | #3 影子读（#1 已落地） | 「评估了 pgvector 与 Milvus：判据是过滤语义和事务边界，不是 QPS；选 pgvector 因为权限过滤和排序能一条 SQL 做完，且向量与文档同事务。论证见 `08-vector-store-decision.md`」 |
 | **要多副本才成立** | #5 并发闸、#6 `/metrics`、#7 TPM、#8 台账 | 「这些在单副本演示里做完也验不出差别，所以我只出设计并写清触发条件——什么时候必须改」 |
 | **要预算或环境** | #9 Prometheus、#10 压测、#16 标注集、#19 备案 | 「没环境硬造数字就是编，我宁可写未做」 |
-| **生产化改造，不是这个阶段** | #12 Celery、#13 去 tenant、#14 段落 ACL、#15 SSO、#20 pymilvus 债 | 「在生产化路线图上，边界写清楚了，没假装做了」 |
+| **生产化改造，不是这个阶段** | #13 去 tenant、#14 段落 ACL、#15 SSO、#20 pymilvus 债 | 「在生产化路线图上，边界写清楚了，没假装做了」 |
 | **小项，做了也没人问** | #17 无障碍走查 | 「知道该怎么做，收益 < 半天，所以排在后面」 |
 
 ### 11.3 唯一「不能只说、必须说准」的一项

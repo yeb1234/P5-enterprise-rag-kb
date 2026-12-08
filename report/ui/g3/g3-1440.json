@@ -1,0 +1,82 @@
+{
+  "ok": true,
+  "shots": [
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\admin-1440.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\audit-1440.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\system-1440.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\runtime-1440.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\safety-1440.png"
+  ],
+  "views": [
+    {
+      "view": "admin",
+      "url": "http://127.0.0.1:8773/",
+      "viewWidth": 1440,
+      "docScrollWidth": 1440,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 2,
+      "visibleView": "view-admin",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\admin-1440.png",
+      "consoleErrors": 1
+    },
+    {
+      "view": "audit",
+      "url": "http://127.0.0.1:8773/",
+      "viewWidth": 1440,
+      "docScrollWidth": 1440,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 2,
+      "visibleView": "view-audit",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\audit-1440.png",
+      "consoleErrors": 1
+    },
+    {
+      "view": "system",
+      "url": "http://127.0.0.1:8773/",
+      "viewWidth": 1440,
+      "docScrollWidth": 1440,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 3,
+      "visibleView": "view-system",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\system-1440.png",
+      "consoleErrors": 1
+    },
+    {
+      "view": "runtime",
+      "url": "http://127.0.0.1:8773/",
+      "viewWidth": 1440,
+      "docScrollWidth": 1440,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "visibleView": "view-runtime",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\runtime-1440.png",
+      "consoleErrors": 1
+    },
+    {
+      "view": "safety",
+      "url": "http://127.0.0.1:8773/",
+      "viewWidth": 1440,
+      "docScrollWidth": 1440,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 6,
+      "visibleView": "view-safety",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\safety-1440.png",
+      "consoleErrors": 1
+    }
+  ]
+}

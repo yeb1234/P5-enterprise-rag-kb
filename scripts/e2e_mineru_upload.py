@@ -10,7 +10,7 @@ import json
 import os
 import time
 
-os.environ.setdefault("WEBAPP_DATABASE_URL", "postgresql://kb:kb_demo_only@127.0.0.1:5432/kb")
+os.environ.setdefault("WEBAPP_DATABASE_URL", "postgresql://kb:kb_demo_only@127.0.0.1:12505/kb")
 os.environ["WEBAPP_MINERU_URL"] = os.environ.get("WEBAPP_MINERU_URL", "http://127.0.0.1:12800")
 os.environ["LANGFUSE_TRACING"] = "0"
 

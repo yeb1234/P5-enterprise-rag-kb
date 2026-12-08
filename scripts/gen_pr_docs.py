@@ -26,7 +26,7 @@ PRS = (
      "A5 落盘前兜底扫描会把文档里自带的 `sk-…` 示例串也阻断，属「宁可阻断不可漏检」的有意取舍"),
     (2, "feature/nav-and-containers", "38cde1e", "3a783e8",
      "完整功能首页与解析工作台双向互链，补 webapp 镜像与一键启动",
-     "两个容器 `healthy`、8765/8767 均 200；33/33 e2e；双向链接用 curl 抓真实 HTML 与 A1 JSON 核对",
+     "两个容器 `healthy`、12305/12405 均 200；33/33 e2e；双向链接用 curl 抓真实 HTML 与 A1 JSON 核对",
      "Docker 29 + Compose v5 的 bake 在中文路径下报 gRPC 头编码错误，故用 `docker build` + `docker run` 绕开"),
     (3, "feature/queue-observability", "3a783e8", "402bade",
      "全局队列可观测性与权限边界；修 system/busy 无鉴权",

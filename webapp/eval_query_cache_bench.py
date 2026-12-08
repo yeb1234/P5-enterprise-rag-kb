@@ -45,7 +45,7 @@ def _connect() -> str:
     cands: list[tuple[str, str]] = []
     if os.environ.get("WEBAPP_DATABASE_URL"):
         cands.append((os.environ["WEBAPP_DATABASE_URL"], "env"))
-    cands.append(("postgresql://kb:kb_demo_only@127.0.0.1:5432/kb", "default"))
+    cands.append(("postgresql://kb:kb_demo_only@127.0.0.1:12505/kb", "default"))
     for url, src in cands:
         try:
             c = psycopg.connect(url, connect_timeout=4)

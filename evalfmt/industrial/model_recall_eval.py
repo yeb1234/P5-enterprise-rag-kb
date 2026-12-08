@@ -9,7 +9,7 @@
     servo_ctb.pdf        https://www.ctb.com.cn/FileUpload/DownLoadInfosFile/伺服电机选型手册-CTB-PI-S-2409-02-01_20250106084308.pdf
     contract_jiangsu.pdf http://www.ccgp-jiangsu.gov.cn/fileApi/320000/ac4049b7bc8b45929c88274f59d48b3c.pdf
 
-结论与判据见 `docs/model-recall-convergence.md`。
+结论与判据见 `report/evaluation/model-recall-convergence.md`。
 """
 from __future__ import annotations
 

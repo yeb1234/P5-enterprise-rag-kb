@@ -8,8 +8,8 @@
 用法：
     # PG + Redis 都在本机（宿主端口按 KB_PG_PORT / KB_REDIS_PORT 覆盖）
     python scripts/verify_infra.py \
-      --pg-dsn postgresql://kb:kb_demo_only@127.0.0.1:5432/kb \
-      --redis-url redis://127.0.0.1:6379/0
+      --pg-dsn postgresql://kb:kb_demo_only@127.0.0.1:12505/kb \
+      --redis-url redis://127.0.0.1:12605/0
 
     # 只验 PG / 只验 Redis
     python scripts/verify_infra.py --pg-dsn ... --skip-redis
@@ -308,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     import pgkit
 
     args.pg_dsn = args.pg_dsn or pgkit.dsn()
-    args.redis_url = args.redis_url or os.environ.get("WEBAPP_REDIS_URL") or "redis://127.0.0.1:6379/0"
+    args.redis_url = args.redis_url or os.environ.get("WEBAPP_REDIS_URL") or "redis://127.0.0.1:12605/0"
     args.milvus_uri = args.milvus_uri or os.environ.get("MILVUS_URI") or "http://127.0.0.1:19530"
 
     started = time.time()

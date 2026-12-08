@@ -1,0 +1,67 @@
+{
+  "ok": true,
+  "shots": [
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\docs-1280.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\tasks-1280.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\admin-1280.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\safety-1280.png"
+  ],
+  "views": [
+    {
+      "view": "docs",
+      "url": "http://127.0.0.1:8780/",
+      "viewWidth": 1280,
+      "docScrollWidth": 1280,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 2,
+      "visibleView": "view-docs",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\docs-1280.png",
+      "consoleErrors": 1
+    },
+    {
+      "view": "tasks",
+      "url": "http://127.0.0.1:8780/",
+      "viewWidth": 1280,
+      "docScrollWidth": 1280,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "visibleView": "view-tasks",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\tasks-1280.png",
+      "consoleErrors": 1
+    },
+    {
+      "view": "admin",
+      "url": "http://127.0.0.1:8780/",
+      "viewWidth": 1280,
+      "docScrollWidth": 1280,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "visibleView": "view-admin",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\admin-1280.png",
+      "consoleErrors": 1
+    },
+    {
+      "view": "safety",
+      "url": "http://127.0.0.1:8780/",
+      "viewWidth": 1280,
+      "docScrollWidth": 1280,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "visibleView": "view-safety",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\final\\safety-1280.png",
+      "consoleErrors": 1
+    }
+  ]
+}

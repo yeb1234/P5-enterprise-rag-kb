@@ -29,8 +29,8 @@ import shared_infra as si  # noqa: E402
 DDL_PATH = ROOT / "scripts" / "pg_init.sql"
 REPORT_PATH = ROOT / "scripts" / "out" / "shared_infra_demo.json"
 
-PG_DSN = os.environ.get("WEBAPP_DATABASE_URL", "postgresql://kb:kb_demo_only@127.0.0.1:5432/kb")
-REDIS_URL = os.environ.get("WEBAPP_REDIS_URL", "redis://127.0.0.1:6379/0")
+PG_DSN = os.environ.get("WEBAPP_DATABASE_URL", "postgresql://kb:kb_demo_only@127.0.0.1:12505/kb")
+REDIS_URL = os.environ.get("WEBAPP_REDIS_URL", "redis://127.0.0.1:12605/0")
 
 SCHEMAS = (*si.NEIGHBOR_SCHEMAS, si.P5_SCHEMA)
 KEY_PREFIXES = ("p1slim", "p2core", "p4mall", si.PROJECT_PREFIX)

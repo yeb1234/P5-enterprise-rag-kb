@@ -45,7 +45,7 @@ def broker_url() -> str:
     return (
         os.environ.get("WEBAPP_CELERY_BROKER_URL")
         or os.environ.get("WEBAPP_REDIS_URL")
-        or "redis://127.0.0.1:6379/0"
+        or "redis://127.0.0.1:12605/0"
     )
 
 

@@ -78,7 +78,7 @@ def resolve_db_url(explicit: str | None) -> tuple[str, str]:
     """.env 里的端口可能过期（实测写 55432，实际库在 5432）。先探活再回退。"""
     url = explicit or os.environ.get("WEBAPP_DATABASE_URL") or _read_env_value("WEBAPP_DATABASE_URL")
     if not url:
-        return "postgresql://kb:kb_demo_only@127.0.0.1:5432/kb", "default"
+        return "postgresql://kb:kb_demo_only@127.0.0.1:12505/kb", "default"
     if _port_open(url):
         return url, "as-configured"
     u = urlparse(url)

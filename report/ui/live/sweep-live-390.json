@@ -1,0 +1,305 @@
+{
+  "ok": true,
+  "shots": [
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\docs-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\search-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\tasks-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\eval-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\evaltest-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\parsing-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\docai-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\knowledge-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\admin-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\audit-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\settings-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\system-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\runtime-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\safety-390.png"
+  ],
+  "views": [
+    {
+      "view": "docs",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [
+        "table-wrap"
+      ],
+      "offenders": [],
+      "emptyStates": 2,
+      "sectionCount": 16,
+      "bodyTextLen": 13669,
+      "visibleView": "view-docs",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\docs-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "search",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 2,
+      "sectionCount": 16,
+      "bodyTextLen": 594,
+      "visibleView": "view-search",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\search-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "tasks",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [
+        "task-docs"
+      ],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 1233,
+      "visibleView": "view-tasks",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\tasks-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "eval",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [
+        "eval-objects"
+      ],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 1570,
+      "visibleView": "view-eval",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\eval-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "evaltest",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 737,
+      "visibleView": "view-evaltest",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\evaltest-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "parsing",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 1767,
+      "visibleView": "view-parsing",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\parsing-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "docai",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 1231,
+      "visibleView": "view-docai",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\docai-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "knowledge",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [
+        "kn-freshness",
+        "kn-conflicts"
+      ],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 3519,
+      "visibleView": "view-knowledge",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\knowledge-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "admin",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [
+        "bc-table"
+      ],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 16496,
+      "visibleView": "view-admin",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\admin-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "audit",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [
+        "audit-table"
+      ],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 1448,
+      "visibleView": "view-audit",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\audit-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "settings",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "sectionCount": 16,
+      "bodyTextLen": 1676,
+      "visibleView": "view-settings",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\settings-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "system",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [
+        "sys-users",
+        "table-wrap"
+      ],
+      "offenders": [],
+      "emptyStates": 5,
+      "sectionCount": 16,
+      "bodyTextLen": 3207,
+      "visibleView": "view-system",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\system-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "runtime",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 6,
+      "sectionCount": 16,
+      "bodyTextLen": 2057,
+      "visibleView": "view-runtime",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\runtime-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "view": "safety",
+      "url": "http://127.0.0.1:8765/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [
+        "sf-rules"
+      ],
+      "offenders": [],
+      "emptyStates": 8,
+      "sectionCount": 16,
+      "bodyTextLen": 2419,
+      "visibleView": "view-safety",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\live\\safety-390.png",
+      "consoleErrors": 1,
+      "errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    }
+  ]
+}

@@ -48,17 +48,17 @@ MCP 把「工具定义 / 调用」与「消息怎么送达」分开。传输选�
 TOKEN=<登录后 /api/auth/login 返回的 access_token>
 
 # 1) initialize：协议版本与 demo 身份
-curl -s http://127.0.0.1:8765/api/mcp \
+curl -s http://127.0.0.1:12305/api/mcp \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
 
 # 2) tools/list：Agent 据此知道有哪些工具、入参是什么
-curl -s http://127.0.0.1:8765/api/mcp \
+curl -s http://127.0.0.1:12305/api/mcp \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
 
 # 3) tools/call：调用向量这一路取原文证据
-curl -s http://127.0.0.1:8765/api/mcp \
+curl -s http://127.0.0.1:12305/api/mcp \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vector_search","arguments":{"question":"设备配网怎么做？","top_k":4}}}'
 ```

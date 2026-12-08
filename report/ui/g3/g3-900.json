@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "shots": [
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\audit-900.png"
+  ],
+  "views": [
+    {
+      "view": "audit",
+      "url": "http://127.0.0.1:8773/",
+      "viewWidth": 900,
+      "docScrollWidth": 900,
+      "docOverflowX": false,
+      "navScroll": 30,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 2,
+      "visibleView": "view-audit",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\audit-900.png",
+      "consoleErrors": 1
+    }
+  ]
+}

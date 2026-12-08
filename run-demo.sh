@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# 一键构建并启动两个演示页：
-#   完整功能首页  http://127.0.0.1:8765   （登录 / 文档 / 流式问答 / 评测 / badcase / 内容安全）
-#   解析工作台    http://127.0.0.1:8767   （左分析 / 右入库 JSON / 参数可调 / LLM 路由快照）
+# 一键构建并启动两个演示页（P5 宿主端口统一 1XX05）：
+#   完整功能首页  http://127.0.0.1:12305  （登录 / 文档 / 流式问答 / 评测 / badcase / 内容安全）
+#   API 直连      http://127.0.0.1:12705  （同一 webapp 容器；/api 与 /api-docs）
+#   解析工作台    http://127.0.0.1:12405  （左分析 / 右入库 JSON / 参数可调 / LLM 路由快照）
 #
 # 为什么不用 `docker compose up`：Docker 29 + Compose v5 的 bake 在含中文的路径下会报
 #   failed to dial gRPC: header key "x-docker-expose-session-sharedkey" contains value with non-printable ASCII characters
@@ -9,6 +10,14 @@
 # 需要 compose 时用：COMPOSE_BAKE=false docker compose -f docker-compose.showcase.yml up -d
 set -euo pipefail
 cd "$(dirname "$0")"
+
+# 从 .env 精确取一个键，避免 source 整份 .env 把宿主 DATABASE_URL 带进容器。
+read_env() {
+  [ -f .env ] || return 0
+  awk -F= -v key="$1" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' .env
+}
+# 固定 DeepSeek 官方 Flash；key 优先取当前 shell，其次取 .env。
+DEEPSEEK_API_KEY="${DEEPSEEK_API_KEY:-$(read_env DEEPSEEK_API_KEY)}"
 
 BASE_IMAGE="${BASE_IMAGE:-docker.m.daocloud.io/library/python:3.11-slim}"
 PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
@@ -44,11 +53,16 @@ NEO4J_AUTH="${WEBAPP_NEO4J_AUTH:-neo4j/kb_demo_only}"
 #   export LANGFUSE_PUBLIC_KEY=pk-lf-...  LANGFUSE_SECRET_KEY=sk-lf-...
 #   ./run-demo.sh
 docker run -d --name kb-webapp \
-  -p 127.0.0.1:8765:8765 \
+  -p 127.0.0.1:12305:8765 \
+  -p 127.0.0.1:12705:8765 \
   --network "$NETWORK" \
   $LOG_OPTS \
   -e WEBAPP_DATABASE_URL="$DB_URL" \
-  -e WEBAPP_LLM_PROVIDER=offline \
+  -e WEBAPP_LLM_PROVIDER=deepseek \
+  -e DEEPSEEK_BASE_URL=https://api.deepseek.com \
+  -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
+  -e DEEPSEEK_MODEL=deepseek-flash \
+  -e WEBAPP_LLM_THINKING=disabled \
   -e WEBAPP_EMBEDDING_PROVIDER=offline \
   -e WEBAPP_RERANK_PROVIDER=off \
   -e WEBAPP_NEO4J_URI="$NEO4J_URI" \
@@ -63,15 +77,15 @@ docker run -d --name kb-webapp \
   kb-webapp:dev >/dev/null
 
 docker run -d --name kb-showcase \
-  -p 127.0.0.1:8767:8767 \
+  -p 127.0.0.1:12405:12405 \
   $LOG_OPTS \
   -e PARSING_OFFLINE=1 \
-  -e SHOWCASE_MAIN_SITE_URL=http://127.0.0.1:8765 \
+  -e SHOWCASE_MAIN_SITE_URL=http://127.0.0.1:12305 \
   --restart unless-stopped \
   kb-showcase:dev >/dev/null
 
 echo "==> 等待健康检查（webapp 需要 PG 就绪，失败先看 docker logs kb-webapp）"
-for p in 8765 8767; do
+for p in 12305 12705 12405; do
   for i in $(seq 1 30); do
     code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://127.0.0.1:$p/" || true)
     [ "$code" = "200" ] && break
@@ -81,6 +95,7 @@ for p in 8765 8767; do
 done
 
 echo
-echo "首页（完整功能）  http://127.0.0.1:8765"
-echo "解析工作台        http://127.0.0.1:8767"
+echo "首页（完整功能）  http://127.0.0.1:12305"
+echo "API 直连          http://127.0.0.1:12705/api-docs"
+echo "解析工作台        http://127.0.0.1:12405"
 echo "停止：docker stop kb-webapp kb-showcase    日志：docker logs -f kb-showcase"

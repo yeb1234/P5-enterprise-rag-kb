@@ -32,7 +32,7 @@ import requests
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-BASE = "http://127.0.0.1:8765"
+BASE = "http://127.0.0.1:12305"
 PREFIX = "[R4]"
 FIXTURES = Path(__file__).resolve().parent / "retrieval_fixtures"
 RESULT_PATH = FIXTURES / "last_run.json"

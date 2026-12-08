@@ -297,6 +297,6 @@
 | 安全 API | `webapp/routers_safety.py`（`_ledger` / `status` / `events` / `check` / `demo` / `put_policy`） |
 | 前端 | `webapp/static/index.html` `view-safety`（:717-778）；`webapp/static/app.js` SSE 循环（:469-510）、`loadSafety`（:1606-1694） |
 | 测试 | `guardrails/tests/test_guardrails.py`（27 项）；`webapp/tests/test_safety_api.py`（11 项） |
-| 上游调研与既有口径 | `docs/content-safety/01-research.md`；`docs/llm-safety-positions.md`；`docs/knowledge/02-candidates.md` C09；`docs/kb-capability-checklist.md` F4/F5 |
+| 上游调研与既有口径 | `docs/content-safety/01-research.md`；`docs/security/llm-safety-positions.md`；`docs/knowledge/02-candidates.md` C09；`report/assessment/kb-capability-checklist.md` F4/F5 |
 
 > 本文不含代码改动、不含实测数字与价格、不含新增外部 URL；「248 单测 + 33/33 e2e」为团队验收结论（含主理人后续补跑的 backend 契约对拍 10 项），本文未重新执行全量。

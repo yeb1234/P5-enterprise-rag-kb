@@ -15,12 +15,14 @@ from webapp.envfile import load_env
 
 load_env()
 
+DEEPSEEK_FLASH_MODEL = "deepseek-flash"
+
 DEFAULTS: dict[str, str] = {
     # LLM：deepseek（官方 API）| local（内网 LM Studio）| offline（离线占位，无密钥时的兜底）
     # 只保留这两条真实渠道 + 一个降级档：代理类网关（sensenova / discovery）已下线。
     "llm_provider": os.environ.get("WEBAPP_LLM_PROVIDER", "deepseek"),
     "deepseek_base_url": os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
-    "deepseek_model": os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"),
+    "deepseek_model": DEEPSEEK_FLASH_MODEL,
     "local_llm_base_url": os.environ.get("LOCAL_LLM_BASE_URL", "http://127.0.0.1:1234/v1"),
     "local_llm_model": os.environ.get("LOCAL_LLM_MODEL", "qwen2.5-coder-7b-instruct"),
     # 推理强度：DeepSeek 官方 chat 档不吐 reasoning；换成会吐的模型时可开低思考。
@@ -104,7 +106,7 @@ META: dict[str, dict] = {
     "deepseek_base_url": {"group": "模型", "type": "text",
                           "desc": "DeepSeek 官方端点（OpenAI 兼容），默认 https://api.deepseek.com。密钥走环境变量 DEEPSEEK_API_KEY，不落库"},
     "deepseek_model": {"group": "模型", "type": "text",
-                       "desc": "DeepSeek 官方模型 id，如 deepseek-flash（快）/ deepseek-v4-pro（强推理）"},
+                       "desc": "固定 deepseek-flash（V4.1-Flash，最便宜档）；禁止切 Pro / 其它模型"},
     "local_llm_base_url": {"group": "模型", "type": "text", "desc": "内网 LLM 端点（LM Studio 的 OpenAI 兼容接口）"},
     "local_llm_model": {"group": "模型", "type": "text", "desc": "内网 LLM 模型名"},
     "llm_thinking": {"group": "模型", "type": "enum",
@@ -256,6 +258,8 @@ def set_many(patch: dict) -> dict[str, str]:
             if k not in ALLOWED:
                 raise ValueError(f"未知配置项: {k}")
             sv = str(v)
+            if k == "deepseek_model" and sv.strip() != DEEPSEEK_FLASH_MODEL:
+                raise ValueError(f"deepseek_model 固定为 {DEEPSEEK_FLASH_MODEL}，禁止切 Pro / 其它模型")
             if k in ENUMS and sv not in ENUMS[k]:
                 raise ValueError(f"{k} 取值非法: {sv}")
             if k in RANGES:

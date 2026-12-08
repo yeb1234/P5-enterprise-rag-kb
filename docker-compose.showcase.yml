@@ -1,8 +1,11 @@
-# 两个演示页面一起跑：完整功能首页（8765） + 解析工作台（8767）。
+# P5 演示单元，宿主端口统一 1XX05：
+#   主站 / API 同源   12305
+#   API 直连          12705（同一 webapp 容器，/api 与 /api-docs 可直接调）
+#   解析工作台        12405
 #
 #   docker compose -f docker-compose.showcase.yml up -d --build
-#   首页      http://127.0.0.1:8765   完整功能（登录 / 文档 / 问答 / 评测 / badcase / 安全）
-#   解析工作台 http://127.0.0.1:8767   左侧分析 / 右侧入库 JSON / 参数可调 / LLM 路由快照
+#   主站      http://127.0.0.1:12305   完整功能（登录 / 文档 / 问答 / 评测 / badcase / 安全）
+#   解析工作台 http://127.0.0.1:12405   左侧分析 / 右侧入库 JSON / 参数可调 / LLM 路由快照
 #
 # 说明：
 # - 与项目根 docker-compose.yml 的 11 服务主干**互不影响**，这是独立的最小演示单元。
@@ -31,22 +34,24 @@ services:
     # /api/system/latency 只能看到单个 worker 的样本——这是刻意的取舍，不是 bug。
     command: python -m uvicorn webapp.main:app --host 0.0.0.0 --port 8765 --workers ${WEBAPP_WORKERS:-2}
     ports:
-      - "127.0.0.1:8765:8765"
+      - "127.0.0.1:12305:8765"
+      # 同一容器再暴露一个 API 直连口；前端仍走 12305 的相对 /api，
+      # 12705 只给外部集成 / 调试直接调 /api 与 /api-docs。
+      - "127.0.0.1:12705:8765"
     environment:
       # 主渠道：DeepSeek 官方 API。key 从项目根 .env 做变量替换后传入，不写进镜像。
-      # 空 key 时 get_llm() 会自动降级到离线占位，并在设置页标「未配置密钥」，不会 401 打穿问答。
+      # 空 key 时 get_llm() 只退到离线文本占位（不调用任何其它模型），设置页会标「未配置密钥」。
       WEBAPP_LLM_PROVIDER: ${WEBAPP_LLM_PROVIDER:-deepseek}
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
-      # 内网 LM Studio：设置页可一键切过去做离线对比
+      # 内网 LM Studio：仅做离线对比，不进入默认链路，也不会被自动选中
       LOCAL_LLM_BASE_URL: ${LOCAL_LLM_BASE_URL:-http://127.0.0.1:1234/v1}
       LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-qwen2.5-coder-7b-instruct}
-      # 旧网关：问答已不走这里。视觉默认也走官方，这一段只作回退端点。
-      # 注意能力边界：官方 deepseek-flash 支持图像理解，deepseek-v4-pro 不支持，别混用。
-      DISCOVERY_BASE_URL: ${DISCOVERY_BASE_URL:-https://discovery-api.intern-ai.org.cn/v1}
+      # 兼容旧脚本的变量名：统一指向官方 DeepSeek，不再回退第三方网关。
+      DISCOVERY_BASE_URL: ${DISCOVERY_BASE_URL:-https://api.deepseek.com}
       DISCOVERY_API_KEY: ${DISCOVERY_API_KEY:-}
-      DISCOVERY_MODEL: ${DISCOVERY_MODEL:-deepseek-v4.1-flash-1017}
+      DISCOVERY_MODEL: ${DISCOVERY_MODEL:-deepseek-flash}
       # 关思考：不关的话 reasoning 会把 max_tokens 吃光，content 为 null
       WEBAPP_LLM_THINKING: ${WEBAPP_LLM_THINKING:-disabled}
       # 向量：硅基流动 BGE-M3。必须与库内 chunk_embeddings 的 model 名对齐，
@@ -65,8 +70,8 @@ services:
       # 所以这里写死 host.docker.internal（Docker Desktop 在 Windows 上映射到宿主网卡）。
       WEBAPP_MINERU_URL: http://host.docker.internal:12800
       WEBAPP_MINERU_TIMEOUT: ${WEBAPP_MINERU_TIMEOUT:-180}
-      # 前端用 location.hostname + 8767 回退，这里仅作服务端可见的说明性配置
-      WEBAPP_SHOWCASE_URL: http://127.0.0.1:8767
+      # 前端用 location.hostname + 12405 回退，这里仅作服务端可见的说明性配置
+      WEBAPP_SHOWCASE_URL: http://127.0.0.1:12405
       # SQLite 已移除：必须连真 PostgreSQL（kb-infra 里的 kb-pg）。
       # 不能沿用 .env 里的 127.0.0.1 —— 容器里那个地址指向它自己。
       WEBAPP_DATABASE_URL: ${WEBAPP_DATABASE_URL_INTERNAL:-postgresql://kb_app:change_me@kb-pg:5432/kb}
@@ -115,11 +120,11 @@ services:
     image: kb-showcase:dev
     container_name: kb-showcase
     ports:
-      - "127.0.0.1:8767:8767"
+      - "127.0.0.1:12405:12405"
     environment:
       PARSING_OFFLINE: "1"
-      # A1 /api/health 的 links.main_site 会下发给前端；留空则回退到同主机名 + 8765
-      SHOWCASE_MAIN_SITE_URL: http://127.0.0.1:8765
+      # A1 /api/health 的 links.main_site 会下发给前端；留空则回退到同主机名 + 12305
+      SHOWCASE_MAIN_SITE_URL: http://127.0.0.1:12305
     restart: unless-stopped
 
   # 解析 worker：与 webapp 共用镜像与 kb-webapp-data 卷（必须读到同一份上传文件）。
@@ -204,8 +209,9 @@ services:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     image: kb-sandbox:dev
     container_name: kb-sandbox
-    ports:
-      - "127.0.0.1:8899:8899"
+    # 不映射宿主端口：只允许同一 Docker 网络内的 webapp 调 http://kb-sandbox:8899。
+    # 它没有鉴权，暴露到宿主/局域网等于开放远程执行口子。
+    # 需要调试时用 docker exec + curl localhost:8899，不要用 -p 8899:8899。
     environment:
       # docker SDK 默认读这个，写明是为了让读代码的人一眼看到信任边界在哪
       DOCKER_HOST: unix:///var/run/docker.sock

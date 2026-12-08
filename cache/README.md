@@ -91,7 +91,7 @@ kb:<sha256 of sorted parts>    parts =
 python -m pytest cache/tests -q
 
 # 运行时 API（需先起服务）
-python -m uvicorn webapp.main:app --port 8765
+python -m uvicorn webapp.main:app --port 12305
 #   admin / admin123 → 侧栏「缓存与恢复」→ 运行缓存演示 / 模拟重启 / 主动失效
 
 # 真·进程重启演练：隔离库启停两次，见 docs/cache-recovery/02-design.md §3

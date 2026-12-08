@@ -10,12 +10,10 @@
 #
 # 端口全部只绑 127.0.0.1：这些库不该直接暴露公网，应用应在同一网络内访问。
 #
-# 宿主端口可用环境变量覆盖，**默认仍是标准端口**：
-#   KB_PG_PORT / KB_REDIS_PORT / KB_MILVUS_PORT / KB_MILVUS_METRICS_PORT
-# 本机实测：5432 与 6379 已被其它项目的容器占用（siteyeb-pg / siteyeb-redis），
-# 所以本机用非默认端口起，不抢别人的端口也不停别人的容器：
-#   KB_PG_PORT=55432 KB_REDIS_PORT=56379 docker compose -f docker-compose.infra.yml up -d
-# 容器内部端口不变，应用配置只需改宿主侧连接串。
+# 宿主端口统一按 P5 的 1XX05 规则（项目号为 05）：
+#   12505 PostgreSQL / 12605 Redis；容器内部端口仍是 5432 / 6379。
+# 端口可用环境变量覆盖：KB_PG_PORT / KB_REDIS_PORT / KB_MILVUS_PORT / KB_MILVUS_METRICS_PORT。
+# 本机不要再用 5432 / 6379 抢别的项目端口；改宿主映射即可，容器内部端口不变。
 #
 # 镜像名同样可覆盖（国内网络拉不到 Docker Hub 时用镜像站）：
 #   KB_PG_IMAGE / KB_REDIS_IMAGE / KB_MILVUS_IMAGE / KB_ETCD_IMAGE / KB_MINIO_IMAGE
@@ -45,7 +43,7 @@ services:
       POSTGRES_DB: kb
       # 演示口令，生产必须换成密钥管理注入；不要写进仓库（本文件是示例）
     ports:
-      - "127.0.0.1:${KB_PG_PORT:-5432}:5432"
+      - "127.0.0.1:${KB_PG_PORT:-12505}:5432"
     volumes:
       # v2：从 alpine 镜像迁到 pgvector 镜像时的数据卷（dump/restore 迁入）。
       # v1（kb-infra_pgdata）保留为回滚快照，确认稳定后可删。
@@ -67,7 +65,7 @@ services:
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     ports:
-      - "127.0.0.1:${KB_REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${KB_REDIS_PORT:-12605}:6379"
     volumes:
       - redisdata:/data
     healthcheck:
@@ -97,8 +95,8 @@ services:
       NEO4J_server_memory_heap_max__size: 512m
       NEO4J_server_memory_pagecache_size: 128m
     ports:
-      - "127.0.0.1:${KB_NEO4J_BOLT_PORT:-7687}:7687"
-      - "127.0.0.1:${KB_NEO4J_HTTP_PORT:-7474}:7474"
+      - "127.0.0.1:${KB_NEO4J_BOLT_PORT:-17605}:7687"
+      - "127.0.0.1:${KB_NEO4J_HTTP_PORT:-17405}:7474"
     volumes:
       - graphdata:/data
     # 日志上限：infra compose 里的服务走 compose 自己的 logging 配置（与 run-demo.sh 无关）
@@ -188,8 +186,8 @@ services:
     volumes:
       - milvusdata:/var/lib/milvus
     ports:
-      - "127.0.0.1:${KB_MILVUS_PORT:-19530}:19530"
-      - "127.0.0.1:${KB_MILVUS_METRICS_PORT:-9091}:9091"
+      - "127.0.0.1:${KB_MILVUS_PORT:-19505}:19530"
+      - "127.0.0.1:${KB_MILVUS_METRICS_PORT:-19095}:9091"
     depends_on:
       etcd:
         condition: service_healthy

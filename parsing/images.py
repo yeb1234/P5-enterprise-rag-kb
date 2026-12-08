@@ -117,12 +117,11 @@ def image_to_text_facts(facts: dict[str, Any]) -> str:
 
 
 def vision_message(prompt: str, image_bytes: bytes, mime: str = "image/png",
-                   model: str = "deepseek-v4.1-flash-1017", *,
+                   model: str = "deepseek-flash", *,
                    low_thinking: bool = True, max_tokens: int = 1024) -> dict:
     """构造标准 OpenAI 兼容的传图请求体（可直接 POST 到 /chat/completions）。
 
-    2026-11-14 已用这个结构在 deepseek-v4.1-flash-1017 上跑通双图对照实测：
-    图 A/图 B 的数字、背景色与标签文字都被精确识别，两次回答不同。
+    固定使用官方 deepseek-flash（V4.1-Flash）做图像理解。
     low_thinking 注入 `thinking={"type":"disabled"}`：实测把 reasoning_tokens
     从 55 降到 0、耗时从 979ms 降到 467ms；换成别的供应商时置 False 即可。
     """

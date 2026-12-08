@@ -18,13 +18,13 @@ feat(queue): 全局队列可观测性与权限边界；修 system/busy 无鉴权
 - users 补 department 展示列（幂等迁移，种子 admin=平台运营），不参与权限判定
 - 修安全缺陷：/api/system/busy 此前无鉴权且返回 filename，未登录可探测；现需登录并对普通用户裁剪
 - selftest C07/C26 改为带 admin token（调用方式跟随鉴权变更，非放宽断言）
-- 文档 docs/queue-observability.md；测试 8 项；webapp 109 passed + 33/33 e2e
+- 文档 docs/architecture/queue-observability.md；测试 8 项；webapp 109 passed + 33/33 e2e
 
 ## 变更规模
 
 ```
 .workbuddy/memory/2026-11-15.md     |  28 +++++++
- docs/queue-observability.md         | 128 ++++++++++++++++++++++++++++++
+ docs/architecture/queue-observability.md         | 128 ++++++++++++++++++++++++++++++
  interview/index-standalone.html     |  22 +++++-
  interview/index.html                |  20 +++++
  showcase/static/app.js              | 131 ++++++++++++++++++++++++++++++-
@@ -45,7 +45,7 @@ feat(queue): 全局队列可观测性与权限边界；修 system/busy 无鉴权
 
 ```
 M	.workbuddy/memory/2026-11-15.md
-A	docs/queue-observability.md
+A	docs/architecture/queue-observability.md
 M	interview/index-standalone.html
 M	interview/index.html
 M	showcase/static/app.js

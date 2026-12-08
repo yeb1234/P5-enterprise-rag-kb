@@ -44,7 +44,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="极简 HTTP 压测器（标准库实现）",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("--url", default="http://127.0.0.1:8765", help="目标服务根地址")
+    p.add_argument("--url", default="http://127.0.0.1:12305", help="目标服务根地址")
     p.add_argument("--path", default="/api/docs", help="压测路径（含 query 亦可）")
     p.add_argument("--method", default="GET", help="HTTP 方法")
     p.add_argument("--body", default=None, help="请求体字符串（POST 用，可 JSON）")
@@ -225,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parts = urlsplit(args.url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        print(f"--url 非法：{args.url}（示例 http://127.0.0.1:8765）", file=sys.stderr)
+        print(f"--url 非法：{args.url}（示例 http://127.0.0.1:12305）", file=sys.stderr)
         return 2
     use_tls = parts.scheme == "https"
     host = parts.hostname

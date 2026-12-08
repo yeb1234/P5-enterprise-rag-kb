@@ -1,0 +1,39 @@
+{
+  "ok": true,
+  "shots": [
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\admin-390.png",
+    "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\safety-390.png"
+  ],
+  "views": [
+    {
+      "view": "admin",
+      "url": "http://127.0.0.1:8773/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [
+        "bc-table"
+      ],
+      "offenders": [],
+      "emptyStates": 2,
+      "visibleView": "view-admin",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\admin-390.png",
+      "consoleErrors": 1
+    },
+    {
+      "view": "safety",
+      "url": "http://127.0.0.1:8773/",
+      "viewWidth": 390,
+      "docScrollWidth": 390,
+      "docOverflowX": false,
+      "navScroll": 0,
+      "tableScroll": [],
+      "offenders": [],
+      "emptyStates": 4,
+      "visibleView": "view-safety",
+      "file": "C:\\FinalProjectYeb\\P5F 企业级知识库项目\\report\\ui\\g3\\safety-390.png",
+      "consoleErrors": 1
+    }
+  ]
+}

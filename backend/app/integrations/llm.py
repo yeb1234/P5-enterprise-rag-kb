@@ -1,9 +1,8 @@
-"""LLM Provider：外部 DeepSeek（OpenAI 兼容协议），不部署本地模型。
+"""LLM Provider：外部 DeepSeek 官方（OpenAI 兼容协议），不部署本地模型。
 
-用户口中的 "deepseek v4.1 flash" 对应官方文档里的 model id `deepseek-flash`
-(V4.1-Flash-1017)；需要更强推理可切 `deepseek-v4-pro`。模型名放在 .env，
-供应商改名时不用改代码。API Key 缺失时降级为「只返回检索片段」，
-保证骨架在没有外网、没有密钥的机器上也能完整跑通主链路。
+用户要求固定 DeepSeek V4.1-Flash（官方 model id `deepseek-flash`），
+并强制关闭 thinking；不允许切 `deepseek-v4-pro` 或任何其它模型。
+API Key 缺失时直接报错，不静默降级到别的模型。
 """
 from __future__ import annotations
 
@@ -15,6 +14,9 @@ from typing import Protocol, runtime_checkable
 import httpx
 
 from app.core.config import settings
+
+DEEPSEEK_FLASH_MODEL = "deepseek-flash"
+DEEPSEEK_OFFICIAL_BASE_URL = "https://api.deepseek.com"
 
 RAG_SYSTEM_PROMPT = """你是企业内部知识库助手。严格遵循：
 1. 只依据提供的【资料片段】作答，不得使用片段之外的知识或猜测。
@@ -63,8 +65,9 @@ class LLMClient(Protocol):
 
 class DeepSeekClient:
     def __init__(self):
-        self.model_name = settings.DEEPSEEK_MODEL
-        self.base_url = settings.DEEPSEEK_BASE_URL.rstrip("/")
+        # 固定官方端点 + Flash；不读取可变的模型配置，避免误切 Pro。
+        self.model_name = DEEPSEEK_FLASH_MODEL
+        self.base_url = DEEPSEEK_OFFICIAL_BASE_URL
         self.headers = {
             "Authorization": f"Bearer {settings.DEEPSEEK_API_KEY}",
             "Content-Type": "application/json",
@@ -77,9 +80,8 @@ class DeepSeekClient:
             "temperature": temperature,
             "stream": stream,
         }
-        # V4 系列默认开启 thinking；检索问答要的是低延迟，显式关闭
-        if settings.DEEPSEEK_THINKING == "disabled":
-            payload["thinking"] = {"type": "disabled"}
+        # 官方 V4 默认开 thinking 且 effort=high；这里无条件显式关闭。
+        payload["thinking"] = {"type": "disabled"}
         return payload
 
     def chat(self, messages: list[dict], temperature: float = 0.2) -> str:

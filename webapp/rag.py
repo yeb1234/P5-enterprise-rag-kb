@@ -30,7 +30,7 @@ ANALYZE_SIM_SECONDS = 1.8
 
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 80
-# 检索默认参数：CmedqaRetrieval（200 题）收敛结果，明细见 docs/retrieval-param-convergence.md
+# 检索默认参数：CmedqaRetrieval（200 题）收敛结果，明细见 report/evaluation/retrieval-param-convergence.md
 # TOP_K=5：hit@k 曲线的拐点（hit@4 0.810 → hit@5 0.830 → hit@10 0.875），
 #          后 5 条只多 4.5pt 命中，却让进 prompt 的上下文翻倍。
 #           生成侧实测 top5 与 top10 正确率同为 1.000，说明多给没有收益。
@@ -42,7 +42,7 @@ RERANK_DEPTH = 20
 # ADAPTIVE_RERANK_MARGIN：向量第一名「领先第二名多少」就跳过 rerank（0 = 关闭，永不跳过）。
 # rerank 是检索链路上最贵的一步（外部端点，20 条约 440ms，实测占暖相 83%），但它的价值
 # 不均匀：向量排序已经分得很开时，重排只能在候选内微调，几乎改不动结果；挤成一团时才值钱。
-# 0.05 来自 200 题实测（3000 与 12000 池各一轮，明细见 docs/retrieval-param-convergence.md §2.5）：
+# 0.05 来自 200 题实测（3000 与 12000 池各一轮，明细见 report/evaluation/retrieval-param-convergence.md §2.5）：
 #   3000 池 跳过 29% → nDCG −0.12pt、R@5 −0.62pt、R@1 +0.75pt、均值 821→616ms
 #   12000 池 跳过 24% → nDCG −0.16pt、R@5 −0.42pt、R@1 +0.25pt
 # 选「相对间距」而不是「绝对相似度」（如 s1≥0.72）：后者在小池上省得更多（−44%），

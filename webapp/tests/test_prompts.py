@@ -1,7 +1,7 @@
 """提示词模板与配置清单的契约测试。
 
 不连库：只验「常量齐不齐、渲染会不会误伤 JSON 花括号、schema 覆盖全不全」。
-落库、发布、回滚这些要走 PG 的行为放在实库验证里做（见 docs/settings-and-prompts.md）。
+落库、发布、回滚这些要走 PG 的行为放在实库验证里做（见 docs/retrieval/settings-and-prompts.md）。
 """
 from __future__ import annotations
 

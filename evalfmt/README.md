@@ -31,7 +31,7 @@ python -m evalfmt.run_eval --mode vector --answer on
 4. 上传 → 等解析 → 检索 → 生成 → 算分；
 5. 写 `evalfmt/out/report_<mode>-<ret|ans>.md` 与 `.json`。
 
-加 `--cleanup` 会顺手删掉上传文件并 DROP schema。`--base http://127.0.0.1:8765` 可直接打已有实例（此时不建 schema、不算保真率）。
+加 `--cleanup` 会顺手删掉上传文件并 DROP schema。`--base http://127.0.0.1:12305` 可直接打已有实例（此时不建 schema、不算保真率）。
 
 为什么每次重建 schema：演示库里已有 80 多份历史文档，混在一起算召回率**不可复现**。同一套题两次跑出不同数字，那不是指标是噪声。
 

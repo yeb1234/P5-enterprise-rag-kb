@@ -26,7 +26,7 @@ import time
 import urllib.parse
 import urllib.request
 
-BASE = os.environ.get("WEBAPP_BASE", "http://127.0.0.1:8765").rstrip("/")
+BASE = os.environ.get("WEBAPP_BASE", "http://127.0.0.1:12305").rstrip("/")
 LF = os.environ.get("LANGFUSE_HOST", "http://127.0.0.1:1275").rstrip("/")
 PK = os.environ.get("LANGFUSE_PUBLIC_KEY", "")
 SK = os.environ.get("LANGFUSE_SECRET_KEY", "")

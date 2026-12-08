@@ -17,14 +17,14 @@ feat(hardening): 多用户网关加固五项 + 腾讯云指导页
 - security.client_ip + TRUSTED_PROXY_IPS：只有直连对端可信才采信 X-Forwarded-For 最左值，伪造头换不了限流桶
 - check_budget(user_id=)：budgets(scope=user) 优先、回退 global；问答入口 policy=block 且本人超支 → SSE 首事件拒绝 + 审计，A 超支不影响 B
 - 新增 RATE_LIMIT_IP_EXCEEDED 专用码；前端区分「账号被限流」与「网络出口请求过多」
-- 文档 docs/multi-user-hardening.md（四层分工 + 五项实测）与 docs/showcase/tencent-cloud-guide.html（三处限流分工 / 分层加固 / 费用估算 / 与阿里云对比）
+- 文档 docs/architecture/multi-user-hardening.md（四层分工 + 五项实测）与 docs/showcase/tencent-cloud-guide.html（三处限流分工 / 分层加固 / 费用估算 / 与阿里云对比）
 - README 口径纠偏：四维限流 → 三维业务配额 + IP 接入层防刷；租户 → 部门/单组织
 - 验证：292 单测（webapp 127）、33/33 e2e、容器内实测 413/429/503/预算隔离
 
 ## 变更规模
 
 ```
-docs/multi-user-hardening.md           | 146 +++++++++++
+docs/architecture/multi-user-hardening.md           | 146 +++++++++++
  docs/showcase/tencent-cloud-guide.html | 335 +++++++++++++++++++++++++
  interview/index-standalone.html        |   2 +
  webapp/README.md                       |  10 +-
@@ -45,7 +45,7 @@ docs/multi-user-hardening.md           | 146 +++++++++++
 <details><summary>文件清单</summary>
 
 ```
-A	docs/multi-user-hardening.md
+A	docs/architecture/multi-user-hardening.md
 A	docs/showcase/tencent-cloud-guide.html
 M	interview/index-standalone.html
 M	webapp/README.md

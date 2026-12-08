@@ -1,11 +1,11 @@
 # webapp · 单进程完整切片
 
 **定位**：一个零构建、可直接打开界面的完整功能切片——离线档可跑，默认已接真实外部模型
-（生成走 Intern-AI Discovery 网关的 DeepSeek，嵌入与重排走硅基流动 BGE 系列），
-限流/故障时自动降级并留痕。它承担「单机可演示 + 端到端可回归」的角色，
+（生成固定走 DeepSeek 官方 `deepseek-flash`，嵌入与重排走硅基流动 BGE 系列），
+限流/故障时保留文本兜底并留痕，不会切换到 Pro 或其它模型。它承担「单机可演示 + 端到端可回归」的角色，
 契约与 `docs/next-version-messaging-and-plugins.md` 一致；与 `backend/` 服务端共用数据库与接口语义。
 
-> 真实外部模型下的完整评估实测见 **`docs/evaluation-report.md`**
+> 真实外部模型下的完整评估实测见 **`report/evaluation/evaluation-report.md`**
 > （事实源 `webapp/out/eval_report.json`，五套回归全绿）。
 
 | 演示切片 | 生产架构（backend 服务端 / v0.2 方案） |
@@ -24,21 +24,20 @@
 > 是 2026-11-15 的架构变更——理由与代价见 `docs/production/01-data-migration.md` §12。
 
 ```bash
-# 1) 起 PostgreSQL（本机 5432 若被占用，用 KB_PG_PORT 换端口）
-KB_PG_PORT=55432 docker compose -f docker-compose.infra.yml up -d postgres
+# 1) 起 PostgreSQL（P5 宿主端口 12505；容器内仍是 5432）
+docker compose -f docker-compose.infra.yml up -d postgres
 
 # 2) 装依赖（多了 psycopg）
 python -m pip install fastapi uvicorn python-multipart "psycopg[binary]"
 
 # 3) 起服务。DSN 解析顺序：环境变量 → 项目根 .env → 标准 5432 默认值
-#    本机（5432 被别的项目占用）把下面这行写进 .env 即可，不必每次 export：
-#      WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:55432/kb
-python -m uvicorn webapp.main:app --host 127.0.0.1 --port 8765
+#    P5 本机已在 .env 写 WEBAPP_DATABASE_URL=postgresql://…@127.0.0.1:12505/kb
+python -m uvicorn webapp.main:app --host 127.0.0.1 --port 12305
 ```
 
-浏览器打开 `http://127.0.0.1:8765`。首次启动会用 `scripts/pg_init.sql` 建表并种入演示数据
+浏览器打开 `http://127.0.0.1:12305`。首次启动会用 `scripts/pg_init.sql` 建表并种入演示数据
 （幂等，重启不会重复插）。
-想**一键看到含管理后台的全貌**，直接打开 `http://127.0.0.1:8765/?demo=admin`（自动登录演示管理员，
+想**一键看到含管理后台的全貌**，直接打开 `http://127.0.0.1:12305/?demo=admin`（自动登录演示管理员，
 仅本地演示切片使用，生产环境必须移除该分支）。
 
 | 账号 | 口令 | 能看到什么 |
@@ -47,11 +46,11 @@ python -m uvicorn webapp.main:app --host 127.0.0.1 --port 8765
 | 自行注册 | 自定 | 文档管理、流式问答、badcase **采集**（看不到管理后台） |
 
 自测：`python webapp/selftest.py`（33 项端到端检查，报告写 `webapp/out/selftest_report.json`）。
-API 文档：`http://127.0.0.1:8765/api-docs`（共 36 条 API，含 12 条 `/api/evaltest/*`）。
+API 文档：`http://127.0.0.1:12705/api-docs`（共 36 条 API，含 12 条 `/api/evaltest/*`）。
 
 > **外观**：顶栏可切换中文 / English、6 套主题色、浅色 / 深色模式，三者独立持久化、刷新保留。
 > **评估测试子页**：评估配置、运行记录、指标、日志追踪、按项目/部门/调用维度统计 token 与成本、
-> 预算上限与超限处理、限流配额与插件边界；规则与验收标准见 `docs/enterprise-readiness.md`。
+> 预算上限与超限处理、限流配额与插件边界；规则与验收标准见 `report/assessment/enterprise-readiness.md`。
 
 ---
 
@@ -103,7 +102,7 @@ API 文档：`http://127.0.0.1:8765/api-docs`（共 36 条 API，含 12 条 `/ap
 **国际化与主题**：`static/i18n.js`（中文原文即 key 的 632 条字典 + DOM 自动扫描 + MutationObserver，
 切换无刷新、可逆、表单提交值不变）× `static/theme.js`（6 套主题色与明/暗模式正交、三份独立
 localStorage、head 同步防闪烁）× `static/style.css`（CSS 变量分层、暗色高对比状态色、响应式与
-`focus-visible` / `prefers-reduced-motion`）。详见 `docs/enterprise-readiness.md` §7。
+`focus-visible` / `prefers-reduced-motion`）。详见 `report/assessment/enterprise-readiness.md` §7。
 
 **故意没加的入口**（列出来本身就是谈资，避免把导航做成空壳）：
 
@@ -125,13 +124,18 @@ localStorage、head 同步防闪烁）× `static/style.css`（CSS 变量分层�
 `LocalEmbeddingProvider` 保留为兼容别名）。**切换由「模型设置」页写入
 PostgreSQL 的 `app_settings`，即时生效、无需重启**，不动检索 / 权限 / 评测逻辑。
 
-**当前默认（真实外部模型全链路，2026-11-11 实测）**：
+**当前默认（只走 DeepSeek 官方 Flash）**：
 
 | 组件 | 档位 | 模型 | 端点 |
 |---|---|---|---|
-| 生成 | `discovery` | `deepseek-v4.1-flash-1017` | Intern-AI Discovery 网关 |
+| 生成 | `deepseek` | `deepseek-flash`（V4.1-Flash，固定） | `https://api.deepseek.com` |
 | 嵌入 | `external` | `BAAI/bge-m3`（1024 维 / 435 ms） | 硅基流动 `/v1/embeddings` |
 | 重排 | `external` | `BAAI/bge-reranker-v2-m3`（205 ms） | 硅基流动 `/v1/rerank` |
+
+生成模型是**硬固定**：`providers.get_llm()` 固定官方端点、`deepseek-flash` 和
+`thinking={"type":"disabled"}`；`settings.set_many()` 拒绝写入 `deepseek-v4-pro` 或其它模型。
+不存在切 Pro、切其它模型或自动换模型的运行路径。密钥只在 `.env` 的
+`DEEPSEEK_API_KEY`，不落库、不下发前端。
 
 嵌入与重排共用同一账号同一把 key。**配置命名空间已隔离**：provider 开关一律用
 `WEBAPP_` 前缀（`WEBAPP_LLM_PROVIDER` / `WEBAPP_EMBEDDING_PROVIDER` / `WEBAPP_RERANK_PROVIDER`）——
@@ -140,18 +144,10 @@ PostgreSQL 的 `app_settings`，即时生效、无需重启**，不动检索 / �
 `settings.effective_embedding()` 是「端点 / 模型 / key / **缓存命名空间**」唯一事实源：
 `cache_key` 带 provider + 模型名，切模型不会复用旧向量（否则维度不一致时余弦会静默归零）。
 
-- **LLM 四选一**：外部 A（Sensenova 代理 DeepSeek）/ 外部 B（Intern-AI Discovery 网关，同 key 多模型）/
-  本地 LM Studio（`http://127.0.0.1:1234/v1`）/ 离线占位。外部密钥只在 `.env`，
-  不落库、不下发前端；两个外部供应商互为备份（一家限流就切另一家）。
-- **Discovery 网关实测（同一 RAG 上下文、`max_tokens=512`）**：
-  `minimax-m3` 1.3s（无 reasoning，最快）/ `kimi-k2.6` 2.9s / `glm-5.3` 6.5s /
-  `deepseek-v4.1-flash-1017` 9.6s（会先推理，冷启动可达 13–58s，热态 0.5s）/
-  `deepseek-v4-flash-0731` 22.7s / `qwen3.8-27b` 32s / `intern-s2` 40.7s 且正文为空（token 全给 thinking）。
-  **注意**：`deepseek-v4.1-flash-1017` 是推理模型，`max_tokens` 给小了（如 24）正文会是空的——
-  连接测试因此改为 256 并在响应里标注 `reasoning_only`。另外该网关延迟抖动很大
-  （同一问题实测 12s / 15s / 63.5s），演示建议用 `minimax-m3`；
-  但 `minimax-m3` 会把思考内联成 `<mm:think>…</mm:think>` 塞进 content，
-  已加流式过滤器剥掉（跨 chunk 切分的标签也能处理），否则用户会看到一堆英文思考。
+- **LLM**：官方 DeepSeek（固定 `deepseek-flash` + 低思考）/ 本地 LM Studio（仅做离线对比）/
+  离线占位（仅无 key 时兜底，不是另一个模型）。不再保留 Sensenova / Discovery 等外部网关。
+- **官方 Flash 口径**：默认 thinking 是开且 effort=high，连接测试和真实流式都必须显式发
+  `thinking={"type":"disabled"}`；只发布尔 `reasoning` 无效，也不使用 `reasoning_effort`。
 - **本地模型实测（同一 RAG 问题、同一上下文）**：
   `qwen/qwen3-vl-8b`（Q4_K_M，8B）可用，36.5s / 131 chunks、答案带「参考 1 · wifi.txt」引用；
   `qwen2.5-coder-7b-instruct` 11.9–15.2s / 74–102 chunks，**快约 2.5 倍**，演示首选。
@@ -175,7 +171,7 @@ PostgreSQL 的 `app_settings`，即时生效、无需重启**，不动检索 / �
   仅误含关键词的干扰文档 0.0160 被压到末位（同一 query 下 LLM 打分为 9.0 / 2.0，区分度明显更弱）；
   空 key 与错误 key 均返回 `None` 走跳过，不抛错。密钥只读 `.env` 的 `RERANK_API_KEY`
   （嵌入可用 `WEBAPP_EMBEDDING_API_KEY` 单独指定），不落库、不下发前端。
-  **本轮真实配置复测**（见 `docs/evaluation-report.md`）：真相关 0.9686 / 关键词干扰 0.0168 /
+  **本轮真实配置复测**（见 `report/evaluation/evaluation-report.md`）：真相关 0.9686 / 关键词干扰 0.0168 /
   无关 0.0009，`rerank=applied:external`，区分度明显优于单用余弦（0.7296 vs 0.6023）。
 - **提示词缓存（DeepSeek Context Caching）**：缓存是**前缀匹配**——从第 0 个 token 起
   逐字相同才命中，按 64 token 块对齐。所以 `_messages()` 排成「稳定 system → 参考内容 →
@@ -228,7 +224,7 @@ PostgreSQL 的 `app_settings`，即时生效、无需重启**，不动检索 / �
 
 **测试**：
 
-- `webapp/selftest.py`：33 项端到端（真实 Discovery LLM + 硅基流动嵌入/重排下运行，限流走降级仍全绿）；
+- `webapp/selftest.py`：33 项端到端（真实 DeepSeek 官方 `deepseek-flash` + 硅基流动嵌入/重排下运行，限流走文本兜底仍全绿）；
 - `webapp/eval_report.py`：可复跑的真实链路评估采集，结构化事实源写 `webapp/out/eval_report.json`；
 - `webapp/tests/`（pytest，隔离库 + 强制离线）：覆盖适配层、429 重试、LLM 选择、设置持久化、
   检索为空 / 嵌入不可用 / 模型报错三种降级、rerank 跳过、续传连续、chat 路由、鉴权、badcase 闭环，
@@ -264,7 +260,7 @@ PostgreSQL 的 `app_settings`，即时生效、无需重启**，不动检索 / �
 
 | 插件方案条目 | 本切片状态 |
 |---|---|
-| 可观测（OTel / Langfuse 等价） | **已落地**：Langfuse 自托管 **v4（4.88.0）**（`127.0.0.1:1275`），问答 / 检索 / 生成 / 上传 / 解析全链路 trace，父子 observation 可下钻；v4 为 observations-first 模型，trace 抬头由 root span 承担；默认只记元数据不记正文（`LANGFUSE_PAYLOADS=0`）。见 `docs/observability-langfuse.md` |
+| 可观测（OTel / Langfuse 等价） | **已落地**：Langfuse 自托管 **v4（4.88.0）**（`127.0.0.1:12795`），问答 / 检索 / 生成 / 上传 / 解析全链路 trace，父子 observation 可下钻；v4 为 observations-first 模型，trace 抬头由 root span 承担；默认只记元数据不记正文（`LANGFUSE_PAYLOADS=0`）。见 `docs/observability-langfuse.md` |
 | 评测 CI 闸门 | **数据侧落地**：badcase 采集闭环 + 完成度看板；闸门接入 CI 仍未做，占位结果仍 `comparable=false` |
 | 缓存与配额治理 | **演示级**：并发上限（配额）与 department 无关（切片单组织）；缓存跨部门串用的治理仍是 P1 设计 |
 | Embedding | **已落地三档**：`offline` / `local`（LM Studio Bge M3）/ `external`（硅基流动 `BAAI/bge-m3`，当前默认）；1024 维，hybrid 检索排序；向量缓存 `chunk_embeddings` 按 provider + 模型隔离 |
@@ -297,10 +293,10 @@ SSE 携带来源 + 落库 + `/sources`/`/conversations`/`/history` 三个回放�
 external 嵌入与缓存命名空间隔离，**以及本轮新增 10 项**：表结构/只读接口/写接口 403/
 成本规则/用量范围隔离/预算 block 拒绝/离线运行留痕/429 响应头与台账/静态资源/完成率钳制）。
 
-**回归快照**（2026-11-12，规则与验收标准详见 `docs/enterprise-readiness.md`）：
+**回归快照**（2026-11-12，规则与验收标准详见 `report/assessment/enterprise-readiness.md`）：
 webapp pytest 51 / 51 · webapp e2e 33 / 33 `DEMO_READY` · demo 16 / 16
 （`run_id=RUN-095a2a4a40c6` 未变） · eval unittest 14 OK · evalbench unittest 16 OK ·
 backend pytest 16 / 16 · `node --check` 三个 JS 文件全通过。
 
-> 历史快照（2026-11-11，真实外部配置下）见 `docs/evaluation-report.md`。
+> 历史快照（2026-11-11，真实外部配置下）见 `report/evaluation/evaluation-report.md`。
 真实端点冒烟见 `webapp/live_smoke.py`（429 容忍）。

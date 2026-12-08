@@ -1,7 +1,7 @@
 """LLM / Embedding / Rerank 提供者（适配器 seam）。
 
-- 离线实现是默认兜底，零依赖、零网络；
-- 外部实现走 OpenAI 兼容端点（Sensenova 代理 DeepSeek V4.1 Flash）；
+- 离线实现仅在没有密钥时兜底，零依赖、零网络；
+- DeepSeek 官方固定走 `deepseek-flash` + `thinking=disabled`，不切 Pro / 其它模型；
 - 本地实现走 LM Studio（OpenAI 兼容 /v1），支持本地 LLM、Bge M3 嵌入；
 - 选择由 `webapp.settings` 决定（可在「模型设置」页切换，即时生效），不碰检索/权限/评测逻辑。
 
@@ -29,6 +29,10 @@ from webapp.envfile import load_env
 load_env()
 
 log = logging.getLogger(__name__)
+
+# 固定档位：用户要求官方最便宜的 V4.1-Flash，且不允许切 Pro / 其它模型。
+DEEPSEEK_FLASH_MODEL = "deepseek-flash"
+DEEPSEEK_OFFICIAL_BASE_URL = "https://api.deepseek.com"
 
 
 def _tokenize(text: str) -> list[str]:
@@ -534,14 +538,13 @@ class OpenAILikeLLMProvider(LLMProvider):
                         obj = json.loads(payload)
                     except Exception:
                         continue
-                    # 有的网关（如 Intern-AI Discovery）会在结尾发 choices: [] 的纯 usage 块，
-                    # 直接取 [0] 会 IndexError，把正常回答误判成 model_error。
-                    # 这个块正是缓存命中率的唯一来源，不能丢。
+                    # 官方 DeepSeek 可能把 usage 挂在最后一个带 choices 的块上；
+                    # 不能只在 choices=[] 时读，否则流式用量永远为空、成本统计失真。
+                    u = obj.get("usage")
+                    if u and usage_sink is not None:
+                        usage_sink.update(parse_usage(u))
                     choices = obj.get("choices") or []
                     if not choices:
-                        u = obj.get("usage")
-                        if u and usage_sink is not None:
-                            usage_sink.update(parse_usage(u))
                         continue
                     delta = choices[0].get("delta") or {}
                     content = delta.get("content")
@@ -573,7 +576,8 @@ class OpenAILikeLLMProvider(LLMProvider):
             raise RuntimeError(f"LLM complete HTTP {status}: {str(data)[:200]}")
         choices = data.get("choices") or [{}]
         msg = choices[0].get("message", {})
-        return msg.get("content") or msg.get("reasoning_content") or ""
+        # 只取正文。即使上游误开了思考，也绝不把 reasoning_content 当答案回给用户。
+        return msg.get("content") or ""
 
 
 # --------------------------------------------------------------------------
@@ -662,17 +666,25 @@ def get_llm(cfg: dict | None = None) -> LLMProvider:
             # 设置页会显示「未配置密钥」，看得到但不炸。
             log.warning("llm_provider=deepseek 但 DEEPSEEK_API_KEY 未配置，降级为离线占位")
             return OfflineLLMProvider()
+        configured = cfg.get("deepseek_model") or os.environ.get("DEEPSEEK_MODEL", DEEPSEEK_FLASH_MODEL)
+        if configured != DEEPSEEK_FLASH_MODEL:
+            log.warning("deepseek_model=%s 被固定为 %s，禁止切 Pro / 其它模型",
+                        configured, DEEPSEEK_FLASH_MODEL)
+        # 官方端点 + 固定 Flash + 强制关思考：三条都是硬约束，不读可变的模型/档位配置。
         return OpenAILikeLLMProvider(
-            cfg.get("deepseek_base_url") or os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+            DEEPSEEK_OFFICIAL_BASE_URL,
             api_key,
-            cfg.get("deepseek_model") or os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"),
-            thinking_disabled=low_thinking,
+            DEEPSEEK_FLASH_MODEL,
+            thinking_disabled=True,
         )
     return OfflineLLMProvider()
 
 
 def get_thinking_mode(cfg: dict | None = None) -> str:
     """给设置页 / SSE meta 展示的档位标签，不改动 get_model_label() 的返回值。"""
+    cfg = cfg or settings.get_all()
+    if cfg.get("llm_provider") == "deepseek":
+        return "低思考 · 快速"
     return "低思考 · 快速" if settings.thinking_disabled(cfg) else "完整推理"
 
 
@@ -682,10 +694,9 @@ def get_model_label(cfg: dict | None = None) -> str:
     if kind == "local":
         return "local:" + cfg.get("local_llm_model", "")
     if kind == "deepseek":
-        model = cfg.get("deepseek_model") or os.environ.get("DEEPSEEK_MODEL", "deepseek-flash")
         if not os.environ.get("DEEPSEEK_API_KEY", ""):
-            return f"deepseek:{model}(未配置密钥，降级离线)"
-        return "deepseek:" + model
+            return f"deepseek:{DEEPSEEK_FLASH_MODEL}(未配置密钥，降级离线)"
+        return "deepseek:" + DEEPSEEK_FLASH_MODEL
     return "offline-stub"
 
 

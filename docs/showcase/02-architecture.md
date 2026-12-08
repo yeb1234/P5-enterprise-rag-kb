@@ -167,7 +167,7 @@ flowchart TB
 | `parsing/server.py` / `Dockerfile.parse` | 保持 Docker 独立解析服务；showcase 同进程 import 包而非转发它 |
 | `parsing/strategies/ocr_api.py` 的 `_call()` / `contract()` | 收费服务未开通，契约保持 `__TBC__`，本轮不填充 |
 | `eval/` / `demo/` | 冻结区；`__TBC__` / `NOT_COMPARABLE` / `run_id=RUN-095a2a4a40c6` 不变 |
-| `.env` 的 `DISCOVERY_API_KEY` 等 / `docs/CHANGELOG.md` | 密钥只读取存在性，值不落库不回传；历史日志不回改 |
+| `.env` 的 `DISCOVERY_API_KEY` 等 / `docs/archive/CHANGELOG.md` | 密钥只读取存在性，值不落库不回传；历史日志不回改 |
 
 ## 4. 接口契约
 
@@ -444,6 +444,6 @@ flowchart TB
 | `docs/showcase/` | 目录已存在（承载 `01-scope.md`） | 本轮新增本文件，不改动 `01-scope.md` |
 | `parsing/` / `guardrails/` / `cache/` / `knowledge/` | 只读引用 | 事实引用与依赖方向说明，零写入 |
 | `webapp/` / `backend/` / `parsing/server.py` / `interview/index.html` | 明确不动 | 保持既有行为 |
-| `eval/` / `demo/` / `.env` / `docs/CHANGELOG.md` | 冻结 / 明确不动 | 冻结对象与密钥纪律 |
+| `eval/` / `demo/` / `.env` / `docs/archive/CHANGELOG.md` | 冻结 / 明确不动 | 冻结对象与密钥纪律 |
 
 **给 Phase 2 的必填项**（本文件不代填，避免编造默认值）：`chunk_size_chars` / `chunk_overlap_chars` 默认值、`PAGE_REF` / `CELLS_REF`、难度权重 `w_i`、`θ_enter` / `θ_exit` / `k`、Pro 档模型 id 与单价、页数上限、`as_of` 默认取值策略（全部在 `01-scope.md` §4.3 数字纪律下回填）。**强约束**：① 依赖方向单向（§1.2）；② `run_id` 与 `created_at` 确定性口径（§5.3 / §7）；③ `RouteSnapshot` 占位规则（§6.3）；④ manifest 双向摘要互引（§6.4）；⑤ `ocr_api` 未接通时不得静默（§4.3 / A4）；⑥ 复杂档视觉结果必须标「回放」（§8.2 K1）。

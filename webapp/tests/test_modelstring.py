@@ -1,6 +1,6 @@
 """型号字符串处理单测。
 
-对应用例全部来自 `docs/model-recall-convergence.md` 的实测样本，
+对应用例全部来自 `report/evaluation/model-recall-convergence.md` 的实测样本，
 不是凭空构造的边界。
 """
 from __future__ import annotations
