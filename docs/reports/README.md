@@ -45,7 +45,7 @@
 |---|---|---|
 | [`verification/retrieval-routes-verification.md`](verification/retrieval-routes-verification.md) | 2026-11 | 5 份自造制造业语料走完上传→建图→建 Wiki→四路，vector 6/6、graph 3/6、wiki 3/6、fusion 5/6；两条弱路是可解释边界 |
 | [`verification/structure-reorg-2026-12-08.md`](verification/structure-reorg-2026-12-08.md) | 2026-12-08 | 根目录 31 → 7 个交付层；670 passed、三套 compose 可解析、四个镜像构建成功、12305/12705/12405 均 200、文档 194 条相对链接 0 断链 |
-| [`verification/full-check-2026-12-14.md`](verification/full-check-2026-12-14.md) | 2026-12-14 | 三层结构与三视图合入后全量复核：681 passed / 48.5s、5 套 compose 通过、8 个入口 200、5 题抽测 5/5、197 条链接 0 断链；修掉 README 启动命令失效等 4 处文档错误，并记下 196 份文档里 127 份是测试残留 |
+| [`verification/full-check-2026-12-14.md`](verification/full-check-2026-12-14.md) | 2026-12-14 | 三层结构与三视图合入后全量复核：681 passed / 48.5s、5 套 compose 通过、8 个入口 200、5 题抽测 5/5、200 条链接 0 断链；修掉 README 启动命令失效等 4 处文档错误，并记下 196 份文档里 127 份是测试残留 |
 
 ## 五、就绪与能力评估
 

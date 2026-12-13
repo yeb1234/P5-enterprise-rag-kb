@@ -1,6 +1,6 @@
 # 全量检查与小样本抽测（2026-12-14）
 
-> 一句话：三层结构 + 三视图/部门权限这批改动，代码、测试、容器、文档四项全量过了一遍；**681 用例全过、197 条文档链接 0 断链、5 题抽测 5/5**，顺手修掉 4 处「新人照 README 跑不起来」的文档错误。
+> 一句话：三层结构 + 三视图/部门权限这批改动，代码、测试、容器、文档四项全量过了一遍；**681 用例全过、200 条文档链接 0 断链、5 题抽测 5/5**，顺手修掉 4 处「新人照 README 跑不起来」的文档错误。
 > 这次不做全量评测：只按 5 题抽测确认真实链路没断，参数扫描仍以 [`../model-eval-qwen4-a3b.md`](../model-eval-qwen4-a3b.md) 为准。
 
 ## 一、检查口径
@@ -112,7 +112,7 @@ python scripts/probe_kg_sample.py --json runtime/work/sample.json
 
 ## 七、文档
 
-- 相对链接：**197 条，0 断链**（`runtime/work/check_doc_links.py`）。
+- 相对链接：**200 条，0 断链**（`runtime/work/check_doc_links.py`）。
 - 路径改写：49 篇 / 858 处（见第二节第 4 条）。
 - 行尾：60 篇在历史 PowerShell 写入中混进了 CRLF，已按索引状态归一为 LF（另有 7 篇索引本身是 CRLF，保留原样），避免整文件假 diff。
 - 索引：`reports/README.md` 补本报告一行；`docs/README.md` 的 `architecture/` 篇数与新增文档同步。
