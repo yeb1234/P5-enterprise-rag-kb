@@ -13,7 +13,7 @@
 
 **环境与方法**：Windows / Git Bash / Python 3.13；`PARSING_OFFLINE=1`；`fastapi.testclient.TestClient(app, raise_server_exceptions=False)` 逐条打点；静态面用 `node --check`、`html.parser.HTMLParser`、正则、`ffprobe`、`ffmpeg` 抽帧 + 图像查看；回归用 `pytest`。**未发起任何真实外部 LLM / OCR / 视觉 API 调用**；`webapp` 自测显式设 `WEBAPP_LLM_PROVIDER=offline`、`WEBAPP_EMBEDDING_PROVIDER=offline`、`WEBAPP_RERANK_PROVIDER=off`。
 
-**主理人基线（仅记录，不当作本轮结论）**：`PARSING_OFFLINE=1 python showcase/verify_integration.py` → 31/31 `INTEGRATION_READY`；`python -m pytest showcase/tests -q` → 12 passed；各包原基线 248 项。本报告不重跑这些断言，只做其未覆盖的边界与错误路径。
+**主理人基线（仅记录，不当作本轮结论）**：`PARSING_OFFLINE=1 python showcase/verify_integration.py` → 31/31 `INTEGRATION_READY`；`python -m pytest delivery/showcase/tests -q` → 12 passed；各包原基线 248 项。本报告不重跑这些断言，只做其未覆盖的边界与错误路径。
 
 
 ## 1. 错误路径与异常契约
@@ -78,7 +78,7 @@ static 404 → 404 ... code='RUN_NOT_FOUND' msg='Not Found'
   guardrails blocked: False | chunks[0].text: 凭证 sk-proj-abcdefghijklmnopqrstuvwxyz1234567890 用于调用。...
 ```
 
-根因实查：`guardrails/detectors.py:79` 正则 `sk-[A-Za-z0-9]{16,}` **字符集不含 `-`**。`sk-proj-*` / `sk-or-v1-*` 等真实供应商形态在 `sk-` 后带连字符，连续字母数字段不足 16 → 漏检。漏检时 A9 返回 200 且 `results[].text` 回显输入原文；A5 把明文写进响应 `ingest.chunks[].text` **并落盘** `out/<run_id>.ingest.json`。详见 **D-01**。
+根因实查：`agent/harness/guardrails/detectors.py:79` 正则 `sk-[A-Za-z0-9]{16,}` **字符集不含 `-`**。`sk-proj-*` / `sk-or-v1-*` 等真实供应商形态在 `sk-` 后带连字符，连续字母数字段不足 16 → 漏检。漏检时 A9 返回 200 且 `results[].text` 回显输入原文；A5 把明文写进响应 `ingest.chunks[].text` **并落盘** `out/<run_id>.ingest.json`。详见 **D-01**。
 
 
 ## 2. 确定性边界
@@ -223,7 +223,7 @@ git grep -n -E 'sk-[A-Za-z0-9]{20,}' -- showcase/ docs/showcase/ interview/ .git
 范围纪律 git diff --exit-code → exit=0（零输出）
 全仓 git grep 密钥模式（3 处）：
   guardrails/pipeline.py:51  {"label": "API 密钥（应被拦截）", "text": "请使用 sk-abcdefghijklmnop1234567890 调用接口。"}
-  guardrails/tests/test_guardrails.py:129 / :132  同一假密钥 fixture
+  agent/harness/guardrails/tests/test_guardrails.py:129 / :132  同一假密钥 fixture
 新增交付物内密钥模式 → exit=1（零命中）
 .env 精确检查：secret-like keys 3 ['SENSENOVA_API_KEY','DISCOVERY_API_KEY','RERANK_API_KEY']
   value len=35/67/51（sk*** 前缀）→ in_new_files=False / False / False
@@ -233,7 +233,7 @@ git grep -n -E 'sk-[A-Za-z0-9]{20,}' -- showcase/ docs/showcase/ interview/ .git
 ```
 
 **判定**：范围纪律 diff 为空；`.env` 三个真实密钥值未出现在任何新增文件；新增交付物密钥模式零命中；三态标注与事实基本一致。
-- **D-10（P2）**：任务要求的「**全仓** `git grep` 密钥模式零命中」不成立 —— `guardrails/` 3 处命中。经查均为测试用假密钥字面量 `sk-abcdefghijklmnop1234567890`，不是真实密钥，但验收标准需明确排除区，否则该条永远无法通过。
+- **D-10（P2）**：任务要求的「**全仓** `git grep` 密钥模式零命中」不成立 —— `agent/harness/guardrails/` 3 处命中。经查均为测试用假密钥字面量 `sk-abcdefghijklmnop1234567890`，不是真实密钥，但验收标准需明确排除区，否则该条永远无法通过。
 - **D-12（P3）**：`README.md §5` 标题「7 类参数」但表格列 **10 行**；`01-scope.md §4.1` 的「7 类」是逻辑分组（P3 分块大小/重叠算一类、P4 视觉预算算一类），实现 `Params` 有 10 个字段（另含 `as_of` 等）。口径不统一。
 - **D-14（P3）**：`A5 bad params JSON` 的 message 回显 JSON 解析异常文本；`A5 bad as_of` 出现 `INVALID_PARAM: INVALID_PARAM: ...` 前缀重复（`parse_params` 的 ValueError 自带前缀被直接 `str(exc)` 透传）。不泄漏堆栈，但文案冗余。
 
@@ -242,30 +242,30 @@ git grep -n -E 'sk-[A-Za-z0-9]{20,}' -- showcase/ docs/showcase/ interview/ .git
 
 **按包实测**（`PARSING_OFFLINE=1 python -m pytest -q <dir>`）：
 ```
-webapp/tests 101 passed | parsing/tests 22 | knowledge/tests 23 | cache/tests 19
-guardrails/tests 27 | backend/tests 26 | eval/tests 14 | evalbench/tests 16
-showcase/tests 12  → 合计 260 passed（0 failed）
+backend/webapp/tests 101 passed | backend/parsing/tests 22 | agent/retriever/knowledge/tests 23 | backend/cache/tests 19
+agent/harness/guardrails/tests 27 | backend/tests 26 | evals/eval/tests 14 | evals/evalbench/tests 16
+delivery/showcase/tests 12  → 合计 260 passed（0 failed）
 ```
 > 主理人基线记「各包原基线 248 项」；本轮实跑 **260**（按包汇总），差异来自后续新增用例，非回归失败。
 
 **全仓一键回归**：
 ```
 $ PARSING_OFFLINE=1 python -m pytest -q
-ERROR evalbench/tests/test_evalbench.py
+ERROR evals/evalbench/tests/test_evalbench.py
 E   ModuleNotFoundError: No module named 'tests.test_evalbench'
 Interrupted: 1 error during collection
 $ PARSING_OFFLINE=1 python -m pytest -q --import-mode=importlib
 E   ModuleNotFoundError: No module named 'app'（backend/tests 4 个文件）
 Interrupted: 4 errors during collection
 ```
-**D-05（P1）**：全仓一键 `pytest -q` 无法收集（`eval/tests` 与 `evalbench/tests` 同名 `tests` 包冲突；`--import-mode=importlib` 又导致 backend 侧 `app` 不可导入）。按包跑全绿。属**既有回归入口限制**（非本轮 showcase 引入），但影响「一键全量回归」可用性。
+**D-05（P1）**：全仓一键 `pytest -q` 无法收集（`evals/eval/tests` 与 `evals/evalbench/tests` 同名 `tests` 包冲突；`--import-mode=importlib` 又导致 backend 侧 `app` 不可导入）。按包跑全绿。属**既有回归入口限制**（非本轮 showcase 引入），但影响「一键全量回归」可用性。
 
 **webapp 端到端自测**（离线 provider + 临时 DB 起 8765，未触发外部 LLM）：
 ```bash
 WEBAPP_DB_PATH=<tmp>/app.db WEBAPP_LLM_PROVIDER=offline \
 WEBAPP_EMBEDDING_PROVIDER=offline WEBAPP_RERANK_PROVIDER=off \
 PARSING_OFFLINE=1 python -m uvicorn webapp.main:app --host 127.0.0.1 --port 8765
-# curl → HTTP 200；python webapp/selftest.py
+# curl → HTTP 200；python backend/webapp/selftest.py
 ```
 ```
 PASS C13 断线恢复 resume_from 续传且索引连续 :: first=30, got=270, contiguous=True
@@ -273,14 +273,14 @@ PASS C30 评测中心对象清单与 eval/ 事实源一致 :: count=14, registry
 PASS C33 侧栏十视图与加载器双向齐全 :: nav=10/10, loaders=6/6
 === SUMMARY === {"total": 33, "passed": 33, "failed": 0, "verdict": "DEMO_READY"}
 ```
-**通过**：33/33 `DEMO_READY`，未回归；服务随后已停止；`webapp/out/` 被 `.gitignore:21` 忽略。
+**通过**：33/33 `DEMO_READY`，未回归；服务随后已停止；`backend/webapp/out/` 被 `.gitignore:21` 忽略。
 
 
 ## 9. 缺陷清单（按严重度）
 
 | ID | 级别 | 缺陷 | 证据 | 建议修复方向（**本报告不自行修复**） |
 |---|---|---|---|---|
-| **D-01** | **P0** | `sk-` 密钥检测漏检含连字符形态；A9 回显原文、A5 落盘明文 | `guardrails/detectors.py:79` `sk-[A-Za-z0-9]{16,}`；实测 `sk-proj-*` / `sk-or-v1-*` / `sk-QAENGINEER-*` 全部 200、`blocked=false`、`hits=0`、`echo_secret=True`；上传 `.txt` 后 `ingest` 与 `out/*.ingest.json` 含密钥原文 | 正则补 `-`/`_`；A9 无论是否 blocked 都不回显输入原文；A5 落盘前兜底扫描。根因在 `guardrails/`（本轮范围外），需主理人分派 |
+| **D-01** | **P0** | `sk-` 密钥检测漏检含连字符形态；A9 回显原文、A5 落盘明文 | `agent/harness/guardrails/detectors.py:79` `sk-[A-Za-z0-9]{16,}`；实测 `sk-proj-*` / `sk-or-v1-*` / `sk-QAENGINEER-*` 全部 200、`blocked=false`、`hits=0`、`echo_secret=True`；上传 `.txt` 后 `ingest` 与 `out/*.ingest.json` 含密钥原文 | 正则补 `-`/`_`；A9 无论是否 blocked 都不回显输入原文；A5 落盘前兜底扫描。根因在 `agent/harness/guardrails/`（本轮范围外），需主理人分派 |
 | **D-02** | **P1** | 统一错误契约在框架级 422 失效，且回显用户输入 | `PUT /api/params`、`POST /api/route/decide`、`POST /api/guardrails/scan` 传 list → `{"detail":[...]}`，无 code/message/trace_id；`detail[].input` 含完整输入（实测密钥串出现在 body） | `server.py` 注册 `RequestValidationError` handler 归一，并避免回显 `input` |
 | **D-03** | P2 | A8 `checks` 恒 True，不反映校验结果 | `api.py:643-646` 硬编码 True；5 类篡改时直接 500、响应体无 checks | `checks` 由 `read_manifest()` 真实重算结果填充；失败时返回结构化 checks |
 | **D-04** | **P1** | 摘要校验失败返回 500，与文档声明的 404 不符 | 实测 5/5 → `500 INTERNAL_ERROR`；`README.md:109`、`02-architecture.md:238`、`snapshot.py:130` 均写 404 `RUN_NOT_FOUND` | 统一实现与文档：改 `api.py:630` 或修订文档与 docstring |
@@ -289,7 +289,7 @@ PASS C33 侧栏十视图与加载器双向齐全 :: nav=10/10, loaders=6/6
 | **D-07** | P2 | manifest `params_hash` / `config_snapshot` 恒为空占位 | A8 实测 `''` / `{}`；`build_views()` 未写入这两字段；warnings 如实标注 | 若为硬要求，`build_views()` 把 `params_hash`/`config_snapshot` 写进 ingest；否则文档明确「参数通过 run_id 间接绑定」 |
 | **D-08** | P2 | `app.js` 实现说明注释与 server.py 事实不符 | `app.js:118-120` 称 samples 未挂载；`server.py:98-102` 已挂 `/showcase/samples` | 更新注释为集成后事实 |
 | **D-09** | P2 | 405 / 静态 404 错误码语义错配 | 405 → `INTERNAL_ERROR`；静态 404 → `RUN_NOT_FOUND`（`server.py:74`） | 按 status 细分映射，静态 404 用独立码 |
-| **D-10** | P2 | 「全仓 git grep 密钥零命中」不成立 | `guardrails/pipeline.py:51`、`tests/test_guardrails.py:129/132` 共 3 处假密钥 fixture | 验收标准明确排除 `guardrails/` 测试 fixture；新增交付物已零命中 |
+| **D-10** | P2 | 「全仓 git grep 密钥零命中」不成立 | `agent/harness/guardrails/pipeline.py:51`、`tests/test_guardrails.py:129/132` 共 3 处假密钥 fixture | 验收标准明确排除 `agent/harness/guardrails/` 测试 fixture；新增交付物已零命中 |
 | **D-11** | P3 | 录像体积标注失真 | 两个 HTML `:325` 写 302 KB；ffprobe `size=323720`（316.13 KiB / 323.72 KB） | 改为「约 316 KiB」或写字节数 |
 | **D-12** | P3 | 「7 类参数」与 10 字段口径不统一 | `README.md §5` 标题 7 类、表格 10 行；`01-scope.md §4.1` 为逻辑分组 | 标题改「10 个字段（归 7 类）」 |
 | **D-13** | P3 | `make_video.py` 硬编码难度值 | `:260` `"difficulty": 0.735`；当前与真实计算一致，样本变化会失真 | 改为 `f"{dc:.3f}"` |
@@ -320,7 +320,7 @@ PASS C33 侧栏十视图与加载器双向齐全 :: nav=10/10, loaders=6/6
 | 5 前端静态与契约 | **全部通过**（node / 标签 / CDN / DOM 50:50 / API 子集 / 诚实标注）；D-08（P2） |
 | 6 录像与页面 | **全部通过**（编码时长 / 中文无方框 / 数值真实 / data URI 逐字节 / 链接齐全）；D-11、D-13、D-15（P3） |
 | 7 范围纪律 | diff 为空、`.env` 三密钥未泄漏、新增文件零命中；D-10、D-12、D-14（P2/P3） |
-| 8 回归 | 按包 **260 passed**；`webapp/selftest.py` **33/33 DEMO_READY**；全仓一键收集失败（D-05，P1） |
+| 8 回归 | 按包 **260 passed**；`backend/webapp/selftest.py` **33/33 DEMO_READY**；全仓一键收集失败（D-05，P1） |
 
 ### 放行判定：**No-Go（阻断）**
 
@@ -352,7 +352,7 @@ PASS C33 侧栏十视图与加载器双向齐全 :: nav=10/10, loaders=6/6
 
 | 缺陷 | 级别 | 处置 | 证据（实跑） |
 |---|---|---|---|
-| D-01 密钥漏检 | P0 | **已修**：`guardrails/detectors.py` 正则字符集纳入 `-`/`_`；A9 不再回显输入（`echo_suppressed=true` 且 `results[].text` 恒空）；A5 落盘前兜底扫描，命中即 422 `PII_BLOCKED` 且不写文件 | 5 种真实形态（`sk-proj-*` / `sk-or-v1-*` / `sk-<TENANT>-*` / 纯数字 16 位 / 无连字符）全部 `blocked=True`、`回显原文=False`；`sk-abc` 不误报；guardrails 单测 **33 passed**（新增 6 项防回归） |
+| D-01 密钥漏检 | P0 | **已修**：`agent/harness/guardrails/detectors.py` 正则字符集纳入 `-`/`_`；A9 不再回显输入（`echo_suppressed=true` 且 `results[].text` 恒空）；A5 落盘前兜底扫描，命中即 422 `PII_BLOCKED` 且不写文件 | 5 种真实形态（`sk-proj-*` / `sk-or-v1-*` / `sk-<TENANT>-*` / 纯数字 16 位 / 无连字符）全部 `blocked=True`、`回显原文=False`；`sk-abc` 不误报；guardrails 单测 **33 passed**（新增 6 项防回归） |
 | D-02 框架级 422 | P1 | **已修**：`server.py` 注册 `RequestValidationError` handler，明细只留 `loc/msg/type`，剔除 `input`/`ctx` | 三接口传错类型均 422 `INVALID_PARAM`，响应含 `code/message/trace_id`（框架级路径另带 `errors`），`json.dumps(响应)` 不含提交的密钥串 |
 | D-04 A8 码值 | P1 | **已修**：`ManifestError` → 404 `RUN_NOT_FOUND` | 五类篡改（manifest.route / 互引字段 / ingest 业务字段 / manifest.sha256 / stale 版本）全部 404 |
 | D-05 一键回归 | P1 | **不修（如实标注）**：属既有回归入口限制（多个同名 `tests` 包 + backend 的 `app` 包路径），非本轮引入 | 按包回归 **260 passed**；README 与交付说明写清「按包跑」 |
@@ -361,7 +361,7 @@ PASS C33 侧栏十视图与加载器双向齐全 :: nav=10/10, loaders=6/6
 | D-07 manifest 参数空占位 | P2 | **已修**：`ingest_preview.py` 顶层补 `params_hash` / `config_snapshot` / `params_snapshot` | 实测 `manifest.params_hash=58f6c050565383a4`，`config_snapshot` 7 个键齐全 |
 | D-08 前端过时注释 | P2 | **已修**：`app.js` / `style.css` 注释改为「样本由 `/showcase/samples` 窄路径提供，保留两条兜底」 | 前端自测 `node --check` / 标签配对 / 外部资源零命中 / DOM id 50/50 |
 | D-09 错误码语义 | P2 | **已修**：405 → `METHOD_NOT_ALLOWED`；`/api/` 下 404 → `RUN_NOT_FOUND`；其余 404 → `NOT_FOUND` | `DELETE /api/health` → 405；`/api/unknown` → 404 RUN_NOT_FOUND；`/no-such-static.txt` → 404 NOT_FOUND |
-| D-10 全仓密钥 grep | P2 | **不修（已证伪）**：3 处命中是 `guardrails/` 的**假密钥 fixture**，用于单测，非真实凭证 | 新增交付物 43 个文件密钥 grep 零命中；`.env` 三个真实值未出现在任何新增文件 |
+| D-10 全仓密钥 grep | P2 | **不修（已证伪）**：3 处命中是 `agent/harness/guardrails/` 的**假密钥 fixture**，用于单测，非真实凭证 | 新增交付物 43 个文件密钥 grep 零命中；`.env` 三个真实值未出现在任何新增文件 |
 | D-11 录像大小 | P3 | **已修**：主页面写「约 316 KiB」（实测 323,720 B） | `ffprobe` 实测 84.04 s / 323,720 B |
 | D-12 参数计数 | P3 | **已修**：改为「7 类 / 10 项配置」并列出 `as_of` | 与 `/api/params` 实际字段一致 |
 | D-13 录像硬编码 | P3 | **已修**：`make_video.py` 改用实算 `dc` 插值 | 重录输出 `difficulty=0.735` 由代码算出 |
@@ -374,7 +374,7 @@ PASS C33 侧栏十视图与加载器双向齐全 :: nav=10/10, loaders=6/6
 PARSING_OFFLINE=1 python showcase/verify_integration.py
   → {"total": 31, "passed": 31, "failed": 0, "verdict": "INTEGRATION_READY"}
 
-python -m pytest -q showcase/tests guardrails/tests
+python -m pytest -q delivery/showcase/tests agent/harness/guardrails/tests
   → 45 passed（showcase 12 + guardrails 33）
 
 P0 六形态矩阵：6/6 拦截；A5 上传含密钥 txt → 422 PII_BLOCKED 且 out/ 无新增文件

@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>部门权限 · 谁能看见什么</title>
+<!-- 与主应用同一套外观：主题色 × 明暗都存在 localStorage，跨页保持一致 -->
+<script src="/theme.js?v=21"></script>
+<link rel="stylesheet" href="/style.css?v=36">
+<link rel="stylesheet" href="/shell.css?v=3">
+<!--
+  ==========================================================================
+  部门权限页（知识资产分组，独立 URL，不占主应用的路由）
+
+  这一页只做一件事：把「谁能看见什么」变成可以点、可以对比的东西。
+  三块内容全部来自真实接口，没有一条是写死的演示数据：
+    /api/perm/overview  → 部门树、账号、授权
+    /api/perm/matrix    → 某个账号视角下逐篇判定（含判定链）
+    /api/perm/compare   → 同一问题按不同账号各检索一次（真的跑 rag.retrieve）
+
+  外壳（侧栏 / 顶栏 / 返回工作台 / 主题切换）由 /shell.js 注入，
+  本页不再自带品牌栏与配色，避免看起来像另一个产品。
+   ==========================================================================
+-->
+<style>
+/* 只写本页专有版式，颜色全部走 style.css 的令牌 */
+.who{font-size:var(--fs-sm); color:var(--muted)}
+
+/* 账号条 */
+.users{display:flex; gap:var(--sp-2); flex-wrap:wrap; margin-bottom:var(--sp-3)}
+.uchip{
+  display:flex; align-items:center; gap:9px; padding:6px 12px; border-radius:999px;
+  border:1px solid var(--border); background:var(--surface-2); cursor:pointer;
+  font-size:var(--fs-md); color:var(--text-2); transition:all var(--tr-fast);
+}
+.uchip:hover{border-color:var(--border-strong);}
+.uchip.active{background:var(--primary-soft); border-color:var(--primary); color:var(--primary); font-weight:600}
+.uchip .av{
+  width:22px; height:22px; border-radius:50%; background:var(--surface-3); color:var(--text-2);
+  display:grid; place-items:center; font-size:11px; font-weight:700; flex:none;
+}
+.uchip.active .av{background:var(--primary); color:var(--on-primary)}
+.uchip small{color:var(--muted); font-size:11px}
+.uchip.active small{color:var(--primary)}
+
+/* 部门用一条横向筛选带，而不是左侧竖栏：
+   竖栏会吃掉 220px，把文档表压到 300px 宽，文件名全变省略号。
+   横向带只占一行高度，带宽再窄也不会挤掉文件名。 */
+.deptbar{padding:10px 12px; margin-bottom:var(--sp-3); background:var(--surface-2)}
+.deptbar h3{font-size:var(--fs-sm); color:var(--muted); font-weight:700; margin:0 0 8px; letter-spacing:.02em}
+.deptchips{display:flex; gap:8px; flex-wrap:wrap}
+.dept{
+  display:inline-flex; align-items:center; gap:7px; padding:4px 10px; border-radius:999px;
+  border:1px solid var(--border); background:var(--surface); cursor:pointer;
+  font-size:var(--fs-sm); color:var(--text-2); transition:all var(--tr-fast);
+}
+.dept:hover{border-color:var(--border-strong)}
+.dept.active{background:var(--primary-soft); border-color:var(--primary); color:var(--primary); font-weight:600}
+.dept .bar{width:3px; height:14px; border-radius:2px; flex:none}
+.dept .n{font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums}
+.dept.active .n{color:var(--primary)}
+/* 子部门加一个折角前缀，层级不靠缩进也看得出来 */
+.dept.child .bar{margin-left:10px}
+.dept.child::before{content:"└"; color:var(--muted); margin-right:-2px; font-size:11px}
+.tree-note{margin-top:8px; font-size:11.5px; color:var(--muted); line-height:1.6}
+.tree-note b{color:var(--text-2)}
+
+/* 主区两栏：文档表 + 判定链。判定链必须和表同屏，否则「点一行看它怎么判的」要来回滚。 */
+.layout{display:grid; grid-template-columns:minmax(0,1fr) 352px; gap:var(--sp-3); align-items:start}
+@media (max-width:1120px){ .layout{grid-template-columns:1fr} .why{min-height:0} }
+
+.deptbox{padding:12px; background:var(--surface-2)}
+.deptbox h3,.dochead h3,.whyhead h3{font-size:var(--fs-sm); color:var(--muted); font-weight:700; margin:0 0 8px; letter-spacing:.02em}
+.dept{display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:7px; cursor:pointer; font-size:var(--fs-md); color:var(--text-2)}
+.dept:hover{background:var(--surface-3)}
+.dept.active{background:var(--primary-soft); color:var(--primary); font-weight:600}
+.dept .bar{width:3px; height:16px; border-radius:2px; flex:none}
+.dept .n{margin-left:auto; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums}
+.dept.child{padding-left:22px}
+.tree-note{margin-top:10px; padding-top:10px; border-top:1px dashed var(--border); font-size:11.5px; color:var(--muted); line-height:1.6}
+
+.docbox{display:flex; flex-direction:column; min-height:440px}
+.dochead{display:flex; align-items:center; gap:10px; padding:11px 14px; border-bottom:1px solid var(--border); flex-wrap:wrap}
+.dochead h3{margin:0}
+.dochead .count{font-size:var(--fs-sm); color:var(--muted); margin-left:auto}
+.dochead .count b{color:var(--text); font-variant-numeric:tabular-nums}
+.docs{overflow:auto; max-height:calc(100vh - 330px)}
+/* 文档表：两列而不是四列。
+   三栏并排时中间只剩 300–500px，四个窄列会把文件名挤没；
+   把「可见范围 + 敏感度」收进文件名下面一行，宽度再紧也读得出是谁、能不能看。 */
+.cols{
+  display:grid; grid-template-columns:minmax(0,1fr) 132px; gap:10px;
+  padding:6px 14px; font-size:11px; color:var(--muted); background:var(--surface-2);
+  border-bottom:1px solid var(--border);
+}
+.cols span:last-child{text-align:right}
+.dgroup{padding:0}
+.dgroup h4{
+  position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:8px; margin:0;
+  padding:7px 14px; background:var(--surface-3); border-top:1px solid var(--border);
+  border-bottom:1px solid var(--border); font-size:var(--fs-sm); color:var(--text-2); font-weight:700;
+}
+.dgroup h4 .n{margin-left:auto; color:var(--muted); font-weight:500}
+.drow{
+  display:grid; grid-template-columns:minmax(0,1fr) 132px; gap:10px; align-items:center;
+  padding:7px 14px; border-bottom:1px solid var(--border); cursor:pointer; font-size:var(--fs-md);
+}
+.drow:hover{background:var(--surface-2)}
+.drow.sel{background:var(--primary-soft); box-shadow:inset 3px 0 0 var(--primary)}
+.drow .fcell{min-width:0}
+.drow .fn{display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text)}
+.drow.denied .fn{color:var(--muted)}
+.drow .fmeta{display:flex; align-items:center; gap:8px; margin-top:2px; font-size:11px; color:var(--muted)}
+.vchip{
+  display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:999px;
+  font-size:11.5px; border:1px solid; white-space:nowrap; justify-self:end;
+}
+.vchip.ok{color:var(--success-ink); border-color:var(--success-border); background:var(--success-soft)}
+.vchip.no{color:var(--danger-ink); border-color:var(--danger-border); background:var(--danger-soft)}
+.tagv{font-size:11px; color:var(--muted); border:1px dashed var(--border-strong); border-radius:5px; padding:1px 6px}
+.tagv.company{color:var(--info-ink); border-color:var(--info-border); background:var(--info-soft)}
+
+/* 判定链 */
+.why{display:flex; flex-direction:column; min-height:440px}
+.whyhead{display:flex; align-items:center; gap:8px; padding:11px 14px; border-bottom:1px solid var(--border)}
+.whyhead h3{margin:0}
+.whyhead .sub{color:var(--text); font-weight:600; font-size:var(--fs-md); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.trace{list-style:none; margin:0; padding:8px 12px 4px; counter-reset:step; overflow:auto; max-height:44vh}
+.trace li{
+  position:relative; padding:7px 8px 7px 30px; border-radius:7px; margin-bottom:2px;
+  font-size:12.5px; color:var(--text-2);
+}
+.trace li:before{
+  counter-increment:step; content:counter(step);
+  position:absolute; left:6px; top:8px; width:17px; height:17px; border-radius:50%;
+  background:var(--surface-3); color:var(--muted); font-size:10.5px; display:grid; place-items:center;
+}
+.trace li.hit{background:var(--danger-soft); color:var(--danger-ink)}
+.trace li.hit.ok{background:var(--success-soft); color:var(--success-ink)}
+.trace li.hit:before{background:var(--danger); color:#fff}
+.trace li.hit.ok:before{background:var(--success); color:#fff}
+.trace li .lb{font-weight:600}
+.trace li .nt{display:block; color:var(--muted); font-size:11.5px; margin-top:1px}
+.trace li.hit .nt,.trace li.hit.ok .nt{color:inherit; opacity:.8}
+.facts{border-top:1px solid var(--border); padding:10px 14px 14px; font-size:var(--fs-sm); color:var(--muted); line-height:1.9}
+.facts b{color:var(--text-2); font-weight:600}
+.facts code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px; background:var(--surface-2); border:1px solid var(--border); border-radius:4px; padding:0 4px}
+
+/* 检索对比 */
+.qbar{display:flex; gap:var(--sp-2); align-items:center; flex-wrap:wrap; margin-bottom:var(--sp-3)}
+.qbar .input{flex:1; min-width:240px; width:auto}
+.pick{display:flex; gap:var(--sp-2); flex-wrap:wrap; margin-bottom:var(--sp-4)}
+.pick label{
+  display:flex; align-items:center; gap:7px; padding:5px 10px; border-radius:8px;
+  border:1px solid var(--border); background:var(--surface-2); font-size:var(--fs-sm); cursor:pointer;
+}
+.pick input{accent-color:var(--primary)}
+.cmp{display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:var(--sp-3)}
+.cmpcol{border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--surface)}
+.cmpcol header{padding:9px 12px; background:var(--surface-2); border-bottom:1px solid var(--border)}
+.cmpcol header .nm{font-weight:700; font-size:var(--fs-md)}
+.cmpcol header .meta{font-size:11.5px; color:var(--muted)}
+.cmpcol .hits{list-style:none; margin:0; padding:6px 0; max-height:320px; overflow:auto}
+.cmpcol .hits li{padding:7px 12px; border-bottom:1px solid var(--border); font-size:12.5px}
+.cmpcol .hits li:last-child{border-bottom:none}
+.cmpcol .hits .sc{float:right; color:var(--muted); font-variant-numeric:tabular-nums; font-size:11px}
+.cmpcol .hits .sn{display:block; color:var(--muted); font-size:11.5px; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.cmpcol .none{padding:20px 12px; color:var(--muted); font-size:12.5px; text-align:center}
+.baseline{margin-top:var(--sp-3); font-size:var(--fs-sm); color:var(--muted)}
+.baseline b{color:var(--text-2)}
+
+/* 规则与授权 */
+.rules{display:grid; grid-template-columns:1.15fr 1fr; gap:var(--sp-3)}
+@media (max-width:980px){ .rules{grid-template-columns:1fr} }
+.rules .panel{padding:14px}
+.rules h3{margin:0 0 6px; font-size:var(--fs-base)}
+.rules p{margin:0 0 10px; color:var(--muted); font-size:12.5px}
+table.rt{width:100%; border-collapse:collapse; font-size:12.5px}
+table.rt th,table.rt td{border-bottom:1px solid var(--border); padding:6px; text-align:left; vertical-align:top}
+table.rt th{color:var(--muted); font-weight:600; font-size:11px}
+table.rt td.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px; color:var(--primary)}
+.lvl{display:inline-flex; align-items:center; gap:5px}
+.lvl i{width:8px; height:8px; border-radius:50%; background:var(--warn); display:inline-block}
+
+/* 登录遮罩：用主应用的 modal 语言，而不是另一个弹窗体系 */
+.mask{position:fixed; inset:0; background:var(--mask); display:none; place-items:center; z-index:120}
+.mask .modal{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); text-align:center; max-width:400px}
+.mask .modal p{color:var(--muted); font-size:var(--fs-md); margin:0 0 16px}
+</style>
+</head>
+<body data-kb-title="部门权限" data-kb-crumb="知识资产 / 部门权限" data-kb-nav="perm">
+
+<div class="app">
+  <aside id="kb-sidebar"></aside>
+  <div class="main">
+    <header id="kb-topbar"></header>
+    <div class="content">
+
+      <div class="page-head">
+        <div>
+          <h2>谁能看见什么</h2>
+          <p>同一份知识库，七种视角。逐篇判定来自 <code class="mono">perm/policy.py</code>，与检索用的是同一份规则。</p>
+        </div>
+        <div class="head-actions">
+          <select id="scope" class="select" style="width:auto" title="数据范围">
+            <option value="demo">演示语料（26 篇）</option>
+            <option value="all">全部文档</option>
+          </select>
+          <button class="btn" id="seed">重放演示数据</button>
+          <a class="btn" href="/kg.html">三层视图</a>
+        </div>
+      </div>
+
+      <div class="page-head" style="margin-bottom:14px">
+        <div class="seg" id="tabs">
+          <button data-tab="matrix" class="active">权限矩阵</button>
+          <button data-tab="compare">检索对比</button>
+          <button data-tab="rules">规则与授权</button>
+        </div>
+        <div class="head-actions"><span class="who" id="who"></span></div>
+      </div>
+
+      <!-- ================= 权限矩阵 ================= -->
+      <section id="pane-matrix">
+        <div class="users" id="userbar"><span class="sub-skel">载入账号…</span></div>
+
+        <div class="panel deptbar">
+          <h3>部门（点一下只看这一组）</h3>
+          <div class="deptchips" id="depttree"></div>
+          <div class="tree-note" id="treenote"></div>
+        </div>
+
+        <div class="layout">
+          <section class="panel docbox">
+            <div class="dochead">
+              <h3>文档 × 判定</h3>
+              <span class="count" id="doccount"></span>
+            </div>
+            <div class="cols"><span>文件 / 可见范围 · 敏感度</span><span>判定</span></div>
+            <div class="docs" id="doclist"><div class="sub-skel">载入中…</div></div>
+          </section>
+
+          <aside class="panel why">
+            <div class="whyhead"><h3>判定链</h3><span class="sub" id="whyname">选一篇文档</span></div>
+            <ol class="trace" id="trace"></ol>
+            <div class="facts" id="facts">点左边任意一行，这里逐条列出它是怎么被判出来的。</div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ================= 检索对比 ================= -->
+      <section id="pane-compare" hidden>
+        <div class="qbar">
+          <input id="q" class="input" value="基坑 验收 标准" placeholder="同一个问题，让不同账号各检索一次">
+          <button class="btn btn-primary" id="runq">运行对比</button>
+          <button class="btn btn-ghost" id="qprobe">换一个：质保金</button>
+        </div>
+        <div class="pick" id="pickers"></div>
+        <div class="cmp" id="cmp"></div>
+        <div class="baseline" id="baseline"></div>
+      </section>
+
+      <!-- ================= 规则与授权 ================= -->
+      <section id="pane-rules" hidden>
+        <div class="rules">
+          <div class="panel">
+            <h3>判定顺序（先命中先返回）</h3>
+            <p>顺序不是随意的：拒绝必须压过一切，管理员的判断必须在部门之前，敏感度必须在部门之前——否则「同部门」会把机密级文档一并放出去。</p>
+            <table class="rt"><thead><tr><th style="width:32px">#</th><th>规则</th><th>含义</th></tr></thead><tbody id="rulebody"></tbody></table>
+          </div>
+          <div class="panel">
+            <h3>角色与敏感度</h3>
+            <p>敏感度是数值比较，只有「显式授权」能突破上限。</p>
+            <table class="rt"><thead><tr><th>角色</th><th>可见范围</th><th>敏感度上限</th><th>可写</th></tr></thead><tbody id="rolebody"></tbody></table>
+            <h3 style="margin-top:14px">可见范围</h3>
+            <table class="rt"><thead><tr><th>取值</th><th>含义</th></tr></thead><tbody id="visbody"></tbody></table>
+          </div>
+        </div>
+        <div class="panel" style="margin-top:14px;padding:14px">
+          <h3 style="margin:0 0 6px;font-size:var(--fs-base)">显式授权（acl_grants）</h3>
+          <p style="margin:0 0 10px;color:var(--muted);font-size:12.5px">每条授权都是「谁 / 对哪份文档 / 允许还是拒绝 / 为什么」。拒绝优先级最高；改一条授权会让缓存里的授权版本递增，旧 key 自然失效。</p>
+          <table class="rt"><thead><tr><th>主体</th><th>对象</th><th>效果</th><th>理由</th><th></th></tr></thead><tbody id="grantbody"></tbody></table>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="loginmask">
+  <div class="modal">
+    <h3>需要先登录</h3>
+    <p style="margin-top:6px">权限页要用你的令牌读真实判定。回主应用登录后再回来。</p>
+    <a class="btn btn-primary" href="/">去登录</a>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script src="/shell.js?v=6"></script>
+<script>
+/* ============================ 基础 ============================ */
+const API = location.origin;
+const TOKEN = localStorage.getItem('kb_token') || '';
+const S = {
+  scope: 'demo', rules: null, ov: null, matrix: null,
+  as: null, sel: null, tab: 'matrix', admin: false, filter: null
+};
+
+const DEPT_COLOR = { legal:'#2563eb', eng:'#0f766e', qa:'#7c3aed', proc:'#b45309', hq:'#0e7490' };
+const VIS_NAME = { company:'全公司', dept:'部门内', private:'仅本人' };
+const SENS_NAME = ['public','internal','dept','confidential'];
+
+function esc(s){
+  return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function toast(msg){ (window.KBShell ? KBShell.toast(msg) : console.log(msg)); }
+function showLogin(){ document.getElementById('loginmask').style.display = 'grid'; }
+
+async function api(path, opts){
+  const r = await fetch(API + path, Object.assign({
+    headers: { 'Authorization': 'Bearer ' + TOKEN }
+  }, opts||{}));
+  if (r.status === 401) { showLogin(); throw new Error('未登录'); }
+  if (!r.ok) {
+    let msg = 'HTTP ' + r.status;
+    try { const j = await r.json(); msg = j.detail || msg; } catch(_){}
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+/* ============================ 载入 ============================ */
+async function boot(){
+  if (!TOKEN) { showLogin(); return; }
+  try {
+    S.rules = await api('/api/perm/rules');
+  } catch (e) { toast('规则载入失败：' + e.message); return; }
+  renderRulesStatic();
+  await refresh();
+}
+
+async function refresh(){
+  document.getElementById('who').textContent = '';
+  try {
+    S.ov = await api('/api/perm/overview?scope=' + S.scope);
+    S.admin = true;
+  } catch (e) {
+    S.admin = false;
+    S.ov = null;
+  }
+  if (S.admin) {
+    renderUserBar();
+    document.getElementById('who').textContent = S.ov.total_docs + ' 篇 · ' + S.ov.departments.length + ' 个部门';
+    if (!S.as) S.as = (S.ov.users.find(u=>u.role==='admin') || S.ov.users[0] || {}).username;
+    renderGrants();
+  } else {
+    document.getElementById('userbar').innerHTML =
+      '<span class="tree-note">当前账号不是管理员：只能查看自己的视角，账号与授权清单需要 admin。</span>';
+    renderGrantsEmpty('需要管理员');
+  }
+  await loadMatrix();
+}
+
+async function loadMatrix(){
+  const qs = '/api/perm/matrix?scope=' + S.scope + (S.as ? '&as=' + encodeURIComponent(S.as) : '');
+  try {
+    S.matrix = await api(qs);
+  } catch (e) {
+    document.getElementById('doclist').innerHTML = '<div class="sub-empty">' + esc(e.message) + '</div>';
+    return;
+  }
+  // 非管理员时用 matrix 里的 departments 兜底
+  renderTree();
+  renderDocs();
+  document.getElementById('doccount').innerHTML =
+    '可见 <b>' + S.matrix.counts.visible + '</b> / ' + S.matrix.counts.total;
+  const same = S.sel && S.matrix.docs.find(d=>d.doc_id===S.sel.doc_id);
+  if (same) { selectDoc(same.doc_id); } else { S.sel = null; renderWhy(null); }
+}
+
+/* ============================ 账号条 ============================ */
+function renderUserBar(){
+  const bar = document.getElementById('userbar');
+  if (!S.admin) return;
+  bar.innerHTML = S.ov.users.map(u=>{
+    const initials = (u.display_name || u.username || '?').slice(0,1);
+    const on = u.username === S.as ? ' active' : '';
+    return '<div class="uchip'+on+'" data-u="'+esc(u.username)+'">' +
+      '<span class="av">'+esc(initials)+'</span>' +
+      '<span>'+esc(u.display_name || u.username) +
+        '<small> · '+esc(u.username)+' · '+esc(u.role)+'</small></span></div>';
+  }).join('');
+  bar.querySelectorAll('.uchip').forEach(el=>{
+    el.onclick = ()=>{ S.as = el.dataset.u; S.sel = null; S.filter = null; renderUserBar(); loadMatrix(); };
+  });
+}
+
+/* ============================ 部门树 ============================ */
+function renderTree(){
+  const box = document.getElementById('depttree');
+  let depts = (S.ov && S.ov.departments) || (S.rules && S.rules.departments) || [];
+  const counts = {};
+  (S.matrix ? S.matrix.docs : []).forEach(d=>{
+    const k = d.department_code || '__none';
+    counts[k] = counts[k] || {v:0,t:0};
+    counts[k].t++;
+    if (d.allowed) counts[k].v++;
+  });
+  const rows = depts.map(d=>{
+    const isChild = !!d.parent_code || (d.parent || '') !== '';
+    const c = counts[d.code] || {v:0,t:0};
+    const on = S.filter === d.code ? ' active' : '';
+    return '<div class="dept'+on+(isChild?' child':'')+'" data-d="'+esc(d.code)+'">' +
+      '<i class="bar" style="background:'+(DEPT_COLOR[d.code]||'#94a3b8')+'"></i>' +
+      '<span>'+esc(d.name)+'</span><span class="n">'+c.v+'/'+c.t+'</span></div>';
+  }).join('');
+  const un = counts['__none'];
+  if (un) {
+    rows += '<div class="dept'+(S.filter==='__none'?' active':'')+'" data-d="__none">' +
+      '<i class="bar" style="background:#94a3b8"></i><span>未分配部门</span>' +
+      '<span class="n">'+un.v+'/'+un.t+'</span></div>';
+  }
+  box.innerHTML = rows || '<div class="tree-note">无部门</div>';
+  box.querySelectorAll('.dept').forEach(el=>{
+    el.onclick = ()=>{
+      S.filter = (S.filter === el.dataset.d) ? null : el.dataset.d;
+      S.sel = null;
+      renderTree(); renderDocs(); renderWhy(null);
+    };
+  });
+  document.getElementById('treenote').innerHTML =
+    (S.as ? '当前视角：<b>'+esc(S.as)+'</b><br>' : '') +
+    '点账号切换视角；点部门只看这一组；点文档看它被判到哪一步。';
+}
+
+/* ============================ 文档表 ============================ */
+function renderDocs(){
+  const box = document.getElementById('doclist');
+  if (!S.matrix) return;
+  const groups = {};
+  S.matrix.docs.forEach(d=>{
+    const k = d.department_code || '__none';
+    (groups[k] = groups[k] || []).push(d);
+  });
+  const names = {};
+  ((S.ov && S.ov.departments) || (S.rules && S.rules.departments) || [])
+    .forEach(d=>names[d.code] = d.name);
+
+  let keys = Object.keys(groups).sort((a,b)=>a.localeCompare(b));
+  if (S.filter) keys = keys.filter(k=>k === S.filter);
+
+  box.innerHTML = keys.map(k=>{
+    const ds = groups[k];
+    const vis = ds.filter(d=>d.allowed).length;
+    return '<div class="dgroup"><h4>' +
+      '<i class="bar" style="width:3px;height:14px;border-radius:2px;background:' +
+        (DEPT_COLOR[k]||'#94a3b8')+'"></i>' +
+      esc(k==='__none' ? '未分配部门' : (names[k]||k)) +
+      '<span class="n">'+vis+' / '+ds.length+' 可见</span></h4>' +
+      ds.map(d=>row(d)).join('') + '</div>';
+  }).join('') || '<div class="sub-empty">这个视角下没有任何文档</div>';
+
+  box.querySelectorAll('.drow').forEach(el=>{
+    el.onclick = ()=>selectDoc(el.dataset.id);
+  });
+  if (S.sel) {
+    const el = box.querySelector('.drow[data-id="'+S.sel.doc_id+'"]');
+    if (el) el.classList.add('sel');
+  }
+}
+
+function row(d){
+  const sens = Number(d.sensitivity||0);
+  // 点亮 sens 个：敏感度 1 不该画成两个点（第一版写成 i<=sens，全线多一颗）
+  const dots = [0,1,2,3].map(i=>'<i class="'+(i<sens?'on':'')+'"></i>').join('');
+  const vchip = d.allowed
+    ? '<span class="vchip ok">可见 · '+esc(d.label)+'</span>'
+    : '<span class="vchip no">不可见 · '+esc(d.label)+'</span>';
+  const tag = '<span class="tagv '+(d.visibility==='company'?'company':'')+'">' +
+    esc(VIS_NAME[d.visibility]||d.visibility) + '</span>';
+  return '<div class="drow '+(d.allowed?'':'denied')+
+    (S.sel && S.sel.doc_id===d.doc_id?' sel':'')+
+    '" data-id="'+esc(d.doc_id)+'">' +
+    '<div class="fcell">' +
+      '<span class="fn" title="'+esc(d.filename)+'">'+esc(d.filename)+'</span>' +
+      '<span class="fmeta">'+tag+'<span class="dotline" title="敏感度 '+sens+' / 3">'+dots+'</span></span>' +
+    '</div>' +
+    vchip + '</div>';
+}
+
+function selectDoc(id){
+  if (!S.matrix) return;
+  const d = S.matrix.docs.find(x=>x.doc_id===id);
+  if (!d) return;
+  S.sel = d;
+  document.querySelectorAll('.drow').forEach(el=>el.classList.toggle('sel', el.dataset.id===id));
+  renderWhy(d);
+}
+
+/* ============================ 判定链 ============================ */
+function renderWhy(d){
+  const trace = document.getElementById('trace');
+  const facts = document.getElementById('facts');
+  const name = document.getElementById('whyname');
+  if (!d){
+    name.textContent = '选一篇文档';
+    trace.innerHTML = '';
+    facts.textContent = '点左边任意一行，这里逐条列出它是怎么被判出来的。';
+    return;
+  }
+  name.textContent = d.filename;
+  const hitOk = d.allowed;
+  trace.innerHTML = (d.trace||[]).map(s=>{
+    const cls = s.status==='hit' ? ('hit' + (hitOk?' ok':'')) : '';
+    return '<li class="'+cls+'"><span class="lb">'+esc(s.label)+'</span>' +
+      (s.note ? '<span class="nt">'+esc(s.note)+'</span>' : '') + '</li>';
+  }).join('');
+  const sens = Number(d.sensitivity||0);
+  facts.innerHTML =
+    '<div><b>结论</b>：'+(d.allowed?'允许':'拒绝')+' · '+esc(d.label)+'</div>' +
+    '<div><b>部门</b>：'+esc(d.department_code||'未分配')+'　<b>可见范围</b>：'+esc(VIS_NAME[d.visibility]||d.visibility)+'</div>' +
+    '<div><b>敏感度</b>：'+sens+' ('+esc(SENS_NAME[sens]||'')+')　<b>所有者</b>：<code>'+esc((d.owner_id||'').slice(0,8))+'</code></div>' +
+    '<div style="margin-top:6px">判定由 <code>perm/policy.py::decide_trace()</code> 产出，与检索用的是同一份规则。</div>';
+}
+
+/* ============================ 检索对比 ============================ */
+function renderPickers(){
+  const box = document.getElementById('pickers');
+  if (!S.admin || !S.ov){ box.innerHTML = ''; return; }
+  const picked = new Set(['demo_proc','demo_legal','demo_qa']);
+  box.innerHTML = S.ov.users.filter(u=>u.role!=='admin').map(u=>{
+    const on = picked.has(u.username) ? ' checked' : '';
+    return '<label><input type="checkbox" value="'+esc(u.username)+'"'+on+'>' +
+      esc(u.display_name||u.username)+' <span style="color:var(--muted)">'+esc(u.username)+'</span></label>';
+  }).join('');
+}
+
+async function runCompare(){
+  if (!S.admin){ toast('检索对比需要管理员'); return; }
+  const q = document.getElementById('q').value.trim();
+  if (!q) { toast('先写一个问题'); return; }
+  const names = [...document.querySelectorAll('#pickers input:checked')].map(x=>x.value).slice(0,3);
+  if (!names.length){ toast('至少勾一个账号'); return; }
+  const box = document.getElementById('cmp');
+  box.innerHTML = '<div class="sub-skel">检索中…（每个账号各跑一次完整链路）</div>';
+  document.getElementById('baseline').textContent = '';
+  try {
+    const r = await api('/api/perm/compare?q=' + encodeURIComponent(q) +
+      '&as=' + encodeURIComponent(names.join(',')));
+    box.innerHTML = r.results.map(col=>{
+      const hits = col.hits || [];
+      return '<div class="cmpcol"><header><div class="nm">'+esc(col.as)+'</div>'+
+        '<div class="meta">'+esc(col.dept_name)+' · '+esc(col.role)+' · 命中 '+hits.length+'</div></header>' +
+        (col.error ? '<div class="none">'+esc(col.error)+'</div>' :
+          (hits.length ? '<ul class="hits">'+hits.map(h=>
+            '<li>'+esc(h.title||h.doc_id)+'<span class="sc">'+(h.score==null?'':Number(h.score).toFixed(3))+'</span>'+
+            '<span class="sn">'+esc(h.snippet||'')+'</span></li>').join('')+'</ul>'
+          : '<div class="none">这个池子里没有命中——不是排得靠后，是根本不在池子里</div>'))
+        + '</div>';
+    }).join('');
+    const base = (r.baseline||[]).map(h=>h.title).filter(Boolean);
+    document.getElementById('baseline').innerHTML = base.length
+      ? '不做权限过滤时（全库）会命中 <b>'+base.length+'</b> 条：'+base.map(esc).join('、')
+      : '全库也没有命中，换一个词试试。';
+  } catch (e) {
+    box.innerHTML = '<div class="sub-empty">'+esc(e.message)+'</div>';
+  }
+}
+
+/* ============================ 规则 ============================ */
+function renderRulesStatic(){
+  const R = S.rules;
+  const ORDER_DESC = {
+    'explicit-deny':'显式拒绝压过一切，允许之后还能收回',
+    'admin':'管理员不看部门与敏感度',
+    'read-only-role':'viewer 不能上传、删除、授权',
+    'sensitivity-exceeded':'敏感度超上限就看不见',
+    'sensitivity-grant':'超上限时唯一例外是显式 allow',
+    'department-subtree':'dept_admin 管本部门 + 子部门',
+    'explicit-allow':'按人/部门/角色发的 allow',
+    'company-visible':'全公司可见，任何部门都能看',
+    'same-department':'同部门可见（普通用户只认本部门）',
+    'owner':'私有文档只有上传人能看',
+    'department-mismatch':'以上都不满足：拒绝'
+  };
+  document.getElementById('rulebody').innerHTML = (R.order||[]).map((k,i)=>
+    '<tr><td>'+(i+1)+'</td><td class="mono">'+esc(k)+'</td><td>'+esc(ORDER_DESC[k]||R.reasons[k]||'')+'</td></tr>'
+  ).join('');
+
+  const ceiling = R.ceiling || {};
+  const roleDesc = { admin:'全部部门', dept_admin:'本部门 + 子树', user:'本部门', viewer:'本部门只读' };
+  document.getElementById('rolebody').innerHTML = Object.keys(ceiling).map(r=>
+    '<tr><td class="mono">'+esc(r)+'</td><td>'+esc(roleDesc[r]||'-')+'</td>' +
+    '<td><span class="lvl"><i></i>'+ceiling[r]+'</span></td>' +
+    '<td>'+(r==='viewer'?'否':'是')+'</td></tr>').join('');
+
+  document.getElementById('visbody').innerHTML = ['company','dept','private'].map(v=>
+    '<tr><td class="mono">'+esc(v)+'</td><td>'+esc(VIS_NAME[v])+'</td></tr>').join('');
+}
+
+function renderGrants(){
+  if (!S.ov) return;
+  const rows = (S.ov.grants||[]).map(g=>{
+    const eff = g.effect==='allow' ? '<span class="vchip ok">allow</span>' : '<span class="vchip no">deny</span>';
+    return '<tr><td class="mono">'+esc(g.subject_type)+':'+esc(g.subject_name||g.subject_id)+'</td>' +
+      '<td>'+esc(g.filename || g.resource_id || '-')+'</td>' +
+      '<td>'+eff+'</td><td>'+esc(g.reason||'')+'</td>' +
+      '<td><a href="#" data-rid="'+esc(g.resource_id)+'" data-sub="'+esc(g.subject_id)+'" class="revoke">撤销</a></td></tr>';
+  }).join('');
+  document.getElementById('grantbody').innerHTML = rows || '<tr><td colspan="5" style="color:var(--muted)">还没有授权</td></tr>';
+  document.querySelectorAll('.revoke').forEach(a=>{
+    a.onclick = async (ev)=>{
+      ev.preventDefault();
+      try {
+        await api('/api/perm/grants', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({subject_type:'user', subject_id:a.dataset.sub,
+            resource_id:a.dataset.rid, effect:'none'})
+        });
+        toast('已撤销，授权版本 +1');
+        await refresh();
+      } catch(e){ toast('撤销失败：'+e.message); }
+    };
+  });
+}
+function renderGrantsEmpty(msg){
+  document.getElementById('grantbody').innerHTML =
+    '<tr><td colspan="5" style="color:var(--muted)">'+esc(msg)+'</td></tr>';
+}
+
+/* ============================ 交互 ============================ */
+document.querySelectorAll('#tabs button').forEach(b=>{
+  b.onclick = ()=>{
+    S.tab = b.dataset.tab;
+    document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('active', x===b));
+    ['matrix','compare','rules'].forEach(t=>{
+      document.getElementById('pane-'+t).hidden = (t!==S.tab);
+    });
+    if (S.tab==='compare') renderPickers();
+  };
+});
+document.getElementById('scope').onchange = (e)=>{
+  S.scope = e.target.value; S.sel = null; S.filter = null;
+  refresh();
+};
+document.getElementById('seed').onclick = async ()=>{
+  if (!confirm('重放演示数据会重置 26 篇文档的部门、可见范围与 3 条授权，继续？')) return;
+  try { const r = await api('/api/perm/seed', {method:'POST'});
+    toast('已重放：'+r.users+' 账号 / '+r.docs_touched+' 篇 / '+r.grants+' 条授权');
+    await refresh();
+  } catch(e){ toast('重放失败：'+e.message); }
+};
+document.getElementById('runq').onclick = runCompare;
+document.getElementById('qprobe').onclick = ()=>{
+  document.getElementById('q').value = '质保金 支付 比例';
+  runCompare();
+};
+
+boot();
+</script>
+</body>
+</html>

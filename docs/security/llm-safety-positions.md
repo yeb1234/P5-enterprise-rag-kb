@@ -6,9 +6,9 @@
 > 回答用户两问：**「安全前中后置？」**（第一部分）、**「DeepSeek V4.1 用低思考」**（第二部分）。
 > 事实源为项目内实读代码与既有实测文档；凡未实测的能力一律标注 **【尚未实测确认】** 或 **【以实测为准】**，不得当作已支持。
 > **三态标注**：`已实现` = 有可运行代码/接口/表支撑（含规则级、演示级、骨架最小集）；`只设计` = 有架构预留或方案、无落地；`未做` = 两套体系都没有。
-> **两套体系必须分开看**：`backend/` 是生产骨架（FastAPI + PG/Milvus/Redis + Agent 七节点编排）；`webapp/` 是可运行演示切片（SQLite + 进程内队列替身）。同一项安全能力在两者中状态不同，混写即失真。
+> **两套体系必须分开看**：`backend/` 是生产骨架（FastAPI + PG/Milvus/Redis + Agent 七节点编排）；`backend/webapp/` 是可运行演示切片（SQLite + 进程内队列替身）。同一项安全能力在两者中状态不同，混写即失真。
 > **状态时间基准**：以下三态均为「本文编制时已实读代码」的当前状态。团队正在并行落地 Phase 2 改造（部门维度、限流维度、低思考档等），改造合入后需按本文判据复核，不得把「计划中」当作「已实现」。
-> 本文**不改动** `eval/`、`demo/`、`evalbench/`、`docs/archive/CHANGELOG.md` 及任何源码。
+> 本文**不改动** `evals/eval/`、`demo/`、`evals/evalbench/`、`docs/archive/CHANGELOG.md` 及任何源码。
 
 ---
 
@@ -42,28 +42,28 @@
 
 ### 1.3.1 前置
 
-| 控制点 | `backend/` 生产骨架 | `webapp/` 演示切片 | 状态 |
+| 控制点 | `backend/` 生产骨架 | `backend/webapp/` 演示切片 | 状态 |
 |---|---|---|---|
-| 身份鉴权 / 角色门禁 | `core/deps.py::get_current_user()` 由依赖注入构造 `Principal`；`require_roles()`；`services/permission.py::decide()` 纯函数统一判定 | `webapp/deps.py::get_current_user()`（Bearer 解析 + 查 `users` 表）、`require_admin()`（非 admin 返回 403）；`webapp/main.py` 挂载路由 | **已实现**（两端各自实现，webapp 为演示级 admin/user 两级） |
+| 身份鉴权 / 角色门禁 | `core/deps.py::get_current_user()` 由依赖注入构造 `Principal`；`require_roles()`；`services/permission.py::decide()` 纯函数统一判定 | `backend/webapp/deps.py::get_current_user()`（Bearer 解析 + 查 `users` 表）、`require_admin()`（非 admin 返回 403）；`backend/webapp/main.py` 挂载路由 | **已实现**（两端各自实现，webapp 为演示级 admin/user 两级） |
 | 输入注入检测 | `agent/orchestrator.py::INJECTION_PATTERNS`（3 条正则）+ `guard_node()`：命中即 `state.blocked=True`、`block_reason="疑似 Prompt 注入，已拦截"`，`NodeRegistry.run()` 检测 `blocked` 立即 `break`，**不进入 generate、不调模型**，审计 `result="blocked"` 且只存 `query_hash` | 无对应实现（全目录检索无 inject/pii 规则） | **backend 已实现（规则级骨架）／webapp 未做** |
 | 输入 PII 脱敏 | 无输入侧脱敏（仅输出侧 `verify_node()` 扫描，见后置） | 无 | **未做**（两端均无输入侧脱敏） |
-| 检索前权限裁剪 | `backend/app/services/search.py::keyword_search()` 经 `services/document.py::apply_filters()` 下推可见条件；`semantic_search()` 由 `services/permission.py::milvus_expr()` 构造 Milvus expr 粗筛；同文件 `filter_candidates()` 逐个 `decide()` 二次校验 | `webapp/rag.py::_load_ready_chunks()` 为 `SELECT ... JOIN documents d ON d.id=c.doc_id WHERE d.status='ready'` —— **取全库 chunks，无 owner / 部门 / 角色条件下推** | **backend 已实现（骨架）／webapp 未做** |
-| 预算与限流 | `core/config.py::MAX_CONCURRENT_INGEST_PER_TENANT`；`middleware/rate_limit.py` + `redis_client.token_bucket()`（按 IP 令牌桶，基础） | `webapp/main.py::rate_limit_gate` 四维滑动窗口（`user/tenant/endpoint/model`，进程内）；`webapp/observability.py::check_budget()` | **已实现（演示级）**；但预算只拦 `/api/evaltest/run` 离线评估，**不拦真实外部模型调用**（`report/assessment/enterprise-readiness.md` §5.2 明示） |
+| 检索前权限裁剪 | `backend/app/services/search.py::keyword_search()` 经 `services/document.py::apply_filters()` 下推可见条件；`semantic_search()` 由 `services/permission.py::milvus_expr()` 构造 Milvus expr 粗筛；同文件 `filter_candidates()` 逐个 `decide()` 二次校验 | `backend/webapp/rag.py::_load_ready_chunks()` 为 `SELECT ... JOIN documents d ON d.id=c.doc_id WHERE d.status='ready'` —— **取全库 chunks，无 owner / 部门 / 角色条件下推** | **backend 已实现（骨架）／webapp 未做** |
+| 预算与限流 | `core/config.py::MAX_CONCURRENT_INGEST_PER_TENANT`；`middleware/rate_limit.py` + `redis_client.token_bucket()`（按 IP 令牌桶，基础） | `backend/webapp/main.py::rate_limit_gate` 四维滑动窗口（`user/tenant/endpoint/model`，进程内）；`backend/webapp/observability.py::check_budget()` | **已实现（演示级）**；但预算只拦 `/api/evaltest/run` 离线评估，**不拦真实外部模型调用**（`docs/reports/assessment/enterprise-readiness.md` §5.2 明示） |
 
 ### 1.3.2 中置
 
-| 控制点 | `backend/` 生产骨架 | `webapp/` 演示切片 | 状态 |
+| 控制点 | `backend/` 生产骨架 | `backend/webapp/` 演示切片 | 状态 |
 |---|---|---|---|
 | 候选集逐条 `decide()` 复核 | `agent/orchestrator.py::permission_filter_node()`（七节点第三道）：召回结果进上下文前逐个 `PermissionService.filter_candidates()` → `decide()`；空则 `blocked` 拒答 | 无。`routers_chat.py::chat_stream()` 调 `rag.retrieve()` 后直接把 `retrieved` 交给 `rag.stream_answer()` 拼上下文 | **backend 已实现／webapp 未做（核心缺口）** |
 | SSE 流式输出实时检测 | 无逐 token 检测；`verify_node()` 是**生成完成后**一次性扫描 | `routers_chat.py::gen()` 逐 token 直发 SSE（只做 `is_disconnected()` 与 `: ping` 心跳），无内容检查 | **未做**（两端均无流式实时检测） |
-| 上下文拼装防注入 | `integrations/llm.py::RAG_SYSTEM_PROMPT` 以文字约束「只依据【资料片段】、不得复述密级信息」；`build_rag_messages()` 把片段编号后拼入 user 消息 | `webapp/providers.py::OpenAILikeLLMProvider._messages()` 的 system 提示词「只能依据【参考】内容回答，不得编造」 | **已实现（提示词级约束）／片段隔离标记未做**：两端都只有文字约束，检索片段未被标记为不可信数据、无转义或分隔符隔离 |
+| 上下文拼装防注入 | `integrations/llm.py::RAG_SYSTEM_PROMPT` 以文字约束「只依据【资料片段】、不得复述密级信息」；`build_rag_messages()` 把片段编号后拼入 user 消息 | `backend/webapp/providers.py::OpenAILikeLLMProvider._messages()` 的 system 提示词「只能依据【参考】内容回答，不得编造」 | **已实现（提示词级约束）／片段隔离标记未做**：两端都只有文字约束，检索片段未被标记为不可信数据、无转义或分隔符隔离 |
 | 工具调用鉴权 | `agent/tools.py::ToolRegistry.invoke()`：工具先注册、参数白名单、每次调用先 `PermissionService.check()` → `decide()`，再记审计；当前只注册 `kb.search` 一个工具，禁止自由 SQL 与任意 HTTP | 无工具层（线性 RAG，无 Agent） | **backend 已实现（骨架）／webapp 不适用** |
 
 ### 1.3.3 后置
 
-| 控制点 | `backend/` 生产骨架 | `webapp/` 演示切片 | 状态 |
+| 控制点 | `backend/` 生产骨架 | `backend/webapp/` 演示切片 | 状态 |
 |---|---|---|---|
-| 引用 / grounding 校验 | `verify_node()` 只判断「答案里有没有 `[n]` 编号」，无编号时追加「本回答未标注引用编号，请核对原文」提示；**不校验答案是否忠于所引片段** | `chat_sources` 表落库、`/api/chat/sources` 可回放（`routers_chat.py::_persist()`），前端有引用卡片；**同样不做逐句 grounding 校验** | **部分已实现**（引用编号提示 + 来源可追溯）；**逐句 grounding / 引用高亮 = 只设计**（`report/evaluation/evaluation-report.md` §9、§10 明示） |
+| 引用 / grounding 校验 | `verify_node()` 只判断「答案里有没有 `[n]` 编号」，无编号时追加「本回答未标注引用编号，请核对原文」提示；**不校验答案是否忠于所引片段** | `chat_sources` 表落库、`/api/chat/sources` 可回放（`routers_chat.py::_persist()`），前端有引用卡片；**同样不做逐句 grounding 校验** | **部分已实现**（引用编号提示 + 来源可追溯）；**逐句 grounding / 引用高亮 = 只设计**（`docs/reports/evaluation/evaluation-report.md` §9、§10 明示） |
 | PII 复述扫描 | `verify_node()`：`PII_PATTERNS`（手机号 / 身份证）命中替换为 `[已脱敏]` 并 `state.trace("verify", action="pii_masked")` | 无输出侧 PII 扫描 | **backend 已实现（规则级）／webapp 未做** |
 | 降级 / 拒答留痕 | `guard_node` 拦截 → `state.blocked` + `block_reason` → `run()` 补 `answer="无法回答：…"`；`permission_filter_node` 空候选拒答 | `rag.py::stream_answer()` 五类标记：`retrieval_empty`、`model_error`、`quota_exceeded`、`stream_interrupted`、`empty_model_output`；`routers_chat.py` 的 `degraded`/`degrade_reason` 随 `meta`/`done` 下发并落 `chat_logs` | **已实现**（两端各有结构化留痕，webapp 更完整） |
 | 审计与成本记账 | `persist_node()` 写 `MetricEvent` + `services/audit.record()`（只追加） | `db.log_action()` 审计动作；`observability.py::record_usage()` 逐调用台账，但 token 为**字符估算**并逐条标 `estimated=1`，单价为演示值 | **已实现（演示级）**；**真实供应商 usage 对账 = 未做** |
@@ -73,8 +73,8 @@
 - **`backend/app/agent/orchestrator.py` 的七节点编排已经把前 / 中 / 后置放进同一条链**：
   `DEFAULT_ORDER = ["guard", "retrieve", "permission_filter", "assemble", "generate", "verify", "persist"]` ——
   `guard`（前置）→ `retrieve` + `permission_filter`（中置）→ `assemble` + `generate` → `verify` + `persist`（后置）。
-  `NodeRegistry.run()` 逐节点执行并在 `state.blocked` 时 `break`，是状态机式可控编排，天然可插检查点。**但它是规则级骨架**：`INJECTION_PATTERNS` / `PII_PATTERNS` 都是正则，没有内容安全模型；`report/assessment/kb-capability-checklist.md` F5 明确「三道闸模型级为『只设计』」，`webapp/observability.py::PLUGINS` 的 `guardrails` 项标注「内容安全与 PII 脱敏 · 未接入（设计项）· 未做」。
-- **`webapp/` 演示切片只做了前置的 admin 门禁与后置的降级留痕**：前置有 `get_current_user` / `require_admin` / 四维限流；后置有 `degraded` 留痕、来源落库、用量估算台账。**中置的候选集逐条权限复核与流式输出检测完全缺失** —— `retrieve()` 返回的全库 chunks 不经任何授权复核即进入 `stream_answer()` 拼上下文，SSE 逐 token 直发。这也与 `report/assessment/enterprise-readiness.md` §4.1「数据可见范围 · 演示级」、§10「多租户/多部门/行级 ACL 未实现隔离」、`observability.py::PLUGINS` 中 `permission` 项「架构预留 · 切片只有 admin 门禁 + owner 过滤」一致。
+  `NodeRegistry.run()` 逐节点执行并在 `state.blocked` 时 `break`，是状态机式可控编排，天然可插检查点。**但它是规则级骨架**：`INJECTION_PATTERNS` / `PII_PATTERNS` 都是正则，没有内容安全模型；`docs/reports/assessment/kb-capability-checklist.md` F5 明确「三道闸模型级为『只设计』」，`backend/webapp/observability.py::PLUGINS` 的 `guardrails` 项标注「内容安全与 PII 脱敏 · 未接入（设计项）· 未做」。
+- **`backend/webapp/` 演示切片只做了前置的 admin 门禁与后置的降级留痕**：前置有 `get_current_user` / `require_admin` / 四维限流；后置有 `degraded` 留痕、来源落库、用量估算台账。**中置的候选集逐条权限复核与流式输出检测完全缺失** —— `retrieve()` 返回的全库 chunks 不经任何授权复核即进入 `stream_answer()` 拼上下文，SSE 逐 token 直发。这也与 `docs/reports/assessment/enterprise-readiness.md` §4.1「数据可见范围 · 演示级」、§10「多租户/多部门/行级 ACL 未实现隔离」、`observability.py::PLUGINS` 中 `permission` 项「架构预留 · 切片只有 admin 门禁 + owner 过滤」一致。
 
 ## 1.4 攻击路径 → 拦截段 → 当前是否被拦 → 缺口修正方案
 
@@ -112,15 +112,15 @@
 | G11 | 后置 | webapp | 输出 PII 复述扫描缺失 | 未做 | 与 `verify_node()` 同源正则，`done` 事件前扫描 |
 | G12 | 后置 | webapp | 真实 token / 成本记账缺失（字符估算 `estimated=1`） | 未做 | 接供应商 `usage`，与估算台账分列；单价上线前用真实账单校准 |
 
-**统计口径说明**：12 条 = 前置 5（G1–G5）+ 中置 4（G6–G9）+ 后置 3（G10–G12）。其中 **中置 4 条全部命中 `webapp/` 演示切片**（G6/G7 为「完全缺失」，G8/G9 为「两端均缺」），即主理人指出的「中段缺失」；`backend/` 七节点已覆盖前/中/后置的骨架级实现，其剩余项集中在**模型级检测与逐句 grounding**（G5/G8/G10 等「只设计」），属 honest boundary，不算骨架实现缺陷。
+**统计口径说明**：12 条 = 前置 5（G1–G5）+ 中置 4（G6–G9）+ 后置 3（G10–G12）。其中 **中置 4 条全部命中 `backend/webapp/` 演示切片**（G6/G7 为「完全缺失」，G8/G9 为「两端均缺」），即主理人指出的「中段缺失」；`backend/` 七节点已覆盖前/中/后置的骨架级实现，其剩余项集中在**模型级检测与逐句 grounding**（G5/G8/G10 等「只设计」），属 honest boundary，不算骨架实现缺陷。
 
 ## 1.6 评审怎么讲（三句话版本）
 
 > 1. **「三段是纵深防御，不是三选一」**：前置在调模型之前挡人和挡内容（鉴权、注入检测、检索前权限裁剪、限流预算），中置在生成过程里保证每个进上下文的片段都过了 `decide()` 逐条授权、流式输出有实时检查点，后置在落地时做引用校验、PII 扫描、降级留痕和审计记账。
-> 2. **「我这套骨架把三段放进了一条状态机链」**：`backend/app/agent/orchestrator.py` 的七节点 `guard → retrieve → permission_filter → assemble → generate → verify → persist` 就是前中后置的落点，`blocked` 立刻 `break`，全程不调模型也返回带标记结果；`webapp/` 演示切片刻意只做前置 admin 门禁和后置降级留痕，中段的候选逐条复核和流式检测是**明确没做**的，我不拿演示替身冒充生产实现。
+> 2. **「我这套骨架把三段放进了一条状态机链」**：`backend/app/agent/orchestrator.py` 的七节点 `guard → retrieve → permission_filter → assemble → generate → verify → persist` 就是前中后置的落点，`blocked` 立刻 `break`，全程不调模型也返回带标记结果；`backend/webapp/` 演示切片刻意只做前置 admin 门禁和后置降级留痕，中段的候选逐条复核和流式检测是**明确没做**的，我不拿演示替身冒充生产实现。
 > 3. **「诚实边界」**：现在所有注入/PII 拦截都是**规则级正则**，不是模型级安全；项目里**没有内容安全模型**，逐句 grounding、引用高亮、真实 usage 计费、全局并发闸都还在「只设计/未做」。规则能挡住已知模式，挡不住语义变形，这一段我不会说成「已具备企业级内容安全」。
 
-配套可讲：`report/evaluation/evaluation-report.md` §6 降级矩阵（8 类故障都有留痕）、§9 Q&A、「能讲 / 不能讲」表；`report/assessment/kb-capability-checklist.md` F5（规则级注入/PII 已跑、模型级三道闸只设计）；`report/assessment/enterprise-readiness.md` §6 插件清单里 `guardrails` 明确标注「未接入（设计项）· 未做」。
+配套可讲：`docs/reports/evaluation/evaluation-report.md` §6 降级矩阵（8 类故障都有留痕）、§9 Q&A、「能讲 / 不能讲」表；`docs/reports/assessment/kb-capability-checklist.md` F5（规则级注入/PII 已跑、模型级三道闸只设计）；`docs/reports/assessment/enterprise-readiness.md` §6 插件清单里 `guardrails` 明确标注「未接入（设计项）· 未做」。
 
 ---
 
@@ -130,11 +130,11 @@
 
 | 项 | 实查结果 | 来源 |
 |---|---|---|
-| LLM provider | `WEBAPP_LLM_PROVIDER=discovery` | `.env:12`；`webapp/settings.py::DEFAULTS` 读 `WEBAPP_LLM_PROVIDER` |
+| LLM provider | `WEBAPP_LLM_PROVIDER=discovery` | `.env:12`；`backend/webapp/settings.py::DEFAULTS` 读 `WEBAPP_LLM_PROVIDER` |
 | 模型 id | `DISCOVERY_MODEL=deepseek-v4.1-flash-1017` | `.env:22`；`providers.py::get_llm()` discovery 分支默认值同款 |
 | 网关 | `DISCOVERY_BASE_URL=https://discovery-api.intern-ai.org.cn/v1` | `.env:20` |
-| Embedding / Rerank | 硅基流动 `BAAI/bge-m3` / `BAAI/bge-reranker-v2-m3` | `.env:36-49`；`report/evaluation/evaluation-report.md` §1 实测可用 |
-| 请求体实际字段 | `{"model", "messages", "stream": True, "temperature": 0.3}` —— **没有任何推理强度字段** | `webapp/providers.py::OpenAILikeLLMProvider._stream_raw()` |
+| Embedding / Rerank | 硅基流动 `BAAI/bge-m3` / `BAAI/bge-reranker-v2-m3` | `.env:36-49`；`docs/reports/evaluation/evaluation-report.md` §1 实测可用 |
+| 请求体实际字段 | `{"model", "messages", "stream": True, "temperature": 0.3}` —— **没有任何推理强度字段** | `backend/webapp/providers.py::OpenAILikeLLMProvider._stream_raw()` |
 
 **结论：用户要的「DeepSeek V4.1 Flash」已经接通并实测可用**（`evaluation-report.md` §1：单次探活 1159 ms ✅），**缺的只有「低思考 / 快速」这一档控制**。这是参数与配置问题，不是换模型问题。
 
@@ -144,14 +144,14 @@
 
 | 现象 | 项目内实测证据 | 对「快速档」的影响 |
 |---|---|---|
-| **冷启动 / reasoning 阶段延迟高且抖动大** | `report/evaluation/evaluation-report.md` §5：端到端问答 **59.7 s**；探活几次测到 **0.6 s / 9.6 s / 58 s**；`.env:24-25` 记「冷启动可达 13–58 s、热态约 0.5 s，测试脚本已放宽到 180 s」；`evalbench/probe_models.py::DIFFERENCES`：`deepseek-v4.1-flash-1017` 26.4 s，而 `minimax-m3` 0.8 s | 演示/评审要的是可预期的首字延迟，不是 60 秒空白 |
-| **reasoning token 占用预算** | `report/evaluation/evaluation-report.md` §1：`test_llm` 给 **256 token**（不是 24），原因是「token 给小了会只吐 reasoning 却把正文吃光，早期因此误判过『模型可用』」；`providers.py::test_llm()` docstring 同款 | 推理阶段消耗 `completion_tokens`，挤压正文预算；低思考档可把预算还给正文 |
-| **零正文 / 空白气泡** | `docs/archive/CHANGELOG.md:88/90` 记录两个已修问题：`empty_model_output`（推理模型只吐 `reasoning_content`）+ 连接测试 `token 24→256` 并返回 `reasoning_only` 标记；`webapp/rag.py::stream_answer()` 有 `empty_model_output` 兜底 | 低思考档若配合过小的 `max_tokens` 仍会复发，见 2.8 |
+| **冷启动 / reasoning 阶段延迟高且抖动大** | `docs/reports/evaluation/evaluation-report.md` §5：端到端问答 **59.7 s**；探活几次测到 **0.6 s / 9.6 s / 58 s**；`.env:24-25` 记「冷启动可达 13–58 s、热态约 0.5 s，测试脚本已放宽到 180 s」；`evals/evalbench/probe_models.py::DIFFERENCES`：`deepseek-v4.1-flash-1017` 26.4 s，而 `minimax-m3` 0.8 s | 演示/评审要的是可预期的首字延迟，不是 60 秒空白 |
+| **reasoning token 占用预算** | `docs/reports/evaluation/evaluation-report.md` §1：`test_llm` 给 **256 token**（不是 24），原因是「token 给小了会只吐 reasoning 却把正文吃光，早期因此误判过『模型可用』」；`providers.py::test_llm()` docstring 同款 | 推理阶段消耗 `completion_tokens`，挤压正文预算；低思考档可把预算还给正文 |
+| **零正文 / 空白气泡** | `docs/archive/CHANGELOG.md:88/90` 记录两个已修问题：`empty_model_output`（推理模型只吐 `reasoning_content`）+ 连接测试 `token 24→256` 并返回 `reasoning_only` 标记；`backend/webapp/rag.py::stream_answer()` 有 `empty_model_output` 兜底 | 低思考档若配合过小的 `max_tokens` 仍会复发，见 2.8 |
 
 ### ⚠️ 一处必须纠正的归因口径差异（两份既有文档说法不同）
 
-- `report/evaluation/evaluation-report.md` §1 / §5 把「零正文」归因于**推理模型把预算吃光**（并称 `deepseek-v4.1-flash-1017` 是推理模型）。
-- `evalbench/probe_models.py::DIFFERENCES`（更晚、专门做兼容探测的实测）明确写：
+- `docs/reports/evaluation/evaluation-report.md` §1 / §5 把「零正文」归因于**推理模型把预算吃光**（并称 `deepseek-v4.1-flash-1017` 是推理模型）。
+- `evals/evalbench/probe_models.py::DIFFERENCES`（更晚、专门做兼容探测的实测）明确写：
   > 「实测 6 个模型在 `max_tokens=256` 的探活下均返回正文（2 字）、`reasoning_only=False`；因此**『零正文』不是推理模型专属，本轮未复现 `reasoning_only` 现象**」；
   > 「实测 `max_tokens=24` 时 6 个模型全部返回空 content（**含非推理型**），属**网关侧 token 预算行为**；统一要求 `max_tokens>=512`，**不把它归因于模型类型**」；
   > 文件头 `recompute()` 的 `interpretation_note`：「原始测量值未改动；仅修正把网关共性误归因为推理模型的解释」。
@@ -164,10 +164,10 @@
 |---|---|---|
 | `backend/app/core/config.py:69` | `DEEPSEEK_THINKING: Literal["disabled","enabled"] = "disabled"` | 存在配置项 |
 | `backend/app/integrations/llm.py:51-53` | `if settings.DEEPSEEK_THINKING == "disabled": payload["thinking"] = {"type": "disabled"}`，注释「V4 系列默认开启 thinking；检索问答要的是低延迟，显式关闭」 | **这是 backend 生产骨架针对 DeepSeek 官方端点 `api.deepseek.com` 的私有字段写法**，属于「代码里写了」，**没有实测证据证明该字段在官方端点或 Discovery 网关生效** |
-| `webapp/providers.py` | `OpenAILikeLLMProvider` 走 Discovery 网关，payload 无 thinking / reasoning 字段；`test_llm()` 已读 `usage.completion_tokens_details.reasoning_tokens` 与 `reasoning_content`，返回 `reasoning_only` 标记；`_filter_inline_think()` 可剥离内联 `<mm:think>` / ` thinking` 思考块 | **探测与剥离能力已具备**，但**没有主动控制推理强度**；且探测字段是「观测」，不是「控制」 |
-| `evalbench/core/runner.py` | `max_tokens >= 512` 的 `require_min_max_tokens_512` 适配、`_parse_answer()` 处理 `reasoning_only` | 评测侧已有 token 预算防御，可作参考 |
+| `backend/webapp/providers.py` | `OpenAILikeLLMProvider` 走 Discovery 网关，payload 无 thinking / reasoning 字段；`test_llm()` 已读 `usage.completion_tokens_details.reasoning_tokens` 与 `reasoning_content`，返回 `reasoning_only` 标记；`_filter_inline_think()` 可剥离内联 `<mm:think>` / ` thinking` 思考块 | **探测与剥离能力已具备**，但**没有主动控制推理强度**；且探测字段是「观测」，不是「控制」 |
+| `evals/evalbench/core/runner.py` | `max_tokens >= 512` 的 `require_min_max_tokens_512` 适配、`_parse_answer()` 处理 `reasoning_only` | 评测侧已有 token 预算防御，可作参考 |
 
-> **2026-11-14 实测结论**：虽然 `backend/` 的 `thinking` 字段原本针对官方 DeepSeek 端点、`webapp/` 用的是 Intern-AI Discovery 网关（不同实现），但把同一字段移植到 Discovery 后**经对照实测确认生效**：`reasoning_tokens` 55 → 0、耗时 979 ms → 467 ms。此前「不能把 backend 写了字段说成 Discovery 已支持」的谨慎是对的，但结论现已由实测而非推断给出。换到其它网关时仍需重新验证，不可无条件移植。
+> **2026-11-14 实测结论**：虽然 `backend/` 的 `thinking` 字段原本针对官方 DeepSeek 端点、`backend/webapp/` 用的是 Intern-AI Discovery 网关（不同实现），但把同一字段移植到 Discovery 后**经对照实测确认生效**：`reasoning_tokens` 55 → 0、耗时 979 ms → 467 ms。此前「不能把 backend 写了字段说成 Discovery 已支持」的谨慎是对的，但结论现已由实测而非推断给出。换到其它网关时仍需重新验证，不可无条件移植。
 
 ## 2.4 OpenAI 兼容网关控制推理强度：常见三类参数（通用知识 + 本项目实测结论见 2.5）
 
@@ -179,7 +179,7 @@
 | ② 思考开关 | `"enable_thinking": false`，或 `"chat_template_kwargs": {"thinking": false}` | Qwen3 / DashScope 兼容、vLLM 等；布尔或模板参数关闭思考 | 同一网关不同模型可能不同；嵌套字段易被网关丢弃 |
 | ③ 私有字段 | 如本项目 backend 已写的 `"thinking": {"type": "disabled"}` | 供应商自定义对象/字符串 | 完全私有，跨网关不可移植；**已写 ≠ 已验证生效** |
 
-此外还有「把思考内容放 `reasoning_content` 而非 `content`」的**响应侧差异**（`providers.py::test_llm()` 与 `evalbench/core/runner.py::_parse_answer()` 都已处理），但那是**观测适配**，不是控制开关，不能混为一谈。
+此外还有「把思考内容放 `reasoning_content` 而非 `content`」的**响应侧差异**（`providers.py::test_llm()` 与 `evals/evalbench/core/runner.py::_parse_answer()` 都已处理），但那是**观测适配**，不是控制开关，不能混为一谈。
 
 ## 2.5 Discovery 网关：2026-11-14 参数对照实测（结论已确认）
 
@@ -223,7 +223,7 @@
 **B. 探测（复用已有 seam，不新增协议）**
 - 复用 `providers.py::test_llm()`：它已返回 `latency_ms`、`reasoning_tokens`、`content_chars`、`reasoning_only`。设计一个「**带参数 vs 不带参数**」的对照探测，比较 `reasoning_tokens` 是否下降、`reasoning_content` 是否为空、正文是否完整、墙钟延迟是否改善。
 - 探测结果**只记录、不自动断言生效**：参数被网关静默忽略（HTTP 200 但 `reasoning_tokens` 无变化）必须判为「未生效」，而不是「成功」。
-- 与 `webapp/routers_settings.py::test_provider` 的 `/api/settings/test` 对齐，失败也返回 200 + 原因（现有约定），便于前端展示。
+- 与 `backend/webapp/routers_settings.py::test_provider` 的 `/api/settings/test` 对齐，失败也返回 200 + 原因（现有约定），便于前端展示。
 
 **C. 回退（不假装用了）**
 - 网关返回 400 / 参数被忽略 / 探测不可用 → **自动退回 `off`**（不发送任何推理字段，保持现有链路），并把 `reasoning_mode_effective = "unsupported"`（或 `fallback`）结构化透出到设置页与日志。
@@ -245,7 +245,7 @@
 | 观测点 | 现有可读位置 | 生效判据 | 当前可得性 |
 |---|---|---|---|
 | ① 首 token 延迟（TTFT） | `providers.py::test_llm()` 只有整请求 `latency_ms`；SSE 链路无逐 token 计时 | 同模型、同 prompt、同网络条件下，低思考档首 token 明显早于基线（`off`） | **⚠️ 当前无流式 TTFT 埋点**（对应缺口 G9），需先补埋点；补之前只能用 `latency_ms` 作近似，且必须标注「墙钟时间，非首 token」 |
-| ② `reasoning_content` 是否为空 | `test_llm()` 已计算 `reasoning_only`；`evalbench/core/runner.py::_parse_answer()` 处理回退 | 非流式探测返回 `content` 有正文、`reasoning_content` 为空或显著变短 | ✅ 已有 |
+| ② `reasoning_content` 是否为空 | `test_llm()` 已计算 `reasoning_only`；`evals/evalbench/core/runner.py::_parse_answer()` 处理回退 | 非流式探测返回 `content` 有正文、`reasoning_content` 为空或显著变短 | ✅ 已有 |
 | ③ `usage.completion_tokens_details.reasoning_tokens` | `test_llm()` 已读取并返回 `reasoning_tokens` | 与 `off` 基线对照，该值下降或为 0/不存在 | ✅ **已实测**：网关确实上报，基线 55 → `thinking=disabled` 时 0，且 `reasoning_content` 消失 |
 
 **判定纪律**：三个观测点里 ②③ 可先做、① 需补埋点；**任一项显示「无变化」即判未生效并回退**，不得用「延迟这次碰巧快了」当生效证据（冷启动抖动 0.6/9.6/58 s 已被实测记录，单次对比无统计意义，需多次采样）。
@@ -260,7 +260,7 @@
 
 | 参数 / 标记 | 现状（实查） | 与低思考档的相互作用 | 落地注意 |
 |---|---|---|---|
-| `max_tokens` | 流式 `_stream_raw()` **不传** `max_tokens`（走网关默认）；`complete()` 默认 256、`test_llm()` 用 256；`evalbench/core/runner.py` 要求 `>=512`（`require_min_max_tokens_512`） | 低思考档若同时收紧 `max_tokens`，会重现「正文被吃光」；而 `probe_models.py` 实测表明**小预算空正文是网关侧共性、非推理模型专属**（6 个模型 `max_tokens=24` 全部空） | 不为「快」而压低 token 预算；如需显式预算，遵循既有 `>=512` 口径，并把归因写成「网关预算行为」而非「推理模型」 |
+| `max_tokens` | 流式 `_stream_raw()` **不传** `max_tokens`（走网关默认）；`complete()` 默认 256、`test_llm()` 用 256；`evals/evalbench/core/runner.py` 要求 `>=512`（`require_min_max_tokens_512`） | 低思考档若同时收紧 `max_tokens`，会重现「正文被吃光」；而 `probe_models.py` 实测表明**小预算空正文是网关侧共性、非推理模型专属**（6 个模型 `max_tokens=24` 全部空） | 不为「快」而压低 token 预算；如需显式预算，遵循既有 `>=512` 口径，并把归因写成「网关预算行为」而非「推理模型」 |
 | `temperature` | 流式硬编码 `0.3`；`complete()` 可传（默认 `0.0`）；`test_llm()` 不传；`probe_models.py` 实测 `temperature=0` / `top_p=1` 在 6 个模型被网关接受 | 推理强度与采样随机性是**两个正交维度**，低思考不应靠改 `temperature` 实现；对照探测须固定 `temperature`，否则延迟/内容差异无法归因 | 探测时固定同一 `temperature`；不要把「降温度」当成低思考 |
 | `stream_interrupted` | `rag.py::stream_answer()`：已吐正文后断流只在尾部标记中断，**绝不把降级文案拼到真答案后面** | 低思考档降低首 token 延迟，可能改变断流发生时机；标记语义不得因档位切换而放宽 | 保持原逻辑；新增档位不得绕过该标记 |
 | `empty_model_output` | `rag.py::stream_answer()`：模型正常收尾却零正文 → 用检索片段兜底并留痕（对应 `CHANGELOG.md:88` 已修问题） | 低思考档 + 过小 `max_tokens` 仍可能零正文；此标记是最后一道兜底，**必须保留且优先于「档位已生效」的宣称** | 只要触发 `empty_model_output`，本次即不得记为「低思考档成功」；先查预算与参数，再谈档位 |
@@ -272,9 +272,9 @@
 |---|---|
 | 不写「Discovery 网关支持 `reasoning_effort` / `enable_thinking`」 | 这两类参数从未在本网关实测；只有 `thinking` 对象字段经 §2.5 对照实测生效 |
 | 不写「元数据里列了布尔 `reasoning` 参数所以它可用」 | 实测 `reasoning=false/true` 都是 `reasoning_tokens=55`，不生效；这个反面例子本身就是可讲要点的点 |
-| 不把「零正文」断言为推理模型专属 | `evalbench/probe_models.py::DIFFERENCES` 明确修正为**网关侧 token 预算共性**（6 模型含非推理型全部空） |
+| 不把「零正文」断言为推理模型专属 | `evals/evalbench/probe_models.py::DIFFERENCES` 明确修正为**网关侧 token 预算共性**（6 模型含非推理型全部空） |
 | 不把「代码里写了」写成「已启用」 | 配置/字段存在 ≠ 参数被接受 ≠ 观测到生效 |
-| 不编造价格、配额、模型能力或延迟数字 | 本文所有数字均引自 `report/evaluation/evaluation-report.md`、`.env`、`evalbench/probe_models.py` 的既有实测，未新增测量 |
+| 不编造价格、配额、模型能力或延迟数字 | 本文所有数字均引自 `docs/reports/evaluation/evaluation-report.md`、`.env`、`evals/evalbench/probe_models.py` 的既有实测，未新增测量 |
 | 不把「参数生效」写成「质量或成本结论」 | §2.5 是 4 次轻量对照调用，未做语料集评测、未做压测、单价与配额仍 `__TBC__` |
 
 ---
@@ -286,13 +286,13 @@
 | 前中后置七节点编排 | `backend/app/agent/orchestrator.py`：`INJECTION_PATTERNS`、`PII_PATTERNS`、`guard_node`、`permission_filter_node`、`verify_node`、`persist_node`、`DEFAULT_ORDER` |
 | 权限纯函数与召回复核 | `backend/app/services/permission.py::decide()` / `filter_candidates()`；`backend/app/services/search.py` |
 | 后端 LLM 与已有 thinking 字段 | `backend/app/integrations/llm.py:44-54`、`RAG_SYSTEM_PROMPT`、`build_rag_messages()`；`backend/app/core/config.py:69` |
-| webapp 前端门禁 / 限流 | `webapp/deps.py`、`webapp/main.py::rate_limit_gate`、`webapp/observability.py::check_budget()/record_usage()/PLUGINS` |
-| webapp 流式问答与检索 | `webapp/routers_chat.py`、`webapp/rag.py`（`_load_ready_chunks()` / `retrieve()` / `stream_answer()` / `search_debug()`）、`webapp/providers.py`（`OpenAILikeLLMProvider` / `test_llm()` / `classify_429()` / `_filter_inline_think()`） |
-| 配置与命名空间 | `webapp/settings.py`（`DEFAULTS`/`ALLOWED`/`ENUMS`/`effective_embedding()`）、`.env`（`WEBAPP_` 前缀约定、`DISCOVERY_*`） |
-| 既有实测与降级矩阵 | `report/evaluation/evaluation-report.md` §1 / §5 / §6 / §9 / §10；`report/assessment/enterprise-readiness.md` §4 / §5 / §6 / §10；`report/assessment/kb-capability-checklist.md` F5；`docs/archive/CHANGELOG.md:88/90` |
-| 推理预算与延迟实测 | `evalbench/probe_models.py::DIFFERENCES`（`max_tokens` 与归因修正）、`evalbench/core/runner.py`（`>=512` 适配、`_parse_answer()`） |
+| webapp 前端门禁 / 限流 | `backend/webapp/deps.py`、`backend/webapp/main.py::rate_limit_gate`、`backend/webapp/observability.py::check_budget()/record_usage()/PLUGINS` |
+| webapp 流式问答与检索 | `backend/webapp/routers_chat.py`、`backend/webapp/rag.py`（`_load_ready_chunks()` / `retrieve()` / `stream_answer()` / `search_debug()`）、`backend/webapp/providers.py`（`OpenAILikeLLMProvider` / `test_llm()` / `classify_429()` / `_filter_inline_think()`） |
+| 配置与命名空间 | `backend/webapp/settings.py`（`DEFAULTS`/`ALLOWED`/`ENUMS`/`effective_embedding()`）、`.env`（`WEBAPP_` 前缀约定、`DISCOVERY_*`） |
+| 既有实测与降级矩阵 | `docs/reports/evaluation/evaluation-report.md` §1 / §5 / §6 / §9 / §10；`docs/reports/assessment/enterprise-readiness.md` §4 / §5 / §6 / §10；`docs/reports/assessment/kb-capability-checklist.md` F5；`docs/archive/CHANGELOG.md:88/90` |
+| 推理预算与延迟实测 | `evals/evalbench/probe_models.py::DIFFERENCES`（`max_tokens` 与归因修正）、`evals/evalbench/core/runner.py`（`>=512` 适配、`_parse_answer()`） |
 | 推理开关参数对照（2026-11-14） | 本文件 §2.5；基线 / `thinking=disabled` / `reasoning=false` / `reasoning=true` 四组同题对照 |
-| 网关视觉能力（2026-11-14） | `parsing/vision_probe.py`、`docs/parsing/07-api-contracts.md` §1–§2：10 个模型中 6 个支持 image，双图对照传图实测通过 |
+| 网关视觉能力（2026-11-14） | `backend/parsing/vision_probe.py`、`docs/parsing/07-api-contracts.md` §1–§2：10 个模型中 6 个支持 image，双图对照传图实测通过 |
 
 ## 附录 B · 与本文档相关的其他在办任务（不越界，仅标注）
 

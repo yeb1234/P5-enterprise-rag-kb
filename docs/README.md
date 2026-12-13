@@ -1,42 +1,62 @@
 # P5 文档索引
 
 <p align="center">
-  <a href="../README.md">中文</a> · <a href="../README.en.md">English</a> · <a href="../report/review/architecture-review.md">架构说明</a> · <a href="README.md">文档索引</a>
+  <a href="../README.md">中文</a> · <a href="../README.en.md">English</a> · <a href="reports/review/architecture-review.md">架构说明</a> · <a href="README.md">文档索引</a>
 </p>
 
 > 项目总览看 [`../README.md`](../README.md)；英文总览看 [`../README.en.md`](../README.en.md)。
 >
 > **2026-12-08 结构重排**：原根目录平铺的 33 篇已按主题归入 9 个子目录，`docs/` 根目录除本文件外无散落文档；
-> 全部相对链接已重算。新增文档请按第五节「目录归属规则」放进对应子目录，并在本页补一行。
+> 全部相对链接已重算。新增文档请按第六节「目录归属规则」放进对应子目录，并在本页补一行。
 >
-> 报告类产物（验收、评审、评测、验证、就绪清单、可观测体检）统一在 [`../report/README.md`](../report/README.md)，
+> **2026-12-08 交付结构收敛**：项目根目录按 `yeb-agent-harness` 三层架构重排为 `frontend / backend / agent` 三个一级代码目录，
+> 部署物料收进 `docker/`；`evals / docs / delivery / scripts / runtime` 作为支撑目录保留。
+> 原 `report/` 整体并入 [`reports/`](reports/)，设计文档中的报告引用已同步为 `docs/reports/...`；本页新增第一节「按商业交付阶段进入」。
+>
+> 报告类产物（验收、评审、评测、验证、就绪清单、可观测体检）统一在 [`reports/README.md`](reports/README.md)，
 > 本页只保留设计、指南与编号系列。
 >
-> **关于历史路径**：`archive/CHANGELOG.md`、`pr/PR-*.md`、`../report/change-manifest.md`、`../report/git-pr-log.md`
+> **2026-12-14 路径口径收口**：活跃文档里 858 处 `src/...` 旧路径已按 16 条映射改写为现行位置
+> （`src/webapp/` → `backend/webapp/`、`src/agentflow/` → `agent/graphs/agentflow/` 等），
+> `archive/`、`pr/`、`reports/verification/structure-reorg-2026-12-08.md` 保留历史原貌不改。
+> 复核结论见 [`reports/verification/full-check-2026-12-14.md`](reports/verification/full-check-2026-12-14.md)。
+>
+> **关于历史路径**：`archive/CHANGELOG.md`、`pr/PR-*.md`、`reports/change-manifest.md`、`reports/git-pr-log.md`
 > 里出现的 `docs/xxx.md` 是**当时的路径**，未随本次重排改写。其中指向案例集、能力优先级、学习路线的引用，
-> 对应文件已迁至仓库外的 `career/`（个人材料，不随项目发布），按路径找不到属正常。
+> 对应文件已迁至 `delivery/career/`（个人材料，不随项目发布），按路径找不到属正常。
 
-## 一、先从你要干什么开始
+## 一、按商业交付阶段进入
+
+| 阶段 | 你要回答的问题 | 文档入口 |
+|---|---|---|
+| 1. 方案与范围 | 这个系统解决什么、边界在哪、为什么这么设计 | [`architecture/`](architecture/)、[`retrieval/`](retrieval/)、[`parsing/`](parsing/)、[`security/`](security/) |
+| 2. 研发与规范 | 代码怎么组织、接口怎么定、改动怎么留痕 | [`conventions/`](conventions/)、[`kb-routes/`](kb-routes/)、[`knowledge/`](knowledge/)、[`content-safety/`](content-safety/)、[`cache-recovery/`](cache-recovery/) |
+| 3. 质量与评测 | 效果怎么量、成本怎么算、结论能不能复跑 | [`quality/`](quality/)、[`perf/`](perf/)、[`reports/evaluation/`](reports/evaluation/)、[`reports/verification/`](reports/verification/) |
+| 4. 交付与验收 | 演示怎么讲、验收看什么、哪些没做 | [`showcase/`](showcase/)、[`demo/`](demo/)、[`pr/`](pr/)、[`reports/acceptance/`](reports/acceptance/)、[`reports/review/`](reports/review/)、[`reports/assessment/`](reports/assessment/) |
+| 5. 上线与运维 | 怎么部署、怎么排障、容量和灾备够不够 | [`runbook/`](runbook/)、[`production/`](production/)、[`reports/observability/`](reports/observability/) |
+| 6. 归档与留痕 | 当时为什么这么选、哪些结论已作废 | [`archive/`](archive/) |
+
+## 二、先从你要干什么开始
 
 | 你想…… | 去哪 |
 |---|---|
 | 把服务跑起来、查端口、排障 | [`runbook/`](runbook/) |
 | 搞清权限、上传、队列、工具体系 | [`architecture/`](architecture/) |
 | 搞清检索怎么召回、提示词怎么版本化 | [`retrieval/`](retrieval/) |
-| 看评测怎么做、成本怎么算 | [`quality/`](quality/) + [`../report/evaluation/`](../report/evaluation/) |
+| 看评测怎么做、成本怎么算 | [`quality/`](quality/) + [`reports/evaluation/`](reports/evaluation/) |
 | 看安全边界、PII、RBAC 选型 | [`security/`](security/) |
 | 看解析子系统（PDF / OCR / 表格 / MinerU） | [`parsing/`](parsing/) |
-| 看上线还差什么 | [`production/`](production/) + [`../report/assessment/`](../report/assessment/) |
+| 看上线还差什么 | [`production/`](production/) + [`reports/assessment/`](reports/assessment/) |
 | 查历史变更与已被替代的方案 | [`archive/`](archive/) |
 | 看 PR、能力演示、演示物料 | [`pr/`](pr/)、[`showcase/`](showcase/)、[`demo/`](demo/) |
 
-## 二、目录总览（9 个主题目录 + 9 个专题目录，共 80 篇）
+## 三、目录总览（9 个主题目录 + 9 个专题目录，共 82 篇）
 
 | 目录 | 篇数 | 解决什么问题 |
 |---|---|---|
 | [`runbook/`](runbook/) | 4 | 起服务、端口矩阵、部署上线、运维边界、26 个坑的排障记录 |
 | [`conventions/`](conventions/) | 2 | YEBSPEC Harness 规约、Git 分支与提交规范 |
-| [`architecture/`](architecture/) | 8 | 权限模型、分片上传、队列选型、工具层、编排扩展点、组织模型改造 |
+| [`architecture/`](architecture/) | 11 | 权限模型、分片上传、队列选型、工具层、编排扩展点、组织模型改造、知识资产三层视图、部门权限落地、检索档案与参数版本 |
 | [`retrieval/`](retrieval/) | 5 | 三路取证、向量后端适配、配置与提示词、多轮指代、只读 MCP 网关 |
 | [`quality/`](quality/) | 3 | 评估方案、成本指标口径、工业语料基准 |
 | [`security/`](security/) | 3 | 沙箱与资源闸、LLM 安全前中后置、RBAC 选型否决理由 |
@@ -54,19 +74,19 @@
 | [`pr/`](pr/) | 7 | 6 个 PR 的说明与索引 |
 | [`assets/`](assets/) | — | README 引用的架构图、截图、示例 PDF |
 
-## 三、建议阅读顺序
+## 四、建议阅读顺序
 
 1. [`../README.md`](../README.md) — 项目定位、能力边界、运行方式与已知限制。
-2. [`../report/review/architecture-review.md`](../report/review/architecture-review.md) — 当前架构边界、三套运行时和多用户多部门口径。
+2. [`reports/review/architecture-review.md`](reports/review/architecture-review.md) — 当前架构边界、三套运行时和多用户多部门口径。
 3. [`runbook/port-matrix.md`](runbook/port-matrix.md) → [`runbook/deployment-guide.md`](runbook/deployment-guide.md) — 先能跑起来。
 4. [`architecture/permission-model.md`](architecture/permission-model.md) — 一切检索的前置条件。
 5. [`retrieval/kb-routes/01-design.md`](kb-routes/01-design.md) — 三路取证怎么合。
-6. [`../report/acceptance/acceptance-report.md`](../report/acceptance/acceptance-report.md) — 验收范围与未完成项。
+6. [`reports/acceptance/acceptance-report.md`](reports/acceptance/acceptance-report.md) — 验收范围与未完成项。
 7. 之后按主题进入对应目录。
 
 ---
 
-## 四、分目录清单
+## 五、分目录清单
 
 ### `runbook/` · 运行手册（4）
 
@@ -210,7 +230,7 @@
 
 ---
 
-## 五、目录归属规则（新增文档时照这个放）
+## 六、目录归属规则（新增文档时照这个放）
 
 | 如果这篇文档主要讲…… | 放这里 |
 |---|---|
@@ -218,10 +238,10 @@
 | 代码怎么写、分支怎么开 | `conventions/` |
 | 一个机制的内部设计与边界（权限 / 上传 / 队列 / 工具 / 编排） | `architecture/` |
 | 检索、召回、提示词、模型接入、对外接口 | `retrieval/` |
-| 评测怎么做、成本怎么算、基准跑成什么样 | `quality/`（实测报告放 `../report/`） |
+| 评测怎么做、成本怎么算、基准跑成什么样 | `quality/`（实测报告放 `reports/`） |
 | 安全策略、沙箱、选型否决理由 | `security/` |
 | 文档怎么解析出来 | `parsing/` |
 | 上线、运维、监控、容量 | `production/` |
 | 已被替代的方案、变更日志、历史决策 | `archive/` |
 
-**三个不做**：不在 `docs/` 根目录新建散落文件；不把实测报告放进 `docs/`（进 `../report/`）；不在 `archive/` 里改历史结论（要改就在文首加「已于某日复核」）。
+**三个不做**：不在 `docs/` 根目录新建散落文件；不把实测报告放进 `docs/`（进 `reports/`）；不在 `archive/` 里改历史结论（要改就在文首加「已于某日复核」）。

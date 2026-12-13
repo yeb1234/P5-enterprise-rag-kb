@@ -9,7 +9,7 @@
 
 ## 1. 任务状态为什么要落库
 
-原来 `webapp/kb_routes.py` 用 `_jobs: dict` + `_job_locks` 记状态，够单进程演示用，但有两个
+原来 `backend/webapp/kb_routes.py` 用 `_jobs: dict` + `_job_locks` 记状态，够单进程演示用，但有两个
 实打实的洞：
 
 1. **进程重启即丢**：后台线程正在跑 Wiki 构建（十几批模型调用），进程一重启，这条
@@ -18,7 +18,7 @@
    就以为任务没启动，重复点一次，两份模型调用同时烧。
 
 现在状态落在 `scripts/pg_init.sql` 定义的 `kb_jobs` 表（DDL 唯一事实源仍然是那份文件，
-`webapp/db.py` 里没有 CREATE TABLE）。表建成幂等：`CREATE TABLE IF NOT EXISTS` +
+`backend/webapp/db.py` 里没有 CREATE TABLE）。表建成幂等：`CREATE TABLE IF NOT EXISTS` +
 `CREATE INDEX IF NOT EXISTS`，索引单独建，和本仓其它表同风格。
 
 - `worker_id = WORKER_ID`：模块导入时 `uuid.uuid4().hex` 生成一次，代表当前进程/副本。

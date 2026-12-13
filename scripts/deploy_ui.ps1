@@ -1,9 +1,9 @@
 # 把合并产物推到线上容器（可回滚）
-# 用法：pwsh -File scripts\deploy_ui.ps1 -Dist "work\ui\dist"
+# 用法：pwsh -File scripts\deploy_ui.ps1 -Dist "runtime\work\ui\dist"
 param(
-  [string]$Dist = "work\ui\dist",
+  [string]$Dist = "runtime\runtime\work\ui\dist",
   [string]$Container = "kb-webapp",
-  [string]$RemoteStatic = "/app/webapp/static/",
+  [string]$RemoteStatic = "/app/backend/webapp/static/",
   [switch]$DryRun
 )
 
@@ -18,23 +18,23 @@ foreach ($f in $files) {
 
 # 1) 先备份线上静态文件（回滚用）：优先从容器里取真实线上版本，取不到再退回仓库副本
 $ts = Get-Date -Format "yyyyMMdd-HHmmss"
-$backup = "work\ui\live-backup-$ts"
+$backup = "runtime\work\ui\live-backup-$ts"
 New-Item -ItemType Directory -Force -Path $backup | Out-Null
 docker cp "${Container}:${RemoteStatic}." $backup 2>$null
 if ($LASTEXITCODE -ne 0) {
-  Write-Output "[deploy] ⚠ 容器内取备份失败，退回仓库 webapp\static 副本"
-  foreach ($f in $files) { Copy-Item (Join-Path "webapp\static" $f) (Join-Path $backup $f) -Force }
+  Write-Output "[deploy] ⚠ 容器内取备份失败，退回仓库 backend\webapp\static 副本"
+  foreach ($f in $files) { Copy-Item (Join-Path "backend\webapp\static" $f) (Join-Path $backup $f) -Force }
 }
 Write-Output "[deploy] 线上静态已备份 -> $backup"
 
 if ($DryRun) { Write-Output "[deploy] DryRun：不写文件、不重启容器"; return }
 
-# 2) 落地到仓库 webapp/static（保持 LF，和 git 约定一致）
-foreach ($f in $files) { Copy-Item (Join-Path $Dist $f) (Join-Path "webapp\static" $f) -Force }
-Write-Output "[deploy] 已写入 webapp\static"
+# 2) 落地到仓库 backend/webapp/static（保持 LF，和 git 约定一致）
+foreach ($f in $files) { Copy-Item (Join-Path $Dist $f) (Join-Path "backend\webapp\static" $f) -Force }
+Write-Output "[deploy] 已写入 backend\webapp\static"
 
 # 3) 进容器（静态文件是 bake 进镜像的，不走 volume）
-docker cp "webapp\static\." "${Container}:${RemoteStatic}"
+docker cp "backend\webapp\static\." "${Container}:${RemoteStatic}"
 if ($LASTEXITCODE -ne 0) { throw "docker cp 失败" }
 Write-Output "[deploy] 已 docker cp 到 ${Container}:${RemoteStatic}"
 

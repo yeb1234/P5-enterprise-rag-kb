@@ -40,7 +40,7 @@ PRS = (
      "多用户网关加固五项 + 腾讯云指导页",
      "127 单测（含 18 项加固）；33/33 e2e；容器内实测 413 `PAYLOAD_TOO_LARGE`、"
      "429 `RATE_LIMIT_IP_EXCEEDED`、并发闸 503 `SERVER_BUSY`、伪造 XFF 不换限流桶、A 超支不影响 B",
-     "限流是单机内存窗口，多副本需换 Redis 或云网关；`backend/` 骨架仍只有预留，未接并发闸"),
+     "限流是单机内存窗口，多副本需换 Redis 或云网关；`src/backend/` 骨架仍只有预留，未接并发闸"),
     (6, "feature/case-study", "66d5c24", "8ac4224",
      "14 个真实缺陷案例集 + 图文教学页 + PR 记录",
      "`cases.html`（个人材料，已移出仓库） HTMLParser 配对无异常、零外部资源、5 锚点、14 张案例卡；"
@@ -51,7 +51,7 @@ PRS = (
 CHECKLIST = """## 检查清单
 
 - [x] 相关单测 / 集成脚本 / e2e 自测通过
-- [x] `git diff --exit-code -- eval/ demo/ backend/ parsing/ guardrails/ cache/ knowledge/` 为空（除本 PR 声明范围）
+- [x] `git diff --exit-code -- evals/eval/ delivery/demo/ src/backend/ src/parsing/ src/guardrails/ src/cache/ src/knowledge/` 为空（除本 PR 声明范围）
 - [x] 新增交付物密钥 grep 零命中
 - [x] 三态标注（已实现 / 只设计 / 未做）与事实一致
 - [x] 变更说明包含「为什么」而不只是「改了什么」

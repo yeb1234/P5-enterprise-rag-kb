@@ -1,0 +1,1255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>企业级知识库 · 可运行演示切片</title>
+  <!-- 同步执行：在 CSS 应用前写好 data-theme / data-mode，首屏无主题闪烁 -->
+  <script src="/theme.js?v=21"></script>
+  <script src="/i18n.js?v=26"></script>
+  <link rel="stylesheet" href="/style.css?v=38" />
+<link rel="stylesheet" href="/docai.css?v=3" />
+</head>
+<body>
+
+<!-- ============ 登录 / 注册 ============ -->
+<div id="auth-view" class="auth-page">
+  <div class="auth-hero">
+    <div class="brand"><span class="brand-mark">KB</span> 企业级知识库系统</div>
+    <h1>从文档到问答，<br />再到评测闭环。</h1>
+    <p>一个可运行、可讲解的开发切片：注册登录 → 文档上传管理 → 流式问答 → badcase 采集 → 管理员完成度与导出。</p>
+    <div class="auth-features">
+      <div class="feat"><span class="dot">1</span><div><b>文档上传与分析排队</b><span>繁忙时显示队列位置，分析降级留痕，状态实时可见</span></div></div>
+      <div class="feat"><span class="dot">2</span><div><b>流式问答与断线恢复</b><span>SSE 逐 token 输出，断线自动续传，检索为空主动降级</span></div></div>
+      <div class="feat"><span class="dot">3</span><div><b>badcase 采集闭环</b><span>一键标记关联评估任务，管理员按条件检索与导出</span></div></div>
+      <div class="feat"><span class="dot">4</span><div><b>管理员完成度看板</b><span>任务总数 / 已完成 / 待处理 / 完成率 / 状态一目了然</span></div></div>
+    </div>
+  </div>
+  <div class="auth-panel">
+    <div class="card auth-card">
+      <h2 id="auth-title">欢迎回来</h2>
+      <p class="sub" id="auth-sub">登录以进入知识库工作台</p>
+      <div class="auth-tabs">
+        <button id="tab-login" class="active" onclick="switchAuth('login')">登录</button>
+        <button id="tab-register" onclick="switchAuth('register')">注册账号</button>
+      </div>
+      <div id="auth-error" class="auth-error hidden"></div>
+      <div class="stack">
+        <div class="field"><label>用户名</label><input id="auth-username" class="input" placeholder="请输入用户名" autocomplete="username" /></div>
+        <div class="field" id="auth-email-field"><label>邮箱（可选）</label><input id="auth-email" class="input" placeholder="name@example.com" /></div>
+        <div class="field"><label>密码</label><input id="auth-password" class="input" type="password" placeholder="至少 6 位" autocomplete="current-password" /></div>
+        <button class="btn btn-primary" id="auth-submit" onclick="submitAuth()" style="width:100%;padding:11px">登录</button>
+      </div>
+      <div class="auth-hint" id="auth-hint">
+        演示管理员账号：<b>admin</b> / <b>admin123</b>（管理后台仅对 admin 可见）。<br />
+        也可以直接注册一个普通账号体验问答与 badcase 采集。
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 主应用 ============ -->
+<div id="app-view" class="app hidden">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">KB</span> 企业级知识库</div>
+    <nav class="nav">
+      <div class="nav-group">工作台</div>
+      <button data-view="home" class="active" onclick="switchView('home')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10l9-7 9 7v10H3z"/><path d="M9 20v-6h6v6"/></svg>
+        工作台概览
+      </button>
+      <button data-view="chat" onclick="switchView('chat')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg>
+        智能问答
+      </button>
+      <button data-view="docs" onclick="switchView('docs')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h10l6 6v10H4z"/><path d="M14 4v6h6"/></svg>
+        文档管理
+      </button>
+      <button data-view="search" onclick="switchView('search')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        检索调试
+        <span class="nav-tag soft">DEV</span>
+      </button>
+      <div class="nav-group">质量与治理</div>
+      <button data-view="tasks" onclick="switchView('tasks')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="2"/></svg>
+        任务中心
+      </button>
+      <button data-view="eval" onclick="switchView('eval')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
+        评测中心
+      </button>
+      <button data-view="evaltest" onclick="switchView('evaltest')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/><circle cx="19" cy="6" r="1.5"/></svg>
+        评估测试
+        <span class="nav-tag soft">OBS</span>
+      </button>
+      <button data-view="parsing" onclick="switchView('parsing')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>
+        解析实验室
+        <span class="nav-tag soft">NEW</span>
+      </button>
+      <button data-view="docai" onclick="switchView('docai')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/></svg>
+        文档结构化
+        <span class="nav-tag soft">NEW</span>
+      </button>
+      <button data-view="knowledge" onclick="switchView('knowledge')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/><path d="M5 5l14 14"/></svg>
+        知识治理
+        <span class="nav-tag soft">NEW</span>
+      </button>
+      <button data-view="admin" id="nav-admin" class="hidden" onclick="switchView('admin')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg>
+        管理后台 <span class="nav-tag">ADMIN</span>
+      </button>
+      <button data-view="audit" id="nav-audit" class="hidden" onclick="switchView('audit')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
+        审计日志 <span class="nav-tag">ADMIN</span>
+      </button>
+      <div class="nav-group">系统</div>
+      <button data-view="settings" id="nav-settings" class="hidden" onclick="switchView('settings')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+        模型设置 <span class="nav-tag">ADMIN</span>
+      </button>
+      <button data-view="system" onclick="switchView('system')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>
+        系统设置与边界
+      </button>
+      <button data-view="runtime" onclick="switchView('runtime')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16v12H4z"/><path d="M8 7V4h8v3M8 13h8M8 16h5"/></svg>
+        缓存与恢复
+        <span class="nav-tag soft">NEW</span>
+      </button>
+      <button data-view="safety" onclick="switchView('safety')">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+        内容安全 / PII
+        <span class="nav-tag soft">NEW</span>
+      </button>
+      <div class="nav-group">知识资产</div>
+      <!-- 三层关系视图：与主应用共用 shell.js 外壳；读 /api/kg/*，不新增主应用路由也不改检索链路 -->
+      <a class="nav-item" href="/kg.html" title="/kg.html">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="8" r="2.4"/><circle cx="9" cy="18" r="2.4"/><path d="M8.2 7.2l7.4 .8M7 8.3l1.4 7.4M16.6 10.2l-6 6"/></svg>
+        本体 · 引用 · 实体图
+        <span class="nav-tag soft">NEW</span>
+      </a>
+      <!-- 部门权限页：与主应用共用 shell.js 外壳；读 /api/perm/*，判定与检索共用 perm/policy.py -->
+      <a class="nav-item" href="/perm.html" title="部门权限 · 谁能看见什么">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="7" r="3"/><path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6"/><path d="M18 8l2 2 3-3" transform="translate(-3 -1)"/></svg>
+        部门权限
+        <span class="nav-tag soft">NEW</span>
+      </a>
+      <!-- 同标签跳转：内嵌预览面板会拦截 window.open / target=_blank；地址写进 title 便于复制 -->
+      <a id="nav-showcase" class="nav-item" href="http://127.0.0.1:12405" title="http://127.0.0.1:12405">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h7v16H4z"/><path d="M13 4h7v16h-7z"/><path d="M7 9h1M7 13h1M16 9h1M16 13h1"/></svg>
+        解析工作台
+        <span class="nav-tag soft">12405</span>
+      </a>
+      <!-- 双前端并存：新版 React 控制台（7 页面，共用同一套库与上传卷） -->
+      <a id="nav-react" class="nav-item" href="http://127.0.0.1:12905" title="http://127.0.0.1:12905"
+         onclick="this.href='http://'+location.hostname+':12905';">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18M8 21h8"/></svg>
+        新版控制台
+        <span class="nav-tag soft">12905</span>
+      </a>
+    </nav>
+    <div class="side-foot">
+      <div class="sys-line"><span class="sys-dot" id="sys-dot"></span><span id="sys-text">系统运行中</span></div>
+      <div class="env-note">离线演示切片 · PostgreSQL 真值<br />占位 LLM / 进程内队列</div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <h3 id="page-title">文档管理</h3>
+        <div class="crumb" id="page-crumb">工作台 / 文档管理</div>
+      </div>
+      <div class="spacer"></div>
+      <div class="appearance" id="appearance">
+        <label class="appearance-label" for="kb-lang">语言</label>
+        <select id="kb-lang" class="select lang-select" aria-label="语言 / Language" onchange="setLang(this.value)">
+          <option value="zh">中文</option><option value="en">EN</option>
+        </select>
+        <span class="sep"></span>
+        <span class="appearance-label">主题色</span>
+        <div class="swatches" id="kb-swatches" role="group" aria-label="主题色 / Accent color"></div>
+        <span class="sep"></span>
+        <button class="mode-btn" id="kb-mode" onclick="toggleMode()" aria-label="外观模式 / Appearance"></button>
+      </div>
+      <span id="busy-inline" class="badge badge-gray hidden">空闲</span>
+      <div class="user-chip">
+        <span class="avatar" id="user-avatar">U</span>
+        <span id="user-name">—</span>
+        <span class="role-pill hidden" id="user-role">ADMIN</span>
+      </div>
+      <button class="btn btn-sm" onclick="logout()">退出</button>
+    </header>
+
+    <div id="banners"></div>
+
+    <main class="content">
+
+      <!-- ---------- 文档管理 ---------- -->
+      <section id="view-docs">
+        <div class="page-head">
+          <div><h2>文档管理</h2><p>上传说明书等文本，系统自动分块建索引；繁忙时会排队并实时反馈。</p></div>
+          <div class="head-actions">
+            <button class="btn btn-sm" onclick="seedSample()">生成示例说明书</button>
+            <button class="btn btn-sm" onclick="refreshDocs()">刷新</button>
+          </div>
+        </div>
+
+        <div class="meta-strip">
+          <div class="meta-item"><span>已上传文档</span><b id="stat-docs">—</b></div>
+          <div class="meta-item"><span>已就绪</span><b id="stat-ready">—</b></div>
+          <div class="meta-item"><span>分块总数</span><b id="stat-chunks">—</b></div>
+          <div class="meta-item"><span>处理失败 / 降级</span><b id="stat-error">—</b></div>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>上传与运行状态</h3><span class="ph-sub">并发上限 2，超出自动排队；队列文件名明细仅管理员可见</span>
+          </header>
+          <div class="panel-body">
+            <div class="split docs-upload-row">
+              <div class="docs-drop" id="drop-zone" onclick="document.getElementById('file-input').click()">
+                <div class="up-ico">↑</div>
+                <div class="docs-drop-text">
+                  <b>点击选择文件，或拖拽到此处</b>
+                  <span>支持 txt / md / csv / json / py 等纯文本；其他格式会给出降级提示</span>
+                </div>
+                <input type="file" id="file-input" class="hidden" multiple onchange="handleFiles(this.files)" />
+              </div>
+              <div class="docs-status-side">
+                <div id="busy-detail" class="muted small">正在读取…</div>
+                <div class="kv-line"><span>排队 / 分析中</span><b id="stat-queue">—</b></div>
+              </div>
+            </div>
+            <p class="note" id="upload-note">分析并发上限为 2，超出后自动排队 —— 可连续上传多个文件观察繁忙提示。</p>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>文档列表</h3><span class="ph-sub">前端按文件名 / 状态 / 类型过滤，数据来自当前内存态</span>
+          </header>
+          <div class="panel-body flush">
+            <div class="toolbar docs-toolbar">
+              <input id="docs-q" class="input" placeholder="搜索文件名…" oninput="docsFilterSync()" />
+              <select id="docs-status" class="select" onchange="docsFilterSync()">
+                <option value="">全部状态</option>
+                <option value="ready">已就绪</option>
+                <option value="error">失败</option>
+                <option value="queued">排队中</option>
+                <option value="analyzing">分析中</option>
+              </select>
+              <select id="docs-type" class="select" onchange="docsFilterSync()">
+                <option value="">全部类型</option>
+              </select>
+              <div class="tb-right"><span class="muted small" id="docs-count">—</span></div>
+            </div>
+            <div id="docs-table"></div>
+          </div>
+        </section>
+
+        <p class="note"><b>口径边界：</b>后端未提供单文档「重试」接口，失败行只能删除后重新上传；表内重试入口为演示级标注。状态以接口返回为准，分块数仅统计已就绪文档的分块。</p>
+      </section>
+
+      <!-- ---------- 智能问答 ---------- -->
+      <section id="view-chat" class="hidden">
+        <div class="page-head" style="margin-bottom:12px">
+          <div><h2>智能问答</h2><p>基于已入库文档回答，引用可追溯；检索不到时明确说明。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="newConversation()">新建对话</button></div>
+        </div>
+        <div class="chat-wrap">
+          <div class="card chat-main">
+            <div class="chat-log" id="chat-log"></div>
+            <div class="chat-input">
+              <div class="chat-composer">
+                <textarea id="chat-q" class="textarea" rows="1" placeholder="输入问题，例如：设备如何配网？" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea>
+                <button class="btn btn-primary" id="chat-send" onclick="sendChat()">发送</button>
+              </div>
+              <div class="chat-status" id="chat-status"><span class="status-dot"></span><span id="chat-status-text">就绪 · Enter 发送，Shift+Enter 换行</span></div>
+            </div>
+          </div>
+          <div class="card chat-side">
+            <h4>历史会话 <span class="small muted" id="conv-count">0</span></h4>
+            <div class="chat-side-sub">点击可追溯来源</div>
+            <input id="conv-search" class="input conv-search" placeholder="搜索历史问题" oninput="filterConversations()" />
+            <div id="conv-list" class="conv-list"><div class="muted small">还没有历史会话</div></div>
+            <h4 style="margin-top:16px">本次会话</h4>
+            <div class="kv-line"><span>会话 ID</span><b id="conv-id" class="small">—</b></div>
+            <div class="kv-line"><span>消息数</span><b id="conv-msgs">0</b></div>
+            <div class="kv-line"><span>已标记 badcase</span><b id="conv-bc">0</b></div>
+            <div class="kv-line"><span>连接状态</span><b id="conv-conn" class="small">正常</b></div>
+            <div class="tip" style="margin-top:16px">
+              <h4>降级与恢复</h4>
+              <ul>
+                <li>知识库无命中 → 明确提示，不编造</li>
+                <li>流中断 → 携带 resume_from 自动续传（最多 3 次）</li>
+                <li>后端不可达 → 顶部断线横幅，恢复后自动刷新</li>
+                <li>令牌失效 → 自动退回登录页</li>
+              </ul>
+            </div>
+            <div class="tip">
+              <h4>试试这些问题</h4>
+              <ul>
+                <li>如何给设备配网？</li>
+                <li>badcase 谁能查看？</li>
+                <li>量子纠缠如何应用？（触发降级）</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- 管理后台（仅 admin） ---------- -->
+      <section id="view-admin" class="hidden">
+        <div class="page-head">
+          <div><h2>管理后台</h2><p>评估任务完成度总览，以及 badcase 的检索查看、展开核对与按条件导出。</p></div>
+          <div class="head-actions">
+            <span class="badge badge-purple">仅管理员</span>
+            <button class="btn btn-sm" onclick="loadAdmin()">刷新</button>
+          </div>
+        </div>
+
+        <div class="metric-grid" id="admin-stats"></div>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>各评估任务完成度</h3>
+            <span class="ph-sub">一条关联该任务的 badcase 计为一个已评测样本；完成度按任务目标数封顶，超额采集保留在明细</span>
+          </header>
+          <div class="panel-body" id="task-cards"></div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>badcase 检索与导出</h3>
+            <span class="ph-sub" id="bc-count">共 0 条记录</span>
+            <div class="ph-actions">
+              <button class="btn btn-sm" onclick="exportBadcases('csv')">下载 CSV</button>
+              <button class="btn btn-sm" onclick="exportBadcases('json')">下载 JSON</button>
+            </div>
+          </header>
+          <div class="panel-body">
+            <div class="toolbar">
+              <input id="f-q" class="input" placeholder="问题 / 回答 / 问题说明" onkeydown="if(event.key==='Enter')loadBadcases()" />
+              <select id="f-task" class="select" aria-label="评估任务"><option value="">全部任务</option></select>
+              <select id="f-status" class="select" aria-label="状态">
+                <option value="">全部状态</option><option value="pending">待处理</option><option value="in_review">复核中</option><option value="resolved">已解决</option>
+              </select>
+              <select id="f-source" class="select" aria-label="来源">
+                <option value="">全部来源</option><option value="chat">问答</option><option value="manual">手工</option><option value="eval">评测</option>
+              </select>
+              <input id="f-start" class="input" type="date" aria-label="起始日期" />
+              <input id="f-end" class="input" type="date" aria-label="结束日期" />
+              <div class="tb-right">
+                <button class="btn btn-primary btn-sm" onclick="loadBadcases()">查询</button>
+                <button class="btn btn-sm" onclick="resetFilter()">重置</button>
+              </div>
+            </div>
+            <div class="table-wrap" id="bc-table"></div>
+          </div>
+        </section>
+
+        <p class="note"><b>口径边界：</b>一条关联该任务的 badcase 记录视为已评测一个样本；完成度最多计到目标数，超额采集保留在明细中但不重复计入；整体完成率按各任务目标样本数加权。badcase 记录仅管理员可查看与导出，普通用户接口同样返回 403。</p>
+      </section>
+
+      <!-- ---------- 工作台概览 ---------- -->
+      <section id="view-home" class="hidden">
+        <div class="page-head">
+          <div><h2>工作台概览</h2><p>一屏看全知识库状态；普通用户只看自己的数据，admin 额外看到全局完成度与成员数。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadOverview()">刷新</button></div>
+        </div>
+        <div class="home-hero" id="home-stats"></div>
+        <div id="home-attention"></div>
+        <div class="grid-2 home-lower">
+          <div class="card padded">
+            <div class="section-title">快捷入口 <span class="section-hint">按任务进入</span></div>
+            <div class="shortcut-grid" id="home-shortcuts"></div>
+          </div>
+          <div class="card padded">
+            <div class="section-title">当前账号与数据口径</div>
+            <div id="home-scope"></div>
+          </div>
+        </div>
+        <details class="home-note">
+          <summary>这一页的数据怎么来的</summary>
+          <p>对应生产骨架 README §4 的「看板 /stats/overview」。演示切片不预聚合日报，每次刷新都从
+            PostgreSQL 业务表实时算，所以上传、问答、标记 badcase 之后数字会立刻变。
+            普通用户的统计强制带 owner_id / user_id / created_by 条件，不是把全局数字藏起来，而是根本不查。</p>
+        </details>
+      </section>
+
+      <!-- ---------- 检索调试 ---------- -->
+      <section id="view-search" class="hidden">
+        <div class="page-head">
+          <div><h2>检索调试</h2><p>只召回、不生成：把「召回前过滤 → 命中打分 → 是否降级」摊开看，不接模型生成。</p></div>
+        </div>
+
+        <p class="note" id="search-meta-hint">输入关键词回车后，这里展示本次召回的命中块数、最高分、可召回池 / 总分块与降级判定。</p>
+        <div class="meta-strip hidden" id="search-meta">
+          <div class="meta-item"><span>命中块数</span><b id="sm-hits">—</b></div>
+          <div class="meta-item"><span>最高分</span><b id="sm-top">—</b></div>
+          <div class="meta-item"><span>可召回 / 总分块</span><b id="sm-pool">—</b></div>
+          <div class="meta-item"><span>降级判定</span><b id="sm-degrade">—</b></div>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>召回预览</h3><span class="ph-sub">关键词重叠打分替身向量检索，只扫 ready 文档的分块</span>
+          </header>
+          <div class="panel-body">
+            <div class="toolbar">
+              <input id="sq" class="input" placeholder="例如：如何给设备配网？" onkeydown="if(event.key==='Enter')runSearch()" />
+              <div class="tb-right"><button class="btn btn-primary" id="sq-btn" onclick="runSearch()">召回预览</button></div>
+            </div>
+            <div id="search-hits">
+              <div class="state-block">
+                <div class="st-ico">◫</div>
+                <div class="st-title">还没有召回结果</div>
+                <div class="st-desc">输入关键词后回车，试试「量子纠缠」可以看到空召回触发的降级判定。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 三路取证：每一路的状态与证据（图谱子图、Wiki 命中的页面）。未开启另两路时只显示说明。 -->
+        <section class="panel">
+          <header class="panel-head">
+            <h3>三路取证</h3><span class="ph-sub">向量 / 图谱 / LLM Wiki 各取所需，未开启的路只说明状态</span>
+          </header>
+          <div class="panel-body">
+            <div id="search-routes">
+              <div class="state-block compact">
+                <div class="st-ico">◫</div>
+                <div class="st-text">
+                  <div class="st-title">仅向量检索已开启</div>
+                  <div class="st-desc">当前从原文分块里找证据；在「模型设置 → 检索路由」打开图谱检索或 LLM Wiki 后，这里会显示每一路的状态、图谱线索与 Wiki 证据。</div>
+                </div>
+              </div>
+            </div>
+            <div id="search-graph" class="hidden"></div>
+            <div id="search-wiki" class="hidden"></div>
+          </div>
+        </section>
+
+        <p class="note"><b>口径边界：</b>生产链路是 <b>先按权限过滤，再重排，再进模型</b>：
+          Milvus expr + <code>filter_candidates</code> 双重过滤，RRF 融合，P0 才加带降级开关的 Rerank。
+          本切片只有「ready 文档的分块」这一层前置条件，关键词重叠打分替身向量检索；
+          <b>未启用重排、未接模型</b>，页面字段刻意与生产口径对齐，方便对照着讲。</p>
+      </section>
+
+      <!-- ---------- 任务中心 ---------- -->
+      <section id="view-tasks" class="hidden">
+        <div class="page-head">
+          <div><h2>任务中心</h2><p>全局上传分析队列：谁在排队、积压多少。队列真值取自 documents.status，不是内存队列，进程重启后仍可重建。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadTasks()">刷新</button></div>
+        </div>
+
+        <div class="meta-strip" id="task-stats"></div>
+
+        <div class="split">
+          <section class="panel">
+            <header class="panel-head">
+              <h3>当前队列</h3><span class="ph-sub">真值来自 documents.status（queued / analyzing）</span>
+              <div class="ph-actions"><span class="badge badge-blue">演示级</span></div>
+            </header>
+            <div class="panel-body" id="task-queue"></div>
+          </section>
+          <section class="panel">
+            <header class="panel-head">
+              <h3>状态机语义</h3><span class="ph-sub">queued → analyzing → ready / error，非实时监控</span>
+            </header>
+            <div class="panel-body">
+              <div class="kv-line"><span>queued</span><b>已入队，等待并发闸</b></div>
+              <div class="kv-line"><span>analyzing</span><b>提取 → 分块 → 落库</b></div>
+              <div class="kv-line"><span>ready</span><b>分块可被检索</b></div>
+              <div class="kv-line"><span>error</span><b>格式不支持 / 文件丢失，留具体原因</b></div>
+              <p class="note">生产链路还有 upload_sessions / batches / 页级 chord 四层进度与 SSE 权威快照；本切片用进程内信号量 + 2.5s 轮询展示同一语义，不是 Celery + RabbitMQ。</p>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head"><h3>按用户积压</h3><span class="ph-sub">普通用户仅见部门 + 用户短码 + 计数</span></header>
+          <div class="panel-body flush"><div class="table-wrap" id="task-by-user"></div></div>
+        </section>
+
+        <section class="panel hidden" id="task-by-dept-card">
+          <header class="panel-head">
+            <h3>按部门</h3><span class="ph-sub">部门级聚合计数</span>
+            <div class="ph-actions"><span class="badge badge-purple">仅管理员</span></div>
+          </header>
+          <div class="panel-body flush"><div class="table-wrap" id="task-by-dept"></div></div>
+        </section>
+
+        <section class="panel hidden" id="task-details-card">
+          <header class="panel-head">
+            <h3>文件名明细</h3><span class="ph-sub">最多 200 条，按提交时间升序</span>
+            <div class="ph-actions"><span class="badge badge-purple">仅管理员</span></div>
+          </header>
+          <div class="panel-body flush"><div class="table-wrap" id="task-details"></div></div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><h3>最近文档状态</h3><span class="ph-sub">仅自己的文档（/api/docs）</span></header>
+          <div class="panel-body flush"><div class="table-wrap" id="task-docs"></div></div>
+        </section>
+
+        <p class="note">口径边界：格式不支持 → error + 原因；繁忙 → 排队并显示位置；检索为空 → 拒答不编造；流中断 → resume_from 续传；后端不可达 → 红色横幅自动重连；令牌失效 → 退回登录。全部可见、全部留痕，不静默。
+          <span class="badge badge-gray">只设计</span> 页级 chord 与 SSE 权威快照仍为设计目标，本轮用 2.5s 轮询 + 进程内信号量演示同一语义，未实现。</p>
+      </section>
+
+      <!-- ---------- 评测中心 ---------- -->
+      <section id="view-eval" class="hidden">
+        <div class="page-head">
+          <div><h2>评测中心</h2><p>评估任务进度 + 版本化对象清单；占位档位下质量结论明确不可比，不可作为质量基线。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadEval()">刷新</button></div>
+        </div>
+        <div id="eval-banner"></div>
+        <div class="meta-strip" id="eval-stats"></div>
+        <section class="panel">
+          <header class="panel-head">
+            <h3>版本化对象</h3><span class="ph-sub">实时读自 eval/config/registry.json</span>
+          </header>
+          <div class="panel-body flush"><div class="table-wrap" id="eval-objects"></div></div>
+        </section>
+        <p class="note" id="eval-note"></p>
+      </section>
+
+      <!-- ---------- 审计日志（仅 admin） ---------- -->
+      <section id="view-audit" class="hidden">
+        <div class="page-head">
+          <div><h2>审计日志</h2><p>只追加台账：按动作、操作人与时间窗回放「谁在什么时候做了什么、结果如何」。</p></div>
+          <div class="head-actions">
+            <span class="badge badge-purple">仅管理员</span>
+            <button class="btn btn-sm" onclick="loadAudit()">刷新</button>
+          </div>
+        </div>
+        <section class="panel">
+          <header class="panel-head">
+            <h3>事件台账</h3><span class="ph-sub" id="audit-count">共 0 条</span>
+          </header>
+          <div class="panel-body">
+            <div class="toolbar">
+              <select id="a-action" class="select" aria-label="动作类型">
+                <option value="">全部动作</option>
+                <option value="login">登录</option><option value="register">注册</option>
+                <option value="upload">上传</option><option value="delete">删除</option>
+                <option value="chat">问答</option><option value="search">检索调试</option>
+                <option value="badcase">badcase</option><option value="export">导出</option>
+              </select>
+              <input id="a-actor" class="input" placeholder="操作人（精确匹配）" />
+              <input id="a-start" class="input" type="date" aria-label="起始日期" />
+              <input id="a-end" class="input" type="date" aria-label="结束日期" />
+              <div class="tb-right">
+                <button class="btn btn-primary btn-sm" onclick="loadAudit()">查询</button>
+                <button class="btn btn-sm" onclick="resetAuditFilter()">重置</button>
+              </div>
+            </div>
+            <div class="table-wrap" id="audit-table"></div>
+            <div class="audit-pager" id="audit-pager"></div>
+          </div>
+        </section>
+        <p class="note"><b>口径边界：</b>对应 README §4 的 <code>/audit-logs</code> 与 C 档缺口「谁在什么时候查了什么」。演示级只埋了登录 / 注册 / 上传 / 删除 / 问答 / 检索 / badcase / 导出八类动作，<b>未接 trace_id 全链路、留存策略与脱敏检索</b>；时间窗筛选在前端按落库时间裁剪。</p>
+      </section>
+
+      <!-- ---------- 系统设置与边界 ---------- -->
+      <section id="view-system" class="hidden">
+        <div class="page-head">
+          <div><h2>系统设置与边界</h2><p>当前账号权限、运行状态，以及「这里是什么 / 生产是什么」的诚实对照；演示替身与生产实现逐条摊开。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadSystem()">刷新</button></div>
+        </div>
+
+        <div class="split">
+          <section class="panel">
+            <header class="panel-head"><h3>当前账号与权限</h3></header>
+            <div class="panel-body" id="sys-me"></div>
+          </section>
+          <section class="panel">
+            <header class="panel-head"><h3>实时运行状态</h3></header>
+            <div class="panel-body" id="sys-live"></div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>成员与角色</h3>
+            <span class="ph-sub">成员列表仅管理员可见（普通用户接口同样返回 403）</span>
+            <div class="ph-actions" id="sys-users-badge"></div>
+          </header>
+          <div class="panel-body flush"><div class="table-wrap" id="sys-users"></div></div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>组件替身映射：演示切片 vs 生产架构</h3>
+            <span class="ph-sub">左列是本切片真实在跑的实现，右列是生产设计目标；对照入口跳到对应视图</span>
+          </header>
+          <div class="panel-body flush">
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>能力</th><th>本切片（真实可跑）</th><th>生产架构（设计）</th><th>对照入口</th></tr></thead>
+                <tbody id="sys-boundary-rows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><h3>交付档次与明确不做</h3></header>
+          <div class="panel-body" id="sys-tier"></div>
+        </section>
+      </section>
+
+      <!-- ---------- 评估测试：可观测子页 ---------- -->
+      <section id="view-evaltest" class="hidden">
+        <div class="page-head">
+          <div><h2>评估测试</h2><p>评估配置、运行记录、指标展示、日志追踪，以及按项目 / 部门 / 调用维度统计 token 消耗与成本；支持预算上限与超限处理。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadEvalTest(true)">刷新</button></div>
+        </div>
+        <div id="et-banner"></div>
+        <div class="sub-tabs" id="et-tabs">
+          <button class="sub-tab active" data-tab="config" onclick="switchEvalTab('config')">评估配置</button>
+          <button class="sub-tab" data-tab="runs" onclick="switchEvalTab('runs')">运行记录</button>
+          <button class="sub-tab" data-tab="metrics" onclick="switchEvalTab('metrics')">指标与用量</button>
+          <button class="sub-tab" data-tab="gov" onclick="switchEvalTab('gov')">成本与治理</button>
+        </div>
+
+        <div class="tab-panel active" id="et-config">
+          <div class="split">
+            <section class="panel">
+              <header class="panel-head"><h3>评估配置</h3><span class="ph-sub">仅 admin 可保存 / 触发运行</span></header>
+              <div class="panel-body">
+                <div class="field"><label>评估档位</label>
+                  <select id="et-profile" class="select">
+                    <option value="offline_placeholder">offline_placeholder（离线可控，comparable=false）</option>
+                    <option value="real_api">real_api（真实 API，需契约解禁）</option>
+                  </select>
+                </div>
+                <div class="field"><label>提示词版本</label><select id="et-prompt" class="select"></select></div>
+                <div class="field"><label>参数组</label><select id="et-params" class="select"></select></div>
+                <div class="field"><label>样本范围</label><select id="et-samples" class="select"></select></div>
+                <div class="g2-btn-row">
+                  <button class="btn btn-primary btn-sm" id="et-save" onclick="saveEvalConfig()">保存配置</button>
+                  <button class="btn btn-sm" id="et-run" onclick="runEvalOnce()">运行一次评估</button>
+                </div>
+                <div id="et-config-msg" class="muted small"></div>
+              </div>
+            </section>
+            <section class="panel">
+              <header class="panel-head"><h3>当前配置与口径</h3></header>
+              <div class="panel-body">
+                <div id="et-config-view"></div>
+                <p class="note">离线档位结果 comparable=false，禁止写入质量基线；real_api 档位在 OBJ-ADAPTER-CONTRACTS 的 blocking 字段解禁前保持阻断。本页配置只影响演示切片的评估运行，不改动 eval/ 冻结对象。</p>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="et-runs">
+          <section class="panel">
+            <header class="panel-head"><h3>最近运行</h3><span class="ph-sub">evalbench/runs 快照 + 本页离线运行，只读真实留存</span></header>
+            <div class="panel-body flush"><div class="table-wrap" id="et-runs-table"></div></div>
+          </section>
+          <section class="panel">
+            <header class="panel-head"><h3>追踪日志</h3><span class="ph-sub">按运行 / 级别过滤</span></header>
+            <div class="panel-body">
+              <div class="inline-form">
+                <div class="field"><label>运行 ID</label><select id="et-log-run" class="select" onchange="loadEtLogs()"><option value="">全部</option></select></div>
+                <div class="field"><label>级别</label><select id="et-log-level" class="select" onchange="loadEtLogs()">
+                  <option value="">全部</option><option value="INFO">INFO</option><option value="WARN">WARN</option><option value="ERROR">ERROR</option>
+                </select></div>
+                <button class="btn btn-sm" onclick="loadEtLogs()">刷新</button>
+              </div>
+              <div class="table-wrap" id="et-logs-table"></div>
+            </div>
+          </section>
+        </div>
+
+        <div class="tab-panel" id="et-metrics">
+          <section class="panel">
+            <header class="panel-head"><h3>指标 · 按任务类别 / 维度</h3><span class="ph-sub">数值来自 run 的 summary.json，拿不到显示 —</span></header>
+            <div class="panel-body">
+              <div class="inline-form">
+                <div class="field"><label>运行</label><select id="et-metric-run" class="select" onchange="loadEtMetrics()"></select></div>
+                <div class="field"><label>模型</label><select id="et-metric-model" class="select" onchange="loadEtMetrics()"><option value="">全部</option></select></div>
+              </div>
+              <div class="table-wrap" id="et-metrics-table"></div>
+            </div>
+          </section>
+          <section class="panel">
+            <header class="panel-head"><h3>Token 消耗与成本</h3><span class="ph-sub">按维度聚合，单价为演示估算值</span></header>
+            <div class="panel-body">
+              <div class="inline-form">
+                <div class="field"><label>按维度聚合</label>
+                  <select id="et-cost-dim" class="select" onchange="loadEtUsage()">
+                    <option value="project">项目</option><option value="department_id">部门</option>
+                    <option value="call_type">调用类型</option><option value="model">模型</option>
+                  </select>
+                </div>
+              </div>
+              <div id="et-cost-summary" class="muted small"></div>
+              <div id="et-cost-rows"></div>
+              <p class="note">单价表为演示估算值，非供应商报价；上线前须用账单校准。
+                成本口径：输入 / 输出 token 分别计价，按调用逐条落台账后聚合。</p>
+            </div>
+          </section>
+        </div>
+
+        <div class="tab-panel" id="et-gov">
+          <div class="split">
+            <section class="panel">
+              <header class="panel-head">
+                <h3>预算上限与超限处理</h3>
+                <div class="ph-actions"><span class="badge badge-blue">演示级</span></div>
+              </header>
+              <div class="panel-body">
+                <div class="budget-hero"><span class="num" id="et-budget-spend">—</span><span class="unit">/ <span id="et-budget-limit">—</span> 元</span></div>
+                <div class="budget-track" id="et-budget-track"><i style="width:0%"></i></div>
+                <div class="kv-line"><span>使用率</span><b id="et-budget-rate">—</b></div>
+                <div class="kv-line"><span>剩余额度</span><b id="et-budget-left">—</b></div>
+                <div class="kv-line"><span>超限处理</span><b class="small">告警并拒绝新的付费调用（留痕）</b></div>
+                <div class="inline-form">
+                  <div class="field"><label>预算上限（元 / 周期）</label><input id="et-budget-input" class="input" type="number" min="0" step="0.01" /></div>
+                  <div class="field"><label>超限策略</label><select id="et-budget-policy" class="select">
+                    <option value="warn">warn（告警留痕，不拒绝）</option>
+                    <option value="block">block（拒绝新的付费调用）</option>
+                  </select></div>
+                  <button class="btn btn-primary btn-sm" id="et-budget-save" onclick="saveBudget()">保存预算</button>
+                </div>
+                <div id="et-budget-msg" class="muted small"></div>
+              </div>
+            </section>
+            <section class="panel">
+              <header class="panel-head">
+                <h3>限流配额</h3><span class="ph-sub">用户 / 接口 / 模型调用 + IP 接入层防刷</span>
+                <div class="ph-actions"><span class="badge badge-blue">演示级</span></div>
+              </header>
+              <div class="panel-body flush"><div class="table-wrap" id="et-rate-table"></div></div>
+              <div class="panel-body">
+                <p class="note">超限反馈：HTTP 429 + Retry-After + 统一错误体 + 审计留痕；rate_limit_exceeded 退避重试，quota_exceeded 不重试。当前为进程内滑动窗口、单实例有效；生产换网关层 Redis 令牌桶。</p>
+              </div>
+            </section>
+          </div>
+          <section class="panel">
+            <header class="panel-head"><h3>插件能力 · 接入模块与边界</h3></header>
+            <div class="panel-body"><div class="plugin-grid" id="et-plugins"></div></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ---------- 解析实验室（可插拔文档解析） ---------- -->
+      <section id="view-parsing" class="hidden">
+        <div class="page-head">
+          <div><h2>解析实验室</h2><p>三级解析策略（自研 / 收费 OCR / 多模态兜底）可切换；质量门禁决定逐页升级，预算闸门限制最贵链路占比，全过程留下可核对的轨迹。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadParsing()">刷新</button></div>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>三级策略对照</h3><span class="ph-sub">档位 / 引擎 / 适用文件 / 接通状态；契约槽位未落地的档位标注「只设计」</span>
+            <div class="ph-actions"><span class="muted small" id="ps-current-strategy"></span></div>
+          </header>
+          <div class="panel-body">
+            <div id="ps-levels" class="parse-level-grid"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>策略开关与闸门</h3><span class="ph-sub">写接口仅 admin；自动档按质量门禁逐级升级，不是随机分流</span>
+          </header>
+          <div class="panel-body">
+            <div class="inline-form">
+              <div class="field"><label>解析策略</label><select id="ps-strategy" class="select"></select></div>
+              <button class="btn btn-primary btn-sm" onclick="saveParsingStrategy()">保存策略</button>
+              <span id="ps-strategy-msg" class="muted small"></span>
+            </div>
+            <div class="split">
+              <div>
+                <div class="section-title g1-sub-title">预算闸门 · 质量门禁</div>
+                <div id="ps-budget" class="muted small">加载中…</div>
+              </div>
+              <div>
+                <div class="section-title g1-sub-title">网关视觉能力探测</div>
+                <div id="ps-vision" class="muted small">加载中…</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>上传文件并解析</h3><span class="ph-sub">演示探测，不落业务库、不写向量；不发起真实外部 OCR / 视觉请求</span>
+          </header>
+          <div class="panel-body">
+            <div class="inline-form">
+              <div class="field"><label>选择文件（PDF / 图片 / Markdown / CSV / 纯文本，≤ 8 MiB）</label>
+                <input id="ps-file" class="input" type="file" accept=".pdf,.csv,.tsv,.md,.txt,.xlsx,application/pdf,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></div>
+              <button class="btn btn-primary btn-sm" onclick="runParsingProbe()">开始解析</button>
+            </div>
+            <div id="ps-probe-msg" class="muted small"></div>
+            <div id="ps-summary" class="muted small">尚未解析。</div>
+            <div class="table-wrap g1-traces" id="ps-traces"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><h3>第一页结构化结果预览</h3></header>
+          <div class="panel-body"><div id="ps-preview" class="muted small">尚未解析。</div></div>
+        </section>
+
+        <p class="note"><b>口径边界：</b>P1 OCR 端点契约为 __TBC__，未接通；P2 多模态仅在视觉端点配置后可用。探测轨迹存进程内最近 20 次，重启即清空，不冒充持久化。</p>
+      </section>
+
+      <!-- ---------- 文档结构化识别（四段流水线） ---------- -->
+      <section id="view-docai" class="hidden">
+        <div class="page-head">
+          <div><h2>文档结构化识别</h2><p>一份图片或 PDF 怎么变成可检索的结构：版面分析 → 文字识别 → 结构还原 → 语义结构化。四段的中间产物全部摊开，每一步都能核对，而不是只给一句「已解析」。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadDocaiMethods(true)">刷新对照</button></div>
+        </div>
+
+        <div class="docai-flow" id="docai-flow"><div class="muted small">加载方法对照…</div></div>
+
+        <div class="card padded g1-card-gap">
+          <div class="section-title">上传文件</div>
+          <label class="docai-drop" id="docai-drop" for="docai-file">
+            <input id="docai-file" type="file" accept=".pdf,application/pdf,image/*" />
+            <svg class="docai-drop-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            <div class="docai-drop-t">拖拽 PDF / 图片到这里，或点击选择</div>
+            <div class="docai-drop-s">PDF 走本地 MinerU（自带 OCR）；图片走多模态模型读图。单文件 ≤ 20 MiB</div>
+            <div class="docai-picked" id="docai-picked"></div>
+          </label>
+          <div class="btns g1-actions">
+            <button class="btn btn-primary" id="docai-run" onclick="runDocai()">开始识别</button>
+            <span id="docai-msg" class="muted small"></span>
+          </div>
+        </div>
+
+        <p class="note"><b>口径边界：</b>本页只跑识别与结构化演示，不落业务库、不写向量；「入库 → 可检索」环节未在本切片实现（只设计）。①③ 为规则级切块，认的是已有结构线索；② PDF 走本地 MinerU、图片走多模态模型；④ LLM 抽取失败时退化为规则抽取并标注 mode=rule。</p>
+
+        <div id="docai-result"></div>
+      </section>
+
+      <!-- ---------- 知识治理（新鲜度 + 事实冲突） ---------- -->
+      <section id="view-knowledge" class="hidden">
+        <div class="page-head">
+          <div><h2>知识治理</h2><p>入库新鲜度（时间衰减 + 适用性门控 + 过期处置）与事实冲突检测（claim 级比对 → 冲突图按簇裁决 → 结构化证据）。内置合成场景，不写业务库、不触发外部调用。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadKnowledge()">重新计算</button></div>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head"><h3>接入现状</h3><span class="ph-sub">哪些环节真实落地、哪些仅设计占位，按接口返回标注</span></header>
+          <div class="panel-body"><div id="kn-integration" class="kn-integration"></div></div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><h3>新鲜度策略</h3><span class="ph-sub">写接口仅 admin；策略存进程内，重启后从 runtime_state 恢复</span></header>
+          <div class="panel-body">
+            <div class="split">
+              <div>
+                <div class="inline-form">
+                  <div class="field"><label>启用时间衰减</label><select id="kn-enabled" class="select">
+                    <option value="1">启用</option><option value="0">关闭（仅作对照）</option></select></div>
+                  <div class="field"><label>半衰期（天）</label><input id="kn-half" class="input" type="number" min="1" step="1" /></div>
+                  <div class="field"><label>过期处置</label><select id="kn-expired" class="select">
+                    <option value="demote">demote（降权并标注）</option>
+                    <option value="exclude">exclude（排除出候选）</option>
+                    <option value="warn">warn（只告警不改分）</option></select></div>
+                  <div class="field"><label>相关性混合权重 blend</label><input id="kn-blend" class="input" type="number" min="0" max="1" step="0.05" /></div>
+                </div>
+                <div class="btns g1-actions-sm"><button class="btn btn-primary btn-sm" onclick="saveKnowledgePolicy()">保存策略</button></div>
+                <div id="kn-policy-msg" class="muted small g1-stack-sm"></div>
+                <div id="kn-policy-current" class="kn-policy-current"></div>
+                <p class="note">有效分 = 相关分 × (1 − blend + blend × 衰减)；衰减 = 0.5^(年龄/半衰期)，下限 demote_floor。<b>适用性门控不受开关影响</b>：未来生效与已过期文档始终按规则处置。</p>
+              </div>
+              <div>
+                <div class="section-title g1-sub-title">场景汇总</div>
+                <div id="kn-summary" class="muted small">加载中…</div>
+                <div class="section-title g1-sub-title">排序前后对照</div>
+                <div id="kn-order" class="muted small">加载中…</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><h3>逐文档新鲜度报告</h3><span class="ph-sub">合成样本场景；年龄 / 衰减 / 有效分由 knowledge 包实算</span></header>
+          <div class="panel-body flush"><div class="table-wrap" id="kn-freshness"></div></div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><h3>事实冲突与裁决</h3></header>
+          <div class="panel-body">
+            <div id="kn-warnings"></div>
+            <div class="table-wrap" id="kn-conflicts"></div>
+            <div class="section-title g1-sub-title">证据记录（EvidenceRecord）</div>
+            <div id="kn-evidence" class="muted small">加载中…</div>
+          </div>
+        </section>
+
+        <div class="split">
+          <section class="panel">
+            <header class="panel-head"><h3>负向对照</h3><span class="ph-sub">检测器不乱报</span></header>
+            <div class="panel-body"><div id="kn-controls" class="muted small"></div></div>
+          </section>
+          <section class="panel">
+            <header class="panel-head"><h3>场景原文</h3><span class="ph-sub">合成样本，不写业务库</span></header>
+            <div class="panel-body"><div id="kn-docs" class="muted small"></div></div>
+          </section>
+        </div>
+
+        <p class="note"><b>口径边界：</b>新鲜度阈值为演示默认经验起始值，非压测结论，需用真实语料校准；检索链路是否叠加新鲜度由 rag.py 显式开关控制（默认关闭），生成链路的 EvidenceRecord 注入仅设计、未接 prompt。</p>
+      </section>
+
+      <!-- ---------- 缓存与恢复（运行时状态） ---------- -->
+      <section id="view-runtime" class="hidden">
+        <div class="page-head">
+          <div><h2>缓存与恢复</h2><p>双层缓存（L1 内存 LRU + L2 PostgreSQL）、版本感知失效、key 逐段拆解，以及重启后的启动自检与状态恢复报告。全部离线可跑。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadRuntime()">刷新</button></div>
+        </div>
+
+        <div class="split">
+          <section class="panel">
+            <header class="panel-head"><h3>缓存策略与统计</h3></header>
+            <div class="panel-body" id="rt-policy"></div>
+          </section>
+          <section class="panel">
+            <header class="panel-head"><h3>重启恢复报告</h3><span class="ph-sub" id="rt-recovery-meta"></span></header>
+            <div class="panel-body" id="rt-recovery"></div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>检索结果缓存演示</h3>
+            <span class="ph-sub">先按权限过滤再写；清 L1 后验 L2 命中；data_version 变化验懒失效</span>
+          </header>
+          <div class="panel-body">
+            <div class="toolbar">
+              <input id="rt-query" class="input" value="配网" onkeydown="if(event.key==='Enter')runCacheDemo()" />
+              <div class="tb-right">
+                <button class="btn btn-primary btn-sm" id="rt-demo-btn" onclick="runCacheDemo()">运行缓存演示</button>
+                <button class="btn btn-sm" id="rt-restart-btn" onclick="simulateRuntimeRestart()">模拟重启</button>
+                <button class="btn btn-sm" id="rt-inval-btn" onclick="invalidateRuntime()">主动失效</button>
+              </div>
+            </div>
+            <div id="rt-demo"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><h3>接入状态对照</h3><span class="ph-sub">已实现 / 演示级 / 未做 如实标注，不把演示说成已上线</span></header>
+          <div class="panel-body" id="rt-integration"></div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>缓存策略</h3>
+            <span class="ph-sub">保存后落 runtime_state，重启可恢复</span>
+            <div class="ph-actions"><span class="badge badge-purple">仅管理员</span></div>
+          </header>
+          <div class="panel-body">
+            <div class="toolbar">
+              <div class="field"><label>L1 容量</label><input id="rt-l1" class="input" type="number" min="1" /></div>
+              <div class="field"><label>L2 容量</label><input id="rt-l2" class="input" type="number" min="1" /></div>
+              <div class="field"><label>正常 TTL（秒）</label><input id="rt-ttl" class="input" type="number" min="1" /></div>
+              <div class="tb-right"><button class="btn btn-primary btn-sm" onclick="saveRuntimePolicy()">保存</button></div>
+            </div>
+            <div id="rt-msg" class="muted small"></div>
+            <p class="note">L1 重启必然清空；L2 与 runtime_state 落 PostgreSQL。命中后仍复核 <code>data_version</code> / <code>authz_snapshot</code> / <code>policy_version</code>；TTL 不是权限控制。答案缓存与语义缓存未做；检索结果缓存目前只在上方演示接口使用，默认不接主问答链路。</p>
+          </div>
+        </section>
+      </section>
+
+      <!-- ---------- 内容安全 / PII 防护 ---------- -->
+      <section id="view-safety" class="hidden">
+        <div class="page-head">
+          <div><h2>内容安全 / PII 防护</h2><p>同一套规则贯穿四个出口：入库前、进模型前、输出前、日志与导出前。检测走「格式 → 校验位 → 上下文 → 置信度」四级判定链，附防误报负向对照。全部离线可跑。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadSafety()">刷新</button></div>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>四个出口台账</h3>
+            <span class="ph-sub">只记类别与数量，不存原文、不存可逆映射；最近命中按时间倒序</span>
+          </header>
+          <div class="panel-body"><div class="gate-grid" id="sf-gates"></div></div>
+        </section>
+
+        <div class="split">
+          <section class="panel">
+            <header class="panel-head"><h3>当前策略与接入状态</h3></header>
+            <div class="panel-body" id="sf-policy"></div>
+          </section>
+          <section class="panel">
+            <header class="panel-head"><h3>检测规则</h3><span class="ph-sub">格式 → 校验位 → 上下文 → 置信度</span></header>
+            <div class="panel-body flush"><div class="table-wrap" id="sf-rules"></div></div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>一键演示</h3><span class="ph-sub">正向命中 / 防误报 / 四出口链路 / 流式跨界</span>
+          </header>
+          <div class="panel-body">
+            <div class="tb-right" style="margin:0">
+              <button class="btn btn-primary btn-sm" id="sf-demo-btn" onclick="runSafetyDemo()">运行规则演示</button>
+            </div>
+            <div id="sf-demo"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>任意文本四出口检测</h3>
+            <span class="ph-sub">演示接口：只跑内存、不落台账，输入不会被保存</span>
+          </header>
+          <div class="panel-body">
+            <div class="toolbar">
+              <div class="field" style="flex:2 1 260px"><label>待检测文本</label>
+                <input id="sf-text" class="input" value="员工身份证号是 110101199003071938，手机 13812345678。" /></div>
+              <div class="tb-right"><button class="btn btn-primary btn-sm" id="sf-check-btn" onclick="runSafetyCheck()">检测</button></div>
+            </div>
+            <div id="sf-check"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head">
+            <h3>策略开关</h3>
+            <div class="ph-actions"><span class="badge badge-purple">仅管理员</span></div>
+          </header>
+          <div class="panel-body">
+            <div class="toolbar">
+              <div class="field"><label>启用</label>
+                <select id="sf-enabled" class="select">
+                  <option value="1">开启（默认）</option>
+                  <option value="0">关闭（仅对照演示）</option>
+                </select>
+              </div>
+              <div class="field"><label>默认动作</label>
+                <select id="sf-action" class="select">
+                  <option value="mask">mask（部分遮蔽）</option>
+                  <option value="hash">hash（带盐不可逆）</option>
+                  <option value="remove">remove（占位替换）</option>
+                  <option value="block">block（命中即拒）</option>
+                  <option value="token">token（可逆，默认不建议）</option>
+                </select>
+              </div>
+              <div class="field"><label>最小置信度</label><input id="sf-minconf" class="input" type="number" step="0.05" min="0" max="1" /></div>
+              <div class="tb-right"><button class="btn btn-primary btn-sm" onclick="saveSafetyPolicy()">保存</button></div>
+            </div>
+            <div id="sf-msg" class="muted small"></div>
+            <p class="note">边界：规则级检测不是模型级 NER；中文姓名、工号、护照靠字段名词定位，不做「看见汉字就当姓名」。可逆 token 默认关闭（映射本身是新的泄漏面）。关闭启用会让四个出口全部放行原文，仅限对照演示。台账只存类别与数量，不存原文、不存可逆映射。</p>
+          </div>
+        </section>
+      </section>
+
+      <!-- ---------- 模型设置（仅 admin） ---------- -->
+      <section id="view-settings" class="hidden">
+        <div class="page-head">
+          <div><h2>模型设置</h2><p>LLM 只保留两条真实渠道：DeepSeek 官方 API、内网 LM Studio。保存即时生效，无需重启。</p></div>
+          <div class="head-actions"><button class="btn btn-sm" onclick="loadSettings()">刷新</button></div>
+        </div>
+
+        <div class="split">
+          <section class="panel">
+            <header class="panel-head"><h3>LLM 生成</h3><span class="ph-sub">回答正文由这一路产出</span></header>
+            <div class="panel-body">
+              <div class="field"><label>提供者</label>
+                <select id="st-llm-provider" class="select" onchange="onLlmProviderChange()">
+                  <option value="deepseek">DeepSeek 官方 API</option>
+                  <option value="local">内网 LM Studio</option>
+                  <option value="offline">离线占位（降级）</option>
+                </select>
+              </div>
+              <div class="field"><label>推理强度</label>
+                <select id="st-llm-thinking" class="select">
+                  <option value="disabled">低思考 · 快速（默认，关闭 thinking）</option>
+                  <option value="enabled">完整推理（慢，先输出思考过程）</option>
+                </select>
+              </div>
+              <div id="st-deepseek-box">
+                <div class="field"><label>DeepSeek 端点</label><input id="st-deepseek-base" class="input" placeholder="https://api.deepseek.com" /></div>
+                <div class="field"><label>模型</label><input id="st-deepseek-model" class="input" value="deepseek-flash" readonly /></div>
+                <p class="note">固定 <code>deepseek-flash</code>（V4.1-Flash，最便宜档），禁止切 Pro / 其它模型；密钥在 <code>.env</code> 的 <code>DEEPSEEK_API_KEY</code>，不落库、不下发前端。 <span id="st-deepseek-state"></span></p>
+              </div>
+              <div id="st-local-llm-box">
+                <div class="field"><label>内网端点</label><input id="st-local-llm-base" class="input" placeholder="http://127.0.0.1:1234/v1" /></div>
+                <div class="field"><label>内网模型</label><select id="st-local-llm-model" class="select"></select></div>
+                <p class="note">提示：Qwen3 系列是推理模型，正文可能为空；建议选非推理的 coder 模型。</p>
+              </div>
+              <p class="note" id="st-offline-note" style="display:none">离线占位：不外发任何请求，只用检索结果拼装答案，用于无网络/无密钥演示。</p>
+              <div class="tb-right"><button class="btn btn-sm" id="st-llm-test" onclick="testProvider('llm')">测试连接</button></div>
+              <div id="st-llm-result"></div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <header class="panel-head"><h3>向量检索（Embedding）</h3><span class="ph-sub">召回阶段把分块转向量做相似度匹配</span></header>
+            <div class="panel-body">
+              <div class="field"><label>提供者</label>
+                <select id="st-emb-provider" class="select" onchange="onEmbProviderChange()">
+                  <option value="external">硅基流动 BAAI/bge-m3（云端）</option>
+                  <option value="local">本地 Bge M3（LM Studio）</option>
+                  <option value="offline">离线词法</option>
+                </select>
+              </div>
+              <div id="st-local-emb-box">
+                <div class="field"><label>本地端点</label><input id="st-local-emb-base" class="input" /></div>
+                <div class="field"><label>嵌入模型</label><select id="st-local-emb-model" class="select"></select></div>
+              </div>
+              <div id="st-external-emb-box">
+                <div class="field"><label>Base URL</label><input id="st-external-emb-base" class="input" placeholder="https://api.siliconflow.cn/v1" /></div>
+                <div class="field"><label>嵌入模型</label><input id="st-external-emb-model" class="input" placeholder="BAAI/bge-m3" /></div>
+                <p class="note">与重排共用 <code>.env</code> 里的硅基流动密钥（<code>RERANK_API_KEY</code> 或 <code>WEBAPP_EMBEDDING_API_KEY</code>），不落库、不下发前端。向量按「provider:模型」隔离缓存。</p>
+              </div>
+              <div class="tb-right"><button class="btn btn-sm" id="st-emb-test" onclick="testProvider('embedding')">测试连接</button></div>
+              <div id="st-emb-result"></div>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head"><h3>重排（Rerank）</h3><span class="ph-sub">对召回候选二次打分排序，可关闭</span></header>
+          <div class="panel-body">
+            <div class="field"><label>提供者</label>
+              <select id="st-rerank-provider" class="select" onchange="onRerankProviderChange()">
+                <option value="off">关闭</option>
+                <option value="llm">用当前 LLM 打分重排（LLM-as-reranker）</option>
+                <option value="external">外部 rerank（硅基流动 / Jina / TEI）</option>
+              </select>
+            </div>
+            <div id="st-llm-rerank-box" class="note">
+              使用当前 LLM 对候选打分排序；会多一次模型调用（当前 LLM 为离线占位时自动跳过）。
+            </div>
+            <div id="st-external-rerank-box">
+              <div class="field"><label>Base URL</label><input id="st-external-rerank-base" class="input" placeholder="https://api.siliconflow.cn/v1" /></div>
+              <div class="field"><label>重排模型</label><input id="st-external-rerank-model" class="input" placeholder="BAAI/bge-reranker-v2-m3" /></div>
+              <p class="note">密钥放 <code>.env</code> 的 <code>RERANK_API_KEY</code>，不落库、不下发前端。</p>
+            </div>
+            <div class="tb-right"><button class="btn btn-sm" id="st-rerank-test" onclick="testProvider('rerank')">测试连接</button></div>
+            <div id="st-rerank-result"></div>
+            <p class="note">说明：LM Studio 不暴露 <code>/v1/rerank</code>；可选「LLM 打分重排」或外部 rerank（硅基流动免费、Cohere 风格格式兼容）。</p>
+          </div>
+        </section>
+
+        <!-- ---------- 检索路由（三路取证）：每一路一个开关 ---------- -->
+        <section class="panel">
+          <header class="panel-head"><h3>检索路由（三路取证）</h3><span class="ph-sub">同一个问题三路各取所需，多路同时命中排在最前</span></header>
+          <div class="panel-body">
+            <div class="chip-row" id="route-chips"></div>
+            <div class="field"><label>向量检索（原文证据）</label>
+              <select id="st-route-vector" class="select">
+                <option value="on">开启（默认）</option>
+                <option value="off">关闭</option>
+              </select>
+            </div>
+            <div class="field"><label>图谱检索（关系线索，依赖 Neo4j）</label>
+              <select id="st-route-graph" class="select" onchange="onRouteChange()">
+                <option value="off">关闭（默认）</option>
+                <option value="on">开启</option>
+              </select>
+            </div>
+            <div id="st-graph-box" class="hidden">
+              <div class="field"><label>多跳上限</label>
+                <select id="st-graph-hops" class="select">
+                  <option value="1">1 跳（只查直接提到命中术语的分块）</option>
+                  <option value="2">2 跳（隔一个关联术语，默认）</option>
+                  <option value="3">3 跳</option>
+                </select>
+              </div>
+              <div class="field"><label>查询生成</label>
+                <select id="st-graph-cypher" class="select">
+                  <option value="template">手写 Cypher 模板（确定、零模型调用）</option>
+                  <option value="llm">Text2Cypher（模型生成，带只读校验，失败回退模板）</option>
+                </select>
+              </div>
+              <div class="field"><label>建图抽取</label>
+                <select id="st-graph-extractor" class="select">
+                  <option value="offline">词法共现（术语 + 共现边，零模型调用）</option>
+                  <option value="llm">LLM 抽取带类型的语义关系（每批一次模型调用）</option>
+                </select>
+              </div>
+              <div id="st-graph-status" class="muted small">正在读取图库状态…</div>
+              <div class="tb-right">
+                <button class="btn btn-sm" onclick="syncGraph()">同步图谱</button>
+                <span id="st-graph-job" class="muted small"></span>
+              </div>
+              <p class="note">文档入库后<b>不会自动</b>进图，需要手动同步；建图抽取选 LLM 时每个批次一次模型调用，耗时更长。</p>
+            </div>
+            <div class="field"><label>LLM Wiki（业务知识，另有过门禁）</label>
+              <select id="st-route-wiki" class="select" onchange="onRouteChange()">
+                <option value="off">关闭（默认）</option>
+                <option value="on">开启（门禁通过才参与检索）</option>
+              </select>
+            </div>
+            <div id="st-wiki-box" class="hidden">
+              <div class="field"><label>业务场景（必填：没有场景就没有整理口径）</label>
+                <input id="st-wiki-scenario" class="input" maxlength="60" placeholder="例如：智能设备使用与故障排查" />
+              </div>
+              <div class="field"><label>陈旧文档占比上限（0–1）</label>
+                <input id="st-wiki-stale" class="input" placeholder="0.1" />
+              </div>
+              <div id="st-wiki-gate" class="muted small"></div>
+              <div class="tb-right">
+                <button class="btn btn-sm" onclick="buildWiki()">构建 Wiki</button>
+                <span id="st-wiki-job" class="muted small"></span>
+              </div>
+              <p class="note">构建需要可用的 LLM，要跑几分钟，在后台执行。先填好业务场景并<b>保存设置</b>，再点构建。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- 检索策略档案：同一个库，不同 LLM 用不同参数 ---------- -->
+        <section class="panel">
+          <header class="panel-head"><h3>检索策略档案</h3><span class="ph-sub">按当前生效的 LLM 自动分档，参数与提示词版本一起标注</span></header>
+          <div class="panel-body">
+            <div class="field"><label>档案选择</label>
+              <select id="st-retrieval-profile" class="select">
+                <option value="auto">自动（按当前 LLM 推断，推荐）</option>
+                <option value="cloud-flash">cloud-flash · 云端 DeepSeek Flash</option>
+                <option value="local-a3b">local-a3b · 本地 Qwen4-35B-A3B</option>
+                <option value="local-generic">local-generic · 其它本地模型</option>
+                <option value="offline">offline · 离线占位</option>
+              </select>
+            </div>
+            <div id="st-profiles" class="profile-grid"><div class="muted small">读取中…</div></div>
+            <p class="note">
+              换 embedding 档位后，旧向量不作数（缓存按「provider:模型」隔离）。补向量：
+              <code>docker exec -e PYTHONPATH=/app/backend kb-webapp python /app/scripts_backfill_embeddings.py</code>。
+              重排规则：<span id="st-rerank-rule">配置成「用当前 LLM 打分」但当前是本地模型时，强制回落硅基流动。</span>
+              容器直连不了外网时，重排 Base URL 可指向本机中继（见 <code>docs/architecture/model-profiles.md</code> §7）。
+            </p>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><h3>当前生效</h3><span class="ph-sub">保存前为上次落库的配置</span></header>
+          <div class="panel-body">
+            <div id="st-effective"></div>
+            <div class="tb-right">
+              <button class="btn btn-primary" id="st-save-btn" onclick="saveSettings()">保存设置</button>
+              <span class="muted small">保存后即时生效，无需重启。</span>
+            </div>
+          </div>
+        </section>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<div id="modal-root"></div>
+<div id="toasts"></div>
+
+<script src="/app.js?v=38"></script>
+<script src="/docai.js?v=3"></script>
+</body>
+</html>

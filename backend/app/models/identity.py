@@ -4,7 +4,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,7 +17,9 @@ class Tenant(UUIDPkMixin, TimestampMixin, Base):
     slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     plan: Mapped[str] = mapped_column(String(32), default="standard", nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
-    quota_bytes: Mapped[int] = mapped_column(default=50 * 1024 * 1024 * 1024, nullable=False)
+    # 默认 50GiB 已超 int32 上限，必须用 BIGINT：否则 /auth/bootstrap 建租户
+    # 会因为驱动把参数 cast 成 ::INTEGER 而 NumericValueOutOfRange。
+    quota_bytes: Mapped[int] = mapped_column(BigInteger, default=50 * 1024 * 1024 * 1024, nullable=False)
     settings: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
 
 

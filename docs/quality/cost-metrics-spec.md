@@ -1,12 +1,12 @@
 # 成本指标定义与部门维度数据模型规格
 
 > **文档性质**：规格文档（Specification），定义「按项目 / 部门 / 调用维度统计 token 消耗与成本」的指标口径、维度模型、存储结构与预算策略。**不是上线交付版**，服务于企业内部知识库「开发框架骨架 + 可运行演示切片」（工程演示用）。
-> **适用范围**：`webapp/` 演示切片（SQLite 替身）为主；`backend/` 生产骨架的对应关系单列，不混写为「已实现」。
+> **适用范围**：`backend/webapp/` 演示切片（SQLite 替身）为主；`backend/` 生产骨架的对应关系单列，不混写为「已实现」。
 > **本轮口径**：系统为「多用户多部门」，**暂不实现多租户**；多租户仅作为未来研发方向写入本文 §6。统计维度从 `tenant` 改为 `department` / `department_id`（口径依据 Part A、C18、C22-3、C23、C24、C26、C27 裁决与 Delta v3/v4）。
 > **版本与裁决优先级**：本文为 **v2（#13 落地冻结后同步版）**。代码按用户任务 3 原文（用户 / 接口 / 模型调用**三维**限流）与主理人裁定落地，是最终态；规格原为编制时快照，9 项差异经主理人裁决**全部「改规格、不改代码」**。**§9 主理人裁定记录为后发裁决，优先级高于前文对应表述**。
 > **行号基准**：本文所有 `文件:行号` 引用均为 **2026-11-14 代码冻结后逐个重读实际文件的实读值**；后续改动需重新核对，不得按偏移量推算沿用。`docs/` 章节号与历史文档行号不在本基准内。
-> **单价免责（强制）**：本文出现的一切单价数字均引自 `webapp/observability.py:28-35` 的 `PRICES`，是**演示估算值，非任何供应商报价**；`PRICE_NOTE`（`observability.py:25`）固定随成本响应返回：「单价为演示估算值，非供应商报价；上线前必须用真实账单校准」。
-> **纪律**：本文只定义规格、不修改任何源码；#13 的实际迁移由主理人执行，本文**不提供也不要求编写迁移脚本文件**。不触碰 `eval/`、`demo/`、`evalbench/`、`docs/archive/CHANGELOG.md`；不新增校验脚本；不运行任何真实外部 LLM 调用。
+> **单价免责（强制）**：本文出现的一切单价数字均引自 `backend/webapp/observability.py:28-35` 的 `PRICES`，是**演示估算值，非任何供应商报价**；`PRICE_NOTE`（`observability.py:25`）固定随成本响应返回：「单价为演示估算值，非供应商报价；上线前必须用真实账单校准」。
+> **纪律**：本文只定义规格、不修改任何源码；#13 的实际迁移由主理人执行，本文**不提供也不要求编写迁移脚本文件**。不触碰 `evals/eval/`、`demo/`、`evals/evalbench/`、`docs/archive/CHANGELOG.md`；不新增校验脚本；不运行任何真实外部 LLM 调用。
 > **三态标注**：下文以「**已实现**＝仓库有可运行代码」「**只设计**＝本文给出规格、代码未落地」「**未做**＝明确不在本期」区分，不得把只设计说成已落地。
 
 ---
@@ -15,12 +15,12 @@
 
 | 能力 | 状态 | 依据 |
 |---|---|---|
-| 逐调用 token 台账 `usage_events`、五维统计聚合、`cost_of()`、`check_budget()`、`rate_check()` **三维**滑动窗口、统一 429 契约、离线评估 `comparable=false` | **已实现（演示级）** | `webapp/observability.py`、`webapp/db.py`、`webapp/main.py`；§9.1 / §9.2 |
+| 逐调用 token 台账 `usage_events`、五维统计聚合、`cost_of()`、`check_budget()`、`rate_check()` **三维**滑动窗口、统一 429 契约、离线评估 `comparable=false` | **已实现（演示级）** | `backend/webapp/observability.py`、`backend/webapp/db.py`、`backend/webapp/main.py`；§9.1 / §9.2 |
 | `tenant → department` 维度改写（主理人 #13） | **已落地并冻结** | C22-3 的 4 处同步点、`_migrate_tenant_to_department()`、A6 清零；对拍结论见 §9.5 |
 | `usage_events.stat_date` 派生列、`(stat_date, department_id, model)` 复合索引 | **只设计** | 本文 §3 |
 | `degrade` 预算档位、按部门/项目预算粒度、预算周期与多币种 | **只设计** | 本文 §4 |
 | `usage_events.latency_ms` / `cache_hit` 列（平均延迟、缓存命中率的数据源） | **只设计** | 本文 §1.3、`backend/app/models/metrics.py::MetricEvent` 已有同类字段但 webapp 无 |
-| 真实供应商 usage 全量回传、账单对账、按部门准入隔离的 429、全局并发闸、熔断 | **未做 / Won't** | `report/assessment/enterprise-readiness.md` §5.2、§8；C18、U07 |
+| 真实供应商 usage 全量回传、账单对账、按部门准入隔离的 429、全局并发闸、熔断 | **未做 / Won't** | `docs/reports/assessment/enterprise-readiness.md` §5.2、§8；C18、U07 |
 | 多租户（SaaS）双轨归集 | **未做（未来方向）** | 用户指令、C10；本文 §6 |
 
 ---
@@ -29,7 +29,7 @@
 
 ### 1.1 计量原语与指标清单（M01–M18）
 
-> 数据来源字段均指 `webapp/db.py::usage_events`；`estimated` 的口径见 §1.2，不得含糊。
+> 数据来源字段均指 `backend/webapp/db.py::usage_events`；`estimated` 的口径见 §1.2，不得含糊。
 
 | 编号 | 指标名 | 定义 | 单位 | 计算式 | 数据来源字段 | 边界情况 |
 |---|---|---|---|---|---|---|
@@ -65,7 +65,7 @@
 
 ### 1.3 演示估算单价表（引用，非报价）
 
-来源 `webapp/observability.py:28-35`，单位「元 / 1K token」，**演示估算值，非供应商报价**：
+来源 `backend/webapp/observability.py:28-35`，单位「元 / 1K token」，**演示估算值，非供应商报价**：
 
 | model | `in` | `out` | label |
 |---|---|---|---|
@@ -78,7 +78,7 @@
 | `BAAI/bge-reranker-v2-m3` | 0.0005 | 0.0 | bge-reranker（估算） |
 
 - `cost_of()` 保留 6 位小数（`observability.py:60-62`）；聚合展示取 4 位（`usage_summary()`、`check_budget()`）。
-- `report/assessment/enterprise-readiness.md` §5.1 明确：「单价表是演示估算值，非任何供应商报价；API 响应固定带 `price_note`；上线前必须用真实账单校准」。
+- `docs/reports/assessment/enterprise-readiness.md` §5.1 明确：「单价表是演示估算值，非任何供应商报价；API 响应固定带 `price_note`；上线前必须用真实账单校准」。
 - **真实账单校准属 U03 / Won't**，本期不做，也不得把上表数字写进任何对外成本结论。
 
 ---
@@ -100,23 +100,23 @@
 
 | 层 | 旧 | 新 | 位置 / 依据 |
 |---|---|---|---|
-| SQL 列 | `usage_events.tenant TEXT NOT NULL DEFAULT 'default'` | `usage_events.department_id TEXT NOT NULL DEFAULT 'default'` | `webapp/db.py:163` |
+| SQL 列 | `usage_events.tenant TEXT NOT NULL DEFAULT 'default'` | `usage_events.department_id TEXT NOT NULL DEFAULT 'default'` | `backend/webapp/db.py:163` |
 | SQL 索引 | `ix_usage_tenant ON usage_events(tenant)` | `ix_usage_department ON usage_events(department_id)` | **索引不在 SCHEMA 里**：`db.py:176-177` 只保留 `ix_usage_ts`/`ix_usage_project`，`:178-180` 说明原因；由 `_migrate` 末尾 `:308` 统一 `CREATE INDEX IF NOT EXISTS`；旧索引在 `:290` DROP（详见 §9.4） |
 | 新增派生列 | 无 | `stat_date TEXT NOT NULL`（`date(ts)`，UTC，写入时物化） | **只设计 / #13 不做**，本文 §3.1 |
 | 新增复合索引 | 无 | `ix_usage_stat_dept_model(stat_date, department_id, model)` | **只设计 / #13 不做**，本文 §3.2 |
 | 维度集合 | `DIMENSIONS = {"project","tenant","call_type","model","user_id"}` | `{"project","department_id","call_type","model","user_id"}` | `observability.py:37`；`usage_summary()` 先过白名单再拼 SQL（`:140-141`），故集合内必须是**物理列名** |
 | 限流维度元组 | `RATE_DIMENSIONS = ("user","tenant","endpoint","model")` | **`("user","endpoint","model")` 三维**；`department` 仅成本归因，**不参与计数、不产生按部门 429** | `observability.py:40`；用户任务 3 原文；主理人裁定 §9.1 |
 | 函数入参 | `record_usage(*, project, tenant, ...)` / `rate_check(*, tenant, ...)` / `run_offline_eval(*, tenant, ...)` | `record_usage(department_id=...)` / `rate_check(department=...)` / `run_offline_eval(department=...)` | `observability.py:68,207,428`；INSERT 列名同步 `:90-93` |
-| 预算 scope 注释 | `budgets.scope: global\|tenant\|project` | `global\|department\|project` | `webapp/db.py:184` |
-| 限流规则注释 | `rate_rules.dimension: user\|tenant\|endpoint\|model` | **`user\|endpoint\|model`（三维）** | `webapp/db.py:192-195`（`:192-193` 已改三维说明；`:195` 列注释仍为四维字面，属展示层纠偏）；§9.1 |
-| 规则种子 | `defaults = {"user":(1200,60),"tenant":(3000,60),"endpoint":(900,60),"model":(600,60)}` | **3 条三维规则** `{"user":(1200,60),"endpoint":(900,60),"model":(600,60)}`；旧 `tenant` / `department` 规则行由 `_migrate` 的 `DELETE FROM rate_rules WHERE dimension IN ('tenant','department')` 收敛，**不迁移成 department 规则** | `webapp/db.py:364`、`:311`；§9.1 |
-| 评估配置键 | `CONFIG_KEYS` 末位 `"tenant"`；`cfg = {... "tenant": "default"}` | `"department"` / `"department": "default"` | **C22-3 同步 4 处**：`webapp/observability.py:265`、`webapp/db.py:370-371`、`webapp/routers_chat.py:130`、`webapp/routers_evaltest.py:72` |
-| API 参数 | `/api/evaltest/usage?dim=tenant` | `?dim=department_id`（物理列名，与 `DIMENSIONS` 白名单一致） | `webapp/static/index.html:519`（`<option value="department_id">部门</option>`）、`webapp/tests/test_evaltest.py:70`、`webapp/routers_evaltest.py:108` |
-| 响应头 / 契约 | `X-RateLimit-Dimension: user\|tenant\|endpoint\|model`，4 个响应头 | **`X-RateLimit-Dimension: user\|endpoint\|model`（三维）**；`RATE_CODES` 三维；body 主干 `code`/`kind`/`message`/`detail`/`trace_id`/`policy` + 保留原扁平字段；**6 个响应头**（原 4 个 + `X-RateLimit-Code` / `X-Trace-Id`）；`detail` 仍为字符串 | `webapp/main.py:26-30,84-105`、`webapp/routers_evaltest.py:155-163,209-219`；§9.2 |
-| 429 探针 | `rate_check(..., tenant="__probe__")` | `department="__probe__"` | `webapp/routers_evaltest.py:205` |
-| 中间件调用 | `obs.rate_check(path=..., tenant="default", ...)` | **`department="default"` 演示占位**（webapp 未建部门树）；生产由 `principal` 派生 | `webapp/main.py:78`；§9.1 |
-| 前端展示文案 | 「租户」「按租户」「多租户隔离」 | 「部门」「按部门」「多用户多部门」 | `webapp/static/app.js:1103,1286`、`index.html:519`；残留展示文案归文档纠偏（§9.5） |
-| 测试断言 | `assert set(rules) == {"user","tenant","endpoint","model"}` | **`{"user","endpoint","model"}`** + `PRAGMA table_info(usage_events)` 断言（有 `department_id`、无 `tenant`）+ `eval_configs` 键断言（有 `department`、无 `tenant`）+ `?dim=department_id` | `webapp/tests/test_evaltest.py:54,57-60,70` |
+| 预算 scope 注释 | `budgets.scope: global\|tenant\|project` | `global\|department\|project` | `backend/webapp/db.py:184` |
+| 限流规则注释 | `rate_rules.dimension: user\|tenant\|endpoint\|model` | **`user\|endpoint\|model`（三维）** | `backend/webapp/db.py:192-195`（`:192-193` 已改三维说明；`:195` 列注释仍为四维字面，属展示层纠偏）；§9.1 |
+| 规则种子 | `defaults = {"user":(1200,60),"tenant":(3000,60),"endpoint":(900,60),"model":(600,60)}` | **3 条三维规则** `{"user":(1200,60),"endpoint":(900,60),"model":(600,60)}`；旧 `tenant` / `department` 规则行由 `_migrate` 的 `DELETE FROM rate_rules WHERE dimension IN ('tenant','department')` 收敛，**不迁移成 department 规则** | `backend/webapp/db.py:364`、`:311`；§9.1 |
+| 评估配置键 | `CONFIG_KEYS` 末位 `"tenant"`；`cfg = {... "tenant": "default"}` | `"department"` / `"department": "default"` | **C22-3 同步 4 处**：`backend/webapp/observability.py:265`、`backend/webapp/db.py:370-371`、`backend/webapp/routers_chat.py:130`、`backend/webapp/routers_evaltest.py:72` |
+| API 参数 | `/api/evaltest/usage?dim=tenant` | `?dim=department_id`（物理列名，与 `DIMENSIONS` 白名单一致） | `backend/webapp/static/index.html:519`（`<option value="department_id">部门</option>`）、`backend/webapp/tests/test_evaltest.py:70`、`backend/webapp/routers_evaltest.py:108` |
+| 响应头 / 契约 | `X-RateLimit-Dimension: user\|tenant\|endpoint\|model`，4 个响应头 | **`X-RateLimit-Dimension: user\|endpoint\|model`（三维）**；`RATE_CODES` 三维；body 主干 `code`/`kind`/`message`/`detail`/`trace_id`/`policy` + 保留原扁平字段；**6 个响应头**（原 4 个 + `X-RateLimit-Code` / `X-Trace-Id`）；`detail` 仍为字符串 | `backend/webapp/main.py:26-30,84-105`、`backend/webapp/routers_evaltest.py:155-163,209-219`；§9.2 |
+| 429 探针 | `rate_check(..., tenant="__probe__")` | `department="__probe__"` | `backend/webapp/routers_evaltest.py:205` |
+| 中间件调用 | `obs.rate_check(path=..., tenant="default", ...)` | **`department="default"` 演示占位**（webapp 未建部门树）；生产由 `principal` 派生 | `backend/webapp/main.py:78`；§9.1 |
+| 前端展示文案 | 「租户」「按租户」「多租户隔离」 | 「部门」「按部门」「多用户多部门」 | `backend/webapp/static/app.js:1103,1286`、`index.html:519`；残留展示文案归文档纠偏（§9.5） |
+| 测试断言 | `assert set(rules) == {"user","tenant","endpoint","model"}` | **`{"user","endpoint","model"}`** + `PRAGMA table_info(usage_events)` 断言（有 `department_id`、无 `tenant`）+ `eval_configs` 键断言（有 `department`、无 `tenant`）+ `?dim=department_id` | `backend/webapp/tests/test_evaltest.py:54,57-60,70` |
 | 文档措辞 | enterprise-readiness §3.1/§4.1/§5.1「租户」「按租户聚合」 | 「部门」「按项目/部门/调用类型/模型聚合」 | 文档纠偏范围（C23-8 / C24-5），不纳入 #13 口径不一致判定 |
 
 ### 2.3 事件快照、不回溯（成本口径）
@@ -239,13 +239,13 @@ CREATE INDEX IF NOT EXISTS ix_rate_hits_ts ON rate_hits(ts);
 | `endpoint` | 请求 path | 900 / 60s | 保护热点接口（如 `/api/chat/stream`） |
 | `model` | `llm` / `settings` / `-` | 600 / 60s | 对应上游 RPM/TPM 共享配额 |
 
-- **`department` 不在此表建规则行**：它只作为 429 错误体的成本归因标签（`webapp/main.py:96`），**不参与计数、不产生按部门 429**（§2.5、§9.1）。任务 1 的部门是统计维度，任务 3 的三维才是配额本体。
-- **旧规则收敛（幂等）**：`_migrate_tenant_to_department()` 执行 `DELETE FROM rate_rules WHERE dimension IN ('tenant','department')`（`webapp/db.py:311`），把存量库的 tenant 规则行与任何 department 规则行一并清除；`_seed` 再按 `db.py:364` 补 3 条三维规则。全新库上该 DELETE 为空操作。
-- 默认阈值刻意宽松，**不误伤 33 项端到端自测与 66 项 pytest**（`report/assessment/enterprise-readiness.md:63`）；admin 可在页面下调阈值复现超限（V09 断言即把 user 调到 2/60s）。
+- **`department` 不在此表建规则行**：它只作为 429 错误体的成本归因标签（`backend/webapp/main.py:96`），**不参与计数、不产生按部门 429**（§2.5、§9.1）。任务 1 的部门是统计维度，任务 3 的三维才是配额本体。
+- **旧规则收敛（幂等）**：`_migrate_tenant_to_department()` 执行 `DELETE FROM rate_rules WHERE dimension IN ('tenant','department')`（`backend/webapp/db.py:311`），把存量库的 tenant 规则行与任何 department 规则行一并清除；`_seed` 再按 `db.py:364` 补 3 条三维规则。全新库上该 DELETE 为空操作。
+- 默认阈值刻意宽松，**不误伤 33 项端到端自测与 66 项 pytest**（`docs/reports/assessment/enterprise-readiness.md:63`）；admin 可在页面下调阈值复现超限（V09 断言即把 user 调到 2/60s）。
 
 ### 3.5 SQLite 演示替身 vs PG 生产骨架差异
 
-| 维度 | `webapp/` SQLite 替身 | `backend/` PG 生产骨架 | 规格要求 |
+| 维度 | `backend/webapp/` SQLite 替身 | `backend/` PG 生产骨架 | 规格要求 |
 |---|---|---|---|
 | 角色 | 唯一真值载体（演示可跑、离线闭环） | 唯一状态真值（生产） | 两套库**不互相替代**，不得把演示结果说成生产实现 |
 | 时间列 | `ts` / `created_at` 为 TEXT ISO8601 | `TIMESTAMPTZ` + `server_default now()` | 生产用带时区类型；`stat_date` 用 `DATE` |
@@ -261,7 +261,7 @@ CREATE INDEX IF NOT EXISTS ix_rate_hits_ts ON rate_hits(ts);
 
 ## 4. 预算三级策略（warn / degrade / block）
 
-> **现状诚实说明**：`webapp/` 当前只有 `warn` 与 `block` 两档（`check_budget()` `:131`、`put_budget()` 白名单 `routers_evaltest.py:130`）。**`degrade` 是本文新增规格（只设计/未做）**，不得写成已落地。
+> **现状诚实说明**：`backend/webapp/` 当前只有 `warn` 与 `block` 两档（`check_budget()` `:131`、`put_budget()` 白名单 `routers_evaltest.py:130`）。**`degrade` 是本文新增规格（只设计/未做）**，不得写成已落地。
 
 ### 4.1 触发条件与数值阈值
 
@@ -344,7 +344,7 @@ sequenceDiagram
 
 ### 4.5 与限流 429 的先后关系（**统一 429 契约已落地**）
 
-1. **429 在中间件层先执行**（`webapp/main.py:56-106`），命中即短路；预算检查在业务层（`run_offline_eval()` 与 `/api/evaltest/*` 接口），**同时命中时 429 优先**。
+1. **429 在中间件层先执行**（`backend/webapp/main.py:56-106`），命中即短路；预算检查在业务层（`run_offline_eval()` 与 `/api/evaltest/*` 接口），**同时命中时 429 优先**。
 2. **本轮落地的统一 429 契约**：`RATE_CODES` 按三维命中维度给业务错误码（`main.py:26-30`），body 主干含 `code/kind/message/detail/trace_id/policy`（`:84-91`），保留原扁平字段 `dimension/key/path/limit/window_s/retry_after/current`（`:93-95`）与 `department` 归因标签（`:96`）；6 个响应头 = 原 4 个 + `X-RateLimit-Code` + `X-Trace-Id`（`:98-105`）。`detail` 保持字符串，前端 `app.js:56/79` 直接读 `j.detail`。
 3. **拒绝语义不同，不可混为一类**：429 是频率/配额（`rate_limit_exceeded` 可退避 1/2/4s + 抖动、尊重 `Retry-After`、最多 3 次；`quota_exceeded` 不重试）；**预算耗尽仍是 HTTP 200 + `{ok:false, reason:"budget_exceeded"}`**（`observability.py:439`）—— **阻断生效，但错误码未统一**，本轮保留现状（§9.2）。预算 `block` 是业务体拒绝，**不是 429**，不得并入 `quota_exceeded` 的 429 分类（`enterprise-readiness.md:82`）。
 4. 命中 429 的请求不写 `usage_events`（调用未发生），故不影响 `spend_cny`；`rate_hits` 与 `eval_logs` 仍留痕。
@@ -361,22 +361,22 @@ sequenceDiagram
 
 ## 5. 可量化验收（V01–V12）
 
-> 命令均为既有工具，不新增校验脚本；冻结边界按 C24-3/C25-1 用 `git diff --exit-code -- eval/ demo/` 与 `python demo/selftest.py`（内置断言）。涉及 API 的命令需先启动本地演示服务（默认 8765 端口）；不涉及真实外部 LLM 调用（离线评估零外部 API）。**可变基线**（webapp pytest / selftest / backend 测试计数）按 A12 单独冻结，不可变基线（demo 16/16、`run_id=RUN-095a2a4a40c6`、`config_snapshot`、`eval/` 冻结对象）不变。
+> 命令均为既有工具，不新增校验脚本；冻结边界按 C24-3/C25-1 用 `git diff --exit-code -- eval/ demo/` 与 `python delivery/demo/selftest.py`（内置断言）。涉及 API 的命令需先启动本地演示服务（默认 8765 端口）；不涉及真实外部 LLM 调用（离线评估零外部 API）。**可变基线**（webapp pytest / selftest / backend 测试计数）按 A12 单独冻结，不可变基线（demo 16/16、`run_id=RUN-095a2a4a40c6`、`config_snapshot`、`evals/eval/` 冻结对象）不变。
 
 | 编号 | 指标定义 | 阈值 | 验证命令或 SQL | 通过判定 |
 |---|---|---|---|---|
-| V01 | 维度清零：`webapp/` 现行口径 `tenant` 标识符残留（A6） | 0 处 | **判定依据改为 `webapp/tests/test_evaltest.py:57-60` 的 `PRAGMA table_info` 与 `eval_configs` 键断言**；辅以 `git grep`，但须注明「**排除 `_migrate_tenant_to_department` 函数体与反向断言后零命中**」，不再使用永远通不过的裸 `git grep` 零命中口径 | 列名 / 枚举 / 配置键 / 函数形参 / 响应头 / SQL / 断言等**现行口径标识符 0 残留**；`_migrate` 内 11 处迁移字面量与 `test_evaltest.py` 3 处反向断言为**必需保留项、不计入**；PLUGINS 展示文案、规则集文案、docs/ 与 CHANGELOG 历史条目归文档纠偏（§9.5） |
+| V01 | 维度清零：`backend/webapp/` 现行口径 `tenant` 标识符残留（A6） | 0 处 | **判定依据改为 `backend/webapp/tests/test_evaltest.py:57-60` 的 `PRAGMA table_info` 与 `eval_configs` 键断言**；辅以 `git grep`，但须注明「**排除 `_migrate_tenant_to_department` 函数体与反向断言后零命中**」，不再使用永远通不过的裸 `git grep` 零命中口径 | 列名 / 枚举 / 配置键 / 函数形参 / 响应头 / SQL / 断言等**现行口径标识符 0 残留**；`_migrate` 内 11 处迁移字面量与 `test_evaltest.py` 3 处反向断言为**必需保留项、不计入**；PLUGINS 展示文案、规则集文案、docs/ 与 CHANGELOG 历史条目归文档纠偏（§9.5） |
 | V02 | 目标表结构：`usage_events` 去 `tenant`、有 `department_id`；**`stat_date` 为只设计项、不纳入本轮通过判定** | 列集合精确匹配 | `PRAGMA table_info(usage_events);`（须在 `_migrate` 执行后的**最终态**上查；运行态库不存在时可用内存 SQLite 复现 `SCHEMA→_migrate→_seed`，不写磁盘） | 无 `tenant` 列；**存在 `department_id`**；`estimated` 默认 1、`policy` 默认 warn；`stat_date` 未落地不判失败 |
 | V03 | **复合索引存在性**（§3.2；编号统一：**V03 = 复合索引**，429 契约见 V09） | 1 条 | `SELECT name,sql FROM sqlite_master WHERE type='index' AND tbl_name='usage_events';` | `ix_usage_department` 存在（由 `_migrate` 末尾 `db.py:308` 创建）；**`ix_usage_stat_dept_model(stat_date, department_id, model)` 明确标「只设计 / 不纳入本轮通过判定」**，未落地不判失败 |
 | V04 | 事件快照不回溯（A7 ③ / C27-4） | 历史行 0 变更 | `SELECT id, department_id FROM usage_events WHERE user_id='U' ORDER BY ts;` 记录转岗前 N 笔 → 转岗 → 再发 1 笔 → 重跑同一 SQL | 前 N 笔 `department_id` 逐字节不变；新事件为新部门；归档部门后历史行仍可按 `department_id` 解析（无悬空） |
 | V05 | 估算 / 真实 usage 分清（§1.2） | 每个分组可回答占比 | `SELECT SUM(estimated) AS est_rows, COUNT(*) AS calls FROM usage_events [WHERE ...];` + `GET /api/evaltest/usage?dim=department_id` | 每组返回 `estimated_rows`；任一 `estimated=0` 行可追溯到供应商 usage 来源；离线 run 的行全为 `estimated=1`；`price_note` 非空 |
 | V06 | **成本单价不得声称是供应商报价**（强制） | 0 处失真 | `git grep -n 'PRICE_NOTE' -- webapp/observability.py`；`git grep -ni -E '真实价格\|供应商报价\|real price' -- docs/ webapp/`；`GET /api/evaltest/budget`、`GET /api/evaltest/usage` 检查响应 | `PRICE_NOTE` 常量存在且文案含「非供应商报价」；两个成本响应均带 `price_note`；单价表每项 label 含「（估算）」；无任何把演示单价表述为真实报价的文案 |
 | V07 | 五维**统计**聚合正确性（M08；**统计五维 ≠ 限流三维**，两者互不相干） | 5 维均可查且与 SQL 一致 | 依次 `GET /api/evaltest/usage?dim=project\|department_id\|call_type\|model\|user_id`；与 `SELECT <dim>, SUM(cost_cny), SUM(total_tokens) FROM usage_events GROUP BY <dim>` 对拍 | 每维返回 `rows`/`totals`/`price_note`/`derivation`；分组合计 = `totals`；普通用户强制仅本人范围（`scope="仅本人调用"`）；`dim` 未命中 `DIMENSIONS` 白名单时静默回退 `project` |
-| V08 | 默认 `policy=warn` 不打断回归（§4.6） | 全绿且 `allowed=true` | `python -m pytest webapp/tests -q`；`python webapp/selftest.py`；`GET /api/evaltest/budget` | 命令全绿（本轮冻结基线 66 passed / 33-33 DEMO_READY，新计数单独冻结）；默认 `limit_cny=50.0`、`policy=warn`；`spend>=limit` 时 `allowed` 仍为 `true`、无 `eval_rejected_budget` 日志 |
+| V08 | 默认 `policy=warn` 不打断回归（§4.6） | 全绿且 `allowed=true` | `python -m pytest backend/webapp/tests -q`；`python backend/webapp/selftest.py`；`GET /api/evaltest/budget` | 命令全绿（本轮冻结基线 66 passed / 33-33 DEMO_READY，新计数单独冻结）；默认 `limit_cny=50.0`、`policy=warn`；`spend>=limit` 时 `allowed` 仍为 `true`、无 `eval_rejected_budget` 日志 |
 | V09 | **429 契约与优先级**（三维配额 + 统一错误体；编号统一：**V09 = 429 契约**，复合索引见 V03） | 第 3 次即 429 | `PUT /api/evaltest/ratelimit {"rules":[{"dimension":"user","limit_count":2,"window_s":60}]}` → 连发 3 次；`SELECT dimension,key FROM rate_hits` | 第 3 次 429；**6 个响应头齐全**（`Retry-After` / `X-RateLimit-Dimension` / `X-RateLimit-Limit` / `X-RateLimit-Window` / `X-RateLimit-Code` / `X-Trace-Id`）；body 含 `code`/`kind`/`message`/`detail`/`trace_id`/`policy` 且 `dimension ∈ {user,endpoint,model}`；`rate_hits` 有命中行；**预算耗尽仍 HTTP 200 `ok=false`，不得判成 429**（§9.2）；结束后复原 1200/60 |
 | V10 | `block` 硬拦（§4.1） | 1 次拒绝 + 1 条 ERROR | `PUT /api/evaltest/budget {"limit_cny":0,"policy":"block"}` → `POST /api/evaltest/run`；查 `SELECT event FROM eval_logs WHERE level='ERROR'` | 返回 `ok=false, reason=budget_exceeded`；有 `eval_rejected_budget` ERROR 日志；**复原** `limit_cny=50, policy=warn`（现有 `test_evaltest.py:131` 已做） |
-| V11 | **离线 `comparable=false` 的 run 不得写入质量基线**（强制） | 0 条污染 | `SELECT run_id,mode,comparable FROM eval_runs WHERE source='webapp';`；读 `evalbench/runs/<run_id>/summary.json` 与 `config_snapshot.json`；`GET /api/evaltest/metrics`（不指定 run）；`git diff --exit-code -- eval/ demo/` | 全部 `comparable=0` 且 `mode='offline'`；两个 JSON 均 `"comparable": false` 且 note 含「不写入质量基线」；`run_metrics()` 默认**不选中**离线 run（只选 `source='evalbench' and comparable`）；`eval/` 与 `demo/` 零 diff |
-| V12 | 冻结边界与 demo 不变（C11 / A9 / A10） | 0 变更、16/16 | `git diff --exit-code -- eval/ demo/`；`python demo/selftest.py` | 零 diff；16/16 `DEMO_READY`、`run_id=RUN-095a2a4a40c6` 与 `config_snapshot` 逐字段一致；`__TBC__` / `NOT_COMPARABLE` / `real_api` 未动 |
+| V11 | **离线 `comparable=false` 的 run 不得写入质量基线**（强制） | 0 条污染 | `SELECT run_id,mode,comparable FROM eval_runs WHERE source='webapp';`；读 `evals/evalbench/runs/<run_id>/summary.json` 与 `config_snapshot.json`；`GET /api/evaltest/metrics`（不指定 run）；`git diff --exit-code -- eval/ demo/` | 全部 `comparable=0` 且 `mode='offline'`；两个 JSON 均 `"comparable": false` 且 note 含「不写入质量基线」；`run_metrics()` 默认**不选中**离线 run（只选 `source='evalbench' and comparable`）；`evals/eval/` 与 `demo/` 零 diff |
+| V12 | 冻结边界与 demo 不变（C11 / A9 / A10） | 0 变更、16/16 | `git diff --exit-code -- eval/ demo/`；`python delivery/demo/selftest.py` | 零 diff；16/16 `DEMO_READY`、`run_id=RUN-095a2a4a40c6` 与 `config_snapshot` 逐字段一致；`__TBC__` / `NOT_COMPARABLE` / `real_api` 未动 |
 
 > **补充口径**：V06 与 V11 是本轮强制项，任一不通过即判定本次维度改写不可验收。V08/V09/V10 属**可变基线**，用例数变化按 A12 写入 CHANGELOG（由主理人/文档纠偏负责，本文不改 CHANGELOG）。**编号固定：V03 = 复合索引存在性，V09 = 429 契约**，不得互换（主理人裁决 §9.5）。
 
@@ -414,18 +414,18 @@ sequenceDiagram
 | 5 | 按部门 / 项目预算粒度、周期重置、多币种 | 只设计；当前唯一生效 `('global','default')`、累计不重置、仅 CNY |
 | 6 | 真实供应商 usage 回传比例、压测基线 | 运行时数据，本文不编造具体条数；按 C23-7「附默认假设、不构成停工前置」 |
 | 7 | 预算并发超卖窗口（§4.3） | 当前未加锁，明确标注；生产方案为只设计，不在本期修复 |
-| 8 | 可变 / 不可变基线 | 33 selftest / **66 pytest** / backend 测试计数可变（A12）；demo 16/16、`run_id`、`config_snapshot`、`eval/` 冻结对象不可变（C11） |
+| 8 | 可变 / 不可变基线 | 33 selftest / **66 pytest** / backend 测试计数可变（A12）；demo 16/16、`run_id`、`config_snapshot`、`evals/eval/` 冻结对象不可变（C11） |
 
 ---
 
 ## 8. 交付边界
 
 - 本次规格同步**仅写入 `docs/quality/cost-metrics-spec.md` 这一个文件**；未修改任何源码、未写迁移脚本、未改 `docs/archive/CHANGELOG.md`。代码侧 5 处注释失真、429 新契约测试断言、`_migrate` 半迁移态与索引移位**已由主理人处理完成**（§9.4），本文只记录不改码；少量展示文案类残留见 §9.5。
-- 未触碰 `eval/`、`demo/`、`evalbench/` 及其中冻结对象（`__TBC__` / `NOT_COMPARABLE` / `real_api`），未改 demo `run_id=RUN-095a2a4a40c6` 与 `config_snapshot`。
+- 未触碰 `evals/eval/`、`demo/`、`evals/evalbench/` 及其中冻结对象（`__TBC__` / `NOT_COMPARABLE` / `real_api`），未改 demo `run_id=RUN-095a2a4a40c6` 与 `config_snapshot`。
 - 未运行任何真实外部 LLM 调用；本文所有验证命令均为既有工具与离线路径（`run_offline_eval()` 零外部 API）。
-- 单价数字全部引自 `webapp/observability.py:28-35`（并在 §5.1 由 `report/assessment/enterprise-readiness.md` 佐证），**均标注「演示估算、非供应商报价」**。
+- 单价数字全部引自 `backend/webapp/observability.py:28-35`（并在 §5.1 由 `docs/reports/assessment/enterprise-readiness.md` 佐证），**均标注「演示估算、非供应商报价」**。
 - 严格区分「已实现 / 只设计 / 未做」：不得把 `degrade` 档位、复合索引、新列、按部门预算、双轨归集说成已落地。
-- **最终回归（代码冻结后，主理人实跑）**：`python -m pytest webapp/tests -q` → **66 passed**；`python webapp/selftest.py` → **33/33 `DEMO_READY`**；`git diff --exit-code -- eval/ demo/` → **返回 0**（`eval/`、`demo/` 零改动）。以上为冻结基线，后续改动需重新核对。
+- **最终回归（代码冻结后，主理人实跑）**：`python -m pytest backend/webapp/tests -q` → **66 passed**；`python backend/webapp/selftest.py` → **33/33 `DEMO_READY`**；`git diff --exit-code -- eval/ demo/` → **返回 0**（`evals/eval/`、`demo/` 零改动）。以上为冻结基线，后续改动需重新核对。
 
 ---
 
@@ -449,11 +449,11 @@ sequenceDiagram
 ### 9.3 backend 骨架错误码本轮不改
 
 - `backend/app/core/constants.py` 的 `ERROR_CODES` 中 `QUOTA_EXCEEDED → 413` **本轮不改 backend 生产骨架**，与 webapp 演示切片的 429 分类**留作下期对齐**。
-- 当前 webapp 的 `quota_exceeded` 语义来自 `webapp/providers.py::classify_429()`（额度耗尽、不重试），与 backend 的 413 不同源。文档**不得写成已统一**，也不得把两者混为同一条链路。
+- 当前 webapp 的 `quota_exceeded` 语义来自 `backend/webapp/providers.py::classify_429()`（额度耗尽、不重试），与 backend 的 413 不同源。文档**不得写成已统一**，也不得把两者混为同一条链路。
 
 ### 9.4 迁移函数精确实现、索引移位缺陷与半迁移态（代码侧，本文只记录）
 
-> 本节按 2026-11-14 冻结后的 `webapp/db.py::_migrate_tenant_to_department()`（`:277-314`）**实读**记录，取代此前「先按旧列存在与否清理旧索引，再在 `department_id` 缺失时补列」的口头描述。`init_db()` 顺序为 `executescript(SCHEMA) → _migrate → _seed`（`db.py:321-323`）。
+> 本节按 2026-11-14 冻结后的 `backend/webapp/db.py::_migrate_tenant_to_department()`（`:277-314`）**实读**记录，取代此前「先按旧列存在与否清理旧索引，再在 `department_id` 缺失时补列」的口头描述。`init_db()` 顺序为 `executescript(SCHEMA) → _migrate → _seed`（`db.py:321-323`）。
 
 **实际执行顺序**
 
@@ -473,7 +473,7 @@ sequenceDiagram
 - 落地修复：**索引从 SCHEMA 移到迁移函数末尾统一 `CREATE INDEX IF NOT EXISTS`**（`db.py:308`）；SCHEMA 现在只保留 `ix_usage_ts`（`:176`）与 `ix_usage_project`（`:177`），并在 `:178-180` 留三行注释说明原因。本文 §3.2 的索引规格不受影响（索引仍在，只是创建时机与位置变了）。
 - 半迁移态（两列并存）是第三步输入；原条件 `"tenant" in cols and "department_id" not in cols` 不成立会导致旧列与旧索引**静默残留**，本轮已按上表第 4–5 步补齐。
 
-**回归锁定**：新增 `webapp/tests/test_department_migration.py`（内存 SQLite，不写磁盘）4 项：
+**回归锁定**：新增 `backend/webapp/tests/test_department_migration.py`（内存 SQLite，不写磁盘）4 项：
 
 1. `test_fresh_schema_has_department_column_and_no_tenant`（`:56`）—— 全新库：有 `department_id`、无 `tenant`、有 `ix_usage_department`，二次迁移幂等；
 2. `test_legacy_schema_does_not_break_executescript_and_keeps_data`（`:70`）—— tenant 旧库：先 `executescript(SCHEMA)` **不抛 `no such column`**，迁移后存量快照 `RD` 保留、旧索引消失、新索引存在；
@@ -484,8 +484,8 @@ sequenceDiagram
 
 ### 9.5 对拍结论、9 项规格同步与最终回归
 
-- **独立对拍结论（#25，已采纳）**：映射表**实为 18 行**（此前称 17 行系计数差异）；**不一致 0 行**；V01 通过（`webapp/` 内 21 处 `tenant` 分为迁移逻辑必需 11、反向断言必需 3、展示/文档文案 7、应清零未清零 **0**）；全新库与存量库经 `SCHEMA→_migrate→_seed` 后**最终态完全相同**、各自二次执行幂等（`A_equals_B=True`）；`department` 未进入计数；`usage_summary(dim)` 白名单先收窄再拼 SQL，注入面关闭。
+- **独立对拍结论（#25，已采纳）**：映射表**实为 18 行**（此前称 17 行系计数差异）；**不一致 0 行**；V01 通过（`backend/webapp/` 内 21 处 `tenant` 分为迁移逻辑必需 11、反向断言必需 3、展示/文档文案 7、应清零未清零 **0**）；全新库与存量库经 `SCHEMA→_migrate→_seed` 后**最终态完全相同**、各自二次执行幂等（`A_equals_B=True`）；`department` 未进入计数；`usage_summary(dim)` 白名单先收窄再拼 SQL，注入面关闭。
 - **编号统一**：**V03 = 复合索引存在性，V09 = 429 契约**，不得互换。
 - **9 项差异已逐条同步至本文**：① §2.2 行 6 / §2.5 / §3.4 / §4.2 / §4.5 / V07 / V09 改三维；② §2.2 行 10 改三条种子并补 DELETE 收敛；③ §2.2 行 13 / §4.4 / §4.5 / V09 补统一 429 契约与 6 头；④ §2.2 行 14 改演示占位；⑤ §2.2 行 17 改三维断言 + PRAGMA / 键断言；⑥ §2.2 行 9 / §3.4 改三维注释（代码侧注释由主理人改）；⑦ §5 V01 判定依据改 `test_evaltest.py` PRAGMA / 键断言并排除迁移函数与反向断言；⑧ §5 V02/V03 把 `stat_date` 与复合索引标「只设计 / 不纳入本轮通过判定」；⑨ §5 与本节统一 V03/V09 编号。
 - **文档纠偏范围（不纳入 #13 口径不一致判定）**：`observability.py` PLUGINS 展示文案（`rate_limit` 名称 `:519` 仍写「用户/部门/接口/模型调用」）、`routers_evaltest.py` 规则集文案、`docs/` 与 `docs/archive/CHANGELOG.md` 历史条目、`db.py:195` 列注释仍为四维字面；代码侧其余「四维」注释失真与 429 新契约测试断言已由主理人处理完成。
-- **最终回归（代码冻结后，主理人实跑）**：`python -m pytest webapp/tests -q` → **66 passed**（不是 62）；`python webapp/selftest.py` → **33/33 `DEMO_READY`**；`git diff --exit-code -- eval/ demo/` → **返回 0**（`eval/`、`demo/` 零改动）。以上为冻结基线，后续改动需重新核对。
+- **最终回归（代码冻结后，主理人实跑）**：`python -m pytest backend/webapp/tests -q` → **66 passed**（不是 62）；`python backend/webapp/selftest.py` → **33/33 `DEMO_READY`**；`git diff --exit-code -- eval/ demo/` → **返回 0**（`evals/eval/`、`demo/` 零改动）。以上为冻结基线，后续改动需重新核对。

@@ -19,7 +19,7 @@ if [[ -z "${WEBAPP_DATABASE_URL:-}" ]]; then
   exit 1
 fi
 
-export PYTHONPATH="$ROOT"
+export PYTHONPATH="$ROOT/backend:$ROOT/agent/graphs:$ROOT/agent/retriever:$ROOT/agent/harness:$ROOT/evals:$ROOT/delivery"
 export LANGFUSE_TRACING=0
 export PARSING_OFFLINE=1
 

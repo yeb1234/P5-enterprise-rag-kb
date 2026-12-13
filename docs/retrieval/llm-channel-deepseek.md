@@ -18,20 +18,20 @@
 
 ## 二、代码层的硬约束
 
-`webapp/providers.get_llm()` 的 deepseek 分支不再读取可变的模型/档位配置：
+`backend/webapp/providers.get_llm()` 的 deepseek 分支不再读取可变的模型/档位配置：
 
 - 端点固定 `DEEPSEEK_OFFICIAL_BASE_URL`；
 - 模型固定 `DEEPSEEK_FLASH_MODEL = "deepseek-flash"`；
 - `thinking_disabled=True`，请求体只带 `{"thinking": {"type": "disabled"}}`；
 - 即使数据库或环境变量里出现 `deepseek-v4-pro`，也会被强制改回 `deepseek-flash` 并打 warning。
 
-`webapp/settings.set_many()` 对 `deepseek_model` 做白名单校验：非 `deepseek-flash` 直接
+`backend/webapp/settings.set_many()` 对 `deepseek_model` 做白名单校验：非 `deepseek-flash` 直接
 `ValueError`，避免把 Pro 写进 `app_settings`。
 
 `backend/app/integrations/llm.py` 同样固定官方端点、`deepseek-flash` 和
 `thinking=disabled`；`LLM_FALLBACK_TO_EXTRACTIVE=false`，无 key 时直接报错，不静默换模型。
 
-解析视觉（`parsing/config.py`、`parsing/images.py`）默认模型也从网关 ID
+解析视觉（`backend/parsing/config.py`、`backend/parsing/images.py`）默认模型也从网关 ID
 `deepseek-v4.1-flash-1017` 改为官方 `deepseek-flash`；`PARSING_VISION_*` 三项在 `.env` 中
 同时指向官方端点与同一个 key，低思考开关为 `1`。
 

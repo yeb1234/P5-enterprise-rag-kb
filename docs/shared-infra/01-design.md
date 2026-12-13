@@ -95,9 +95,9 @@ p5kb:{user_id}:{business}:{rest...}
 
 | 位置 | 现状 | 接共享实例时 |
 |---|---|---|
-| `webapp/ratelimit_dist.py:214/228` | `kb:rl:{dim}:{key}` | 改为 `p5kb:{user_id}:rl:{dim}`，并保留 dim 作为末段 |
-| `cache/keys.py` 的 13 段 key | 首段 `schema=v1`，`org=org` | 前置 `p5kb:{user_id}`，**原有 13 段全部保留** |
-| `cache/contracts.py:15` | `ORG_NAMESPACE="org"`（单组织静态） | 不建议改它——它是业务语义；项目隔离放在 key 外层 |
+| `backend/webapp/ratelimit_dist.py:214/228` | `kb:rl:{dim}:{key}` | 改为 `p5kb:{user_id}:rl:{dim}`，并保留 dim 作为末段 |
+| `backend/cache/keys.py` 的 13 段 key | 首段 `schema=v1`，`org=org` | 前置 `p5kb:{user_id}`，**原有 13 段全部保留** |
+| `backend/cache/contracts.py:15` | `ORG_NAMESPACE="org"`（单组织静态） | 不建议改它——它是业务语义；项目隔离放在 key 外层 |
 
 **硬约束提醒**：缓存 key 里已有 authz / data_version / policy 段，
 **TTL 不是权限控制**。加项目前缀不能替代 `permission.decide()`，也不能替代

@@ -94,8 +94,8 @@ curl http://127.0.0.1:12800/v1/health
 
 | 文件 | 作用 |
 |---|---|
-| `webapp/mineru.py` | HTTP 客户端，标准库实现，零第三方依赖 |
-| `webapp/rag.py::_pdf_text` | 决策点：先 MinerU，失败回退 pypdf，原因写进 meta |
+| `backend/webapp/mineru.py` | HTTP 客户端，标准库实现，零第三方依赖 |
+| `backend/webapp/rag.py::_pdf_text` | 决策点：先 MinerU，失败回退 pypdf，原因写进 meta |
 | `documents.parse_meta` | 落库：`{parser, tier, duration_ms, pages, degraded, reason}` |
 
 **为什么客户端不引第三方库**：`webapp` 的依赖面已经不小（FastAPI / pgvector / pypdf），

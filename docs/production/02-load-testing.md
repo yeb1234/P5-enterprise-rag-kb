@@ -1,8 +1,8 @@
 # 02 · 压测与容量计划
 
 > 配套脚本：`scripts/loadtest.py`（纯标准库，已实现）。
-> 适用对象：`webapp/` 演示切片（FastAPI + SQLite + 进程内队列 + 限流：**默认进程内，配 Redis 可多副本共享**）。
-> **实现版本说明**：`webapp/main.py` 与 `webapp/ratelimit_dist.py` 在本轮有**在途改动**（网关指标 `/metrics` + 分布式限流）。本文按**当前工作区实现**描述，一律引用**常量名 / 函数名**而非行号（行号会随改动漂移）；§8 的实测是在**改动前的运行进程**上完成的 —— 改造后维度顺序与 key 构造已逐条核对一致，故结论不变，但**阈值标定须在最终版本复测**。
+> 适用对象：`backend/webapp/` 演示切片（FastAPI + SQLite + 进程内队列 + 限流：**默认进程内，配 Redis 可多副本共享**）。
+> **实现版本说明**：`backend/webapp/main.py` 与 `backend/webapp/ratelimit_dist.py` 在本轮有**在途改动**（网关指标 `/metrics` + 分布式限流）。本文按**当前工作区实现**描述，一律引用**常量名 / 函数名**而非行号（行号会随改动漂移）；§8 的实测是在**改动前的运行进程**上完成的 —— 改造后维度顺序与 key 构造已逐条核对一致，故结论不变，但**阈值标定须在最终版本复测**。
 > **三态**：脚本 **已实现**；本机实测数据仅为**演示机连通性抽样**；**真实容量结论未做**——没有压测环境、没有真实模型链路、没有生产硬件，本文不编造任何 QPS / 延迟数字。
 
 ---
@@ -65,7 +65,7 @@
 ### 场景 ③：上传 + 解析（并发 2 会排队）
 
 - **命令**：并发上传 `POST /api/docs/upload`（脚本用 `--method POST --path /api/docs/upload` 只能压「接口本身」，multipart 需另写或用页面操作）
-- **预期瓶颈**：`webapp/queue.py::MAX_CONCURRENT_INGEST = 2` —— **只有 2 个分析线程**，第 3 个起**排队而不是报错**。
+- **预期瓶颈**：`backend/webapp/queue.py::MAX_CONCURRENT_INGEST = 2` —— **只有 2 个分析线程**，第 3 个起**排队而不是报错**。
 - **看什么**：不是看 429/503，而是看**延迟随并发线性上升**，以及 `GET /api/system/busy` 的 `queue_count` 增长。这是「容量到顶但没报错」的典型形态。
 
 ### 场景 ④：混合比例
@@ -161,16 +161,16 @@
 
 | 项 | 值 | 来源 | 性质 |
 |---|---|---|---|
-| `user` 维度 | 1200 次 / 60s | `rate_rules` 表（`webapp/db.py` 默认种子） | 演示起始值 |
+| `user` 维度 | 1200 次 / 60s | `rate_rules` 表（`backend/webapp/db.py` 默认种子） | 演示起始值 |
 | `endpoint` 维度 | 900 次 / 60s | 同上 | 演示起始值 |
 | `model` 维度 | 600 次 / 60s | 同上 | 演示起始值 |
 | `ip` 维度（附加） | 600 次 / 60s | 同上 | 演示起始值 |
-| `MAX_INFLIGHT` | 32 | `webapp/main.py` 常量 `MAX_INFLIGHT`（env `WEBAPP_MAX_INFLIGHT`） | 演示起始值 |
+| `MAX_INFLIGHT` | 32 | `backend/webapp/main.py` 常量 `MAX_INFLIGHT`（env `WEBAPP_MAX_INFLIGHT`） | 演示起始值 |
 | 等令牌超时 | 2.0s | `main.py` 常量 `INFLIGHT_ACQUIRE_TIMEOUT` | 常量（写死） |
 | 请求体上限 | 10 MiB | `main.py` 常量 `MAX_BODY_BYTES`（env `WEBAPP_MAX_BODY_BYTES`） | 演示起始值 |
-| 分析并发 | 2 | `webapp/queue.py` 常量 `MAX_CONCURRENT_INGEST` | 演示起始值 |
+| 分析并发 | 2 | `backend/webapp/queue.py` 常量 `MAX_CONCURRENT_INGEST` | 演示起始值 |
 | 可信代理 | `127.0.0.1,::1` | `main.py` 常量 `TRUSTED_PROXY_IPS`（env `WEBAPP_TRUSTED_PROXY_IPS`） | 部署相关 |
-| 限流后端 | 默认 `memory`（进程内窗口） | `webapp/ratelimit_dist.py::get_limiter`（env `WEBAPP_RATE_BACKEND` = `auto`/`memory`/`redis`；`WEBAPP_REDIS_URL` 为空即内存） | 演示级；配 Redis 走 zset + 单次 Lua 原子，故障自动降级内存并 WARN 一次 |
+| 限流后端 | 默认 `memory`（进程内窗口） | `backend/webapp/ratelimit_dist.py::get_limiter`（env `WEBAPP_RATE_BACKEND` = `auto`/`memory`/`redis`；`WEBAPP_REDIS_URL` 为空即内存） | 演示级；配 Redis 走 zset + 单次 Lua 原子，故障自动降级内存并 WARN 一次 |
 
 **检查顺序**（`gateway_guard` / `_apply_guards`）：请求体 413 → 限流 429 → 并发闸 503。限流内部顺序：`user` → `endpoint` → `model` → `ip`，命中即返回。
 **`/metrics` 直通**：`/metrics` 与静态资源不经过限流与并发闸、也不记自身指标（避免抓取被反噬）——因此**不能拿 `/metrics` 的结果当容量指标**，也不要用它压业务路径。
@@ -186,15 +186,15 @@
 - **`ip` 600/60s 对办公网 NAT 偏紧**：一个办公室出口可能几百人共享一个公网 IP，600/min 会被正常用户打满。上线前应确认出口 IP 数量，必要时按「登录用户维度」为主、IP 只做匿名兜底并放宽。
 - **`model` 维度共桶：为什么原来会出问题**（这段保留，教学价值最高）：
   `gateway_guard` 只给 `/api/settings` 和 `/api/chat/*` 填 `model`，其余接口 `model=""` → `rate_check` 的 key 退化为 `"-"`；而 `model` 维度在 `endpoint` **之前**判定。结果：**全站所有非 chat 请求共享同一个 `600/60s` 桶 = 10 QPS 全局上限**。本机实测 4 并发 3 秒即在 `model` 维度触发 429（见 §8）。这不是「阈值调小一点」能解决的，因为语义上这些请求根本不该进 model 维度。
-- **已修（2026-11-15）**：`webapp/observability.py::rate_check` 增加 `if dim == "model" and not model: continue`（该函数内第 265–266 行），**model 为空时跳过该维度**——修的是语义，不是阈值。主理人实测：model 规则设 1 次/60s 后，非 chat `/api/docs` 连打 4 次全部放行；chat `/api/chat/stream` 第 2 次命中 model（语义正确）；回归 133 passed。
+- **已修（2026-11-15）**：`backend/webapp/observability.py::rate_check` 增加 `if dim == "model" and not model: continue`（该函数内第 265–266 行），**model 为空时跳过该维度**——修的是语义，不是阈值。主理人实测：model 规则设 1 次/60s 后，非 chat `/api/docs` 连打 4 次全部放行；chat `/api/chat/stream` 第 2 次命中 model（语义正确）；回归 133 passed。
 - **修复的两次迭代（过程本身就是最好的素材）**：
-  1. **第一次修（只修了一处 → 没生效）**：`webapp/observability.py::rate_check` 加了跳过判断，但 `main.py` 已改为调用 `webapp/ratelimit_dist.py::check_rate`（**默认路径**），那条路径没有该判断。独立复核（预填 model 窗口 700 条后调用，不改 DB、不改文件）：
+  1. **第一次修（只修了一处 → 没生效）**：`backend/webapp/observability.py::rate_check` 加了跳过判断，但 `main.py` 已改为调用 `backend/webapp/ratelimit_dist.py::check_rate`（**默认路径**），那条路径没有该判断。独立复核（预填 model 窗口 700 条后调用，不改 DB、不改文件）：
      ```
      dist.check_rate(model='') -> {'dimension': 'model', 'key': '-', 'current': 700, ...}   # 仍共桶
      obs.rate_check(model='')  -> None                                                     # 已跳过
      ```
      即「修了但没生效」——**只在一个实现里修**是最常见的漏法。
-  2. **第二次修（两条路径均覆盖）**：`ratelimit_dist.check_rate` 的维度循环补上同一判断（注释写明「与单机实现保持一致，否则非 chat 请求挤进同一个 10 QPS 桶」），并新增 **HTTP 级回归** `webapp/tests/test_dist_ratelimit.py::test_http_path_does_not_share_model_bucket`：把 model 规则调成 `1/60s` 后，`GET /api/docs` 连打 3 次断言无 429（经 `gateway_guard` → distributed），再 `POST /api/chat/stream` 两次断言第二次 `429 dimension=model`。实跑 **7 passed**。
+  2. **第二次修（两条路径均覆盖）**：`ratelimit_dist.check_rate` 的维度循环补上同一判断（注释写明「与单机实现保持一致，否则非 chat 请求挤进同一个 10 QPS 桶」），并新增 **HTTP 级回归** `backend/webapp/tests/test_dist_ratelimit.py::test_http_path_does_not_share_model_bucket`：把 model 规则调成 `1/60s` 后，`GET /api/docs` 连打 3 次断言无 429（经 `gateway_guard` → distributed），再 `POST /api/chat/stream` 两次断言第二次 `429 dimension=model`。实跑 **7 passed**。
 - **为什么必须有 HTTP 级回归**：直接调 `rate_check()` 只覆盖函数本身，覆盖不到「`main.py` 实际调的是哪一个实现」；这次就是**函数单测全绿、默认路径仍错**的例子。改限流逻辑后必须沿真实调用链（HTTP）断言一次。
 
 ### 6.4 正确顺序
@@ -279,11 +279,11 @@ python scripts/loadtest.py --method POST --path /api/chat/stream \
 | 项 | 状态 |
 |---|---|
 | `scripts/loadtest.py`（本压测器） | **已实现**：并发/时长/限速/Token/JSON/SSE-TTFT，纯标准库 |
-| 网关限流、并发闸、请求体上限的**代码行为** | **已实现**（`webapp/main.py::gateway_guard`） |
+| 网关限流、并发闸、请求体上限的**代码行为** | **已实现**（`backend/webapp/main.py::gateway_guard`） |
 | 阈值**标定** | **未做**：上表所有阈值都是演示起始值，没有压测标定过 |
 | `model` 空跳过（防共桶）修复 | **已完成**（2026-11-15）：`observability.rate_check` 与 `ratelimit_dist.check_rate` **两条路径均已覆盖**，并有 HTTP 级回归 `test_http_path_does_not_share_model_bucket`（7 passed） |
 | 真实容量结论 / QPS / P99 基线 | **未做**：无压测环境、无真实模型链路、无生产硬件；本文不写任何编造数字 |
-| Redis 分布式限流（多副本共享计数） | **已实现（演示级）**：`webapp/ratelimit_dist.py`，默认内存；配 `WEBAPP_REDIS_URL` 走 zset + 单次 Lua 原子；Redis 故障自动降级内存并 WARN 一次 |
+| Redis 分布式限流（多副本共享计数） | **已实现（演示级）**：`backend/webapp/ratelimit_dist.py`，默认内存；配 `WEBAPP_REDIS_URL` 走 zset + 单次 Lua 原子；Redis 故障自动降级内存并 WARN 一次 |
 | 网关层限流 / 令牌桶 / 全局限流 | **未做**（属生产化后续项） |
 | `/metrics`（Prometheus 文本） | **在途**：`main.py` 已加路由与直通逻辑，但当前运行进程为改造前版本（实测 `/metrics` 返回 404）；重启后生效，压测勿把它当业务路径 |
 | 数据库（SQLite）并发写压测 | **未做**：本项目 SQLite 是演示替身，生产为 PG |

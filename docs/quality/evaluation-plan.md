@@ -11,7 +11,7 @@
 本方案**不假定、不编造**任何真实 API 的：接口地址、鉴权方式、请求结构、响应结构、
 配额数值、错误码、模型版本、具体模型名称、参数名、计费口径、超时语义。
 上述信息一律以占位符 `__TBC__` 表示，并在 `OBJ-ADAPTER-CONTRACTS` 中登记为「待确认字段」。
-`eval/` 目录下所有文件内容均为合成或占位，不含任何真实服务细节。
+`evals/eval/` 目录下所有文件内容均为合成或占位，不含任何真实服务细节。
 
 | 禁止行为 | 替代做法 |
 |---|---|
@@ -30,7 +30,7 @@
 
 另有 `real_api_pending` 档位：只做契约就绪检查，不发起任何外部请求。
 
-**交付物**：`eval/`（可运行占位链路）、14 个版本化对象、26 条首批用例、6 份合成 fixtures、
+**交付物**：`evals/eval/`（可运行占位链路）、14 个版本化对象、26 条首批用例、6 份合成 fixtures、
 统一结果记录格式、对比/回归工具、本方案文档。
 
 ---
@@ -657,7 +657,7 @@ Stage1 通过且 Stage2 已冻结    → 按冻结阈值给出 PASS / FAIL
 
 1. 提出变更（对象 ID、原因、预期影响）→ 2. 判断 MAJOR/MINOR/PATCH →
 3. 新建对象版本文件 + 写 8 项变更记录 → 4. registry 索引同步更新 →
-5. `python -m unittest discover -s eval/tests -t .`（L0）→
+5. `python -m unittest discover -s evals/eval/tests -t .`（L0）→
 6. `python eval/run_eval.py`（L1 链路健康闸门）→
 7. 与 `OBJ-BASELINE` 做 `compare_runs`（L3/L5）→
 8. 按冻结阈值判定 → 9. 评审 `review_status=approved` →

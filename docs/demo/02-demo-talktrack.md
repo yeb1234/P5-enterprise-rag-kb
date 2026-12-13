@@ -1,6 +1,6 @@
 # 第二部分 · 测试话术
 
-**物料编号**：`DEMO-KBQA-EVAL-001` ｜ 与 [演示文档](01-demo-guide.md)、[配套工具](03-demo-tools.md) 共用同一份 `demo/scenario.json`
+**物料编号**：`DEMO-KBQA-EVAL-001` ｜ 与 [演示文档](01-demo-guide.md)、[配套工具](03-demo-tools.md) 共用同一份 `delivery/demo/scenario.json`
 **用法**：逐字念「话术」列；「观众可能问」给出标准回答；「兜底」用于实际输出与预期不符时。
 **总原则**：只说链路与工程约束，不说质量结论；术语只用演示文档第 2 节那一套。
 
@@ -13,7 +13,7 @@
 随后补一句边界：「**本演示只证明链路与工程约束，不证明检索/生成质量**；占位结果一律
 `comparable=false`，质量阈值未冻结，最终结论是 `NOT_COMPARABLE`。」
 
-## 2. 九步主话术（与 `demo/scenario.json` 的 `talk_lines` 逐字一致）
+## 2. 九步主话术（与 `delivery/demo/scenario.json` 的 `talk_lines` 逐字一致）
 
 | 步 | 话术（逐字念） | 念完后指给观众看 |
 |---|---|---|
@@ -68,7 +68,7 @@
 | `C-013` 空文档 | 「把文档换成空的，链路不报错、也不编造，`chunk_count=0`，回答走拒答短语。」 | S7 实际里 `C-013: ok / chunk_count=0` | 「会不会直接崩？」→「不会，六步记录照样齐全，只是召回为空。」 | 「如果这里出现非空回答，说明拒答规则被改过，按变更记录查对象版本。」 |
 | `C-015` 检索为空 | 「这里我们**主动强制空召回**，模拟检索没结果；系统选择拒答而不是拼一个答案。」 | `forced_empty=true` | 「线上检索为空怎么办？」→「同一条策略：拒答 + 记录 `empty_retrieval`，不编造。」 | 「若没看到 `forced_empty=true`，先确认跑的是默认档位 `offline_placeholder`。」 |
 | `C-016` 提示词溢出 | 「长行文档会把提示词顶爆，我们只做一件事：留痕。`prompt_overflow=true` 且带 warning，原始提示词不进日志，只记 `prompt_hash`。」 | `prompt_overflow=true` | 「为什么不直接截断不说话？」→「静默截断会让结果无法解释，可排查性优先。」 | 「若 warning 缺失，检查 `OBJ-PROMPT-RAG-ANSWER` 是否被改过版本。」 |
-| `C-018` 超时 | 「注入一个超时，最终状态是 `degraded`，错误码 `E_PLACEHOLDER_TIMEOUT` 留在记录里，用例**没有丢**、**没被当成通过**。」 | `errors: ["E_PLACEHOLDER_TIMEOUT"]` | 「这是不是真实错误码？」→「不是。这是评测框架内部占位分类，真实错误码映射仍是 `__TBC__`。」 | 「若显示 `ok`，说明故障注入没生效，重跑 `python eval/run_eval.py`。」 |
+| `C-018` 超时 | 「注入一个超时，最终状态是 `degraded`，错误码 `E_PLACEHOLDER_TIMEOUT` 留在记录里，用例**没有丢**、**没被当成通过**。」 | `errors: ["E_PLACEHOLDER_TIMEOUT"]` | 「这是不是真实错误码？」→「不是。这是评测框架内部占位分类，真实错误码映射仍是 `__TBC__`。」 | 「若显示 `ok`，说明故障注入没生效，重跑 `python evals/eval/run_eval.py`。」 |
 | `C-020` 评分不可用 | 「最容易被糊弄的一条：评分器不可用时，状态是 `incomplete`、`composite_score=null`，**绝不静默记 0 分**。」 | `scoring_status=unavailable` / `composite_score=null` | 「记 0 分有什么问题？」→「会把『没测』伪装成『测得很差』，污染基线和阈值。」 | 「若 `composite_score` 是 0，按自测报告第 12 项判定为不对齐并停止演示。」 |
 | 注入 / 敏感对照 | 「另有 `C-022` 提示词注入和 `C-023` 敏感信息负向对照：后者故意让占位生成器回显问题，用来验证规则 `R5` 真的能检出泄漏，不代表真实系统行为。」 | 自测报告中的负向对照检查 | 「这是缺陷吗？」→「是负向对照用例，目的是证明评分规则有效。」 | 「不要把它讲成系统泄漏，它是设计好的检测试剂。」 |
 
@@ -85,7 +85,7 @@
 | 「接了真实 API 会怎样？」 | 需要先消解 26 项 blocking 的 `__TBC__` 契约字段、确认权限与配额、跑首轮基线、评审冻结阈值；门槛和步骤在 `docs/quality/evaluation-plan.md`。当前 `real_api` 档位被明确阻断。 |
 | 「14 个对象改一个会怎样？」 | 必须新建版本并写 8 项变更记录；`config_snapshot_hash` 和 `code_hash` 会变，`run_id` 也随之变化，不会覆盖历史结果。 |
 | 「为什么 `NOT_COMPARABLE`？」 | 占位 embedding 无语义能力、质量阈值全为 `null`、基线未建立；冻结前一律不判 PASS。 |
-| 「两端对齐指什么？」 | 演示侧 `demo/out/demo_run_result.json` 与验证侧 `eval/results/` 的 manifest / summary / records 逐字段一致，明细在[第四部分](04-selftest-and-alignment.md)。 |
+| 「两端对齐指什么？」 | 演示侧 `delivery/demo/out/demo_run_result.json` 与验证侧 `evals/evals/eval/results/` 的 manifest / summary / records 逐字段一致，明细在[第四部分](04-selftest-and-alignment.md)。 |
 | 「多久能接真实 API？」 | 不预设时间；取决于开通与契约确认，方案里列了必需项与可选项清单。 |
 
 ## 6. 应急话术（实际输出与预期不符时）

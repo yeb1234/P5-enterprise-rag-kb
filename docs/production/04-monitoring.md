@@ -5,7 +5,7 @@
 > **配套文件**：告警规则在 [`monitoring/alerts.yml`](./monitoring/alerts.yml)（Prometheus rule 格式，8 条）。
 > **指标契约**：后端本轮新增 `GET /metrics`（Prometheus 文本格式），输出下列 6 个指标；**本文不另起名字**，一律沿用：
 > `kb_http_requests_total{path,status}`、`kb_http_request_duration_seconds_bucket{le}`、`kb_rate_limit_hits_total{dimension}`、`kb_queue_pending`、`kb_budget_spend_cny`、`kb_documents_by_status{status}`。
-> **实测核对说明**：`GET /metrics` **已合入**（`webapp/main.py`），2026-11-15 实测返回 Prometheus 文本格式（`Content-Type: text/plain; version=0.0.4`），**指标名与本文清单一致**（`path` 为归一化后的路由，不是原始 URL）。首次核对时暂缺的 `kb_rate_limit_hits_total`、`kb_documents_by_status` 其后已补齐，**当前 6 个指标齐全**。校验方法：`curl -s http://127.0.0.1:<端口>/metrics | head`，**以实测输出为准**。
+> **实测核对说明**：`GET /metrics` **已合入**（`backend/webapp/main.py`），2026-11-15 实测返回 Prometheus 文本格式（`Content-Type: text/plain; version=0.0.4`），**指标名与本文清单一致**（`path` 为归一化后的路由，不是原始 URL）。首次核对时暂缺的 `kb_rate_limit_hits_total`、`kb_documents_by_status` 其后已补齐，**当前 6 个指标齐全**。校验方法：`curl -s http://127.0.0.1:<端口>/metrics | head`，**以实测输出为准**。
 
 ---
 
@@ -31,7 +31,7 @@
 
 **怎么配合用**：指标告警先响（便宜、全局）→ 用 `trace_id` 或时间窗去日志里找那条请求 → 需要跨服务定位时才有必要上追踪。**顺序不要反过来**：先上追踪再补指标，通常投入大、收益慢。
 
-> 本项目的连接点：`webapp/main.py::access_log` 中间件给**每个响应**回 `X-Trace-Id`
+> 本项目的连接点：`backend/webapp/main.py::access_log` 中间件给**每个响应**回 `X-Trace-Id`
 > （客户端传来的合法 id 会沿用），同一个 id 同时出现在响应头、错误体和访问日志里。
 > 这已经能支撑「用户截图 → 按 trace_id 捞日志 → 看到 path/status/latency」的人工串联，
 > 是上追踪之前的最低成本方案。细节见 §2.1。
@@ -47,7 +47,7 @@
 |---|---|---|
 | 1 | **容器日志上限** `max-size=10m` / `max-file=3` | `docker-compose.yml` 里的 `x-logging` 锚点只对 compose 起的服务生效；`run-demo.sh` 用 `docker run`，实测 `docker inspect` 的 `LogConfig.Config` 是空的 = **json-file 默认无上限**。这条路径上的日志会一直长到把磁盘写满 |
 | 2 | **每请求 `trace_id`** | 原来只在错误分支 `uuid4()`。成功请求没有 id → 用户说「刚才那题答错了」时无从定位 |
-| 3 | **stdout 单行 JSON**（`webapp/logging_setup.py`） | 字段固定 `ts/level/logger/msg/trace_id` + 白名单扩展（`method/path/status/latency_ms/client/user_id/...`）。堆栈压成单行，否则「一行一 JSON」的约定就破了 |
+| 3 | **stdout 单行 JSON**（`backend/webapp/logging_setup.py`） | 字段固定 `ts/level/logger/msg/trace_id` + 白名单扩展（`method/path/status/latency_ms/client/user_id/...`）。堆栈压成单行，否则「一行一 JSON」的约定就破了 |
 | 4 | **访问日志接管 + 降噪** | 关掉 uvicorn 自带的纯文本访问日志，由 `access_log` 中间件自己发。**path 不含 query string**；静默路径（`/`、`/health/live`、`/metrics`）<400 时降 DEBUG |
 
 **为什么第 4 条里「不含 query string」是关键**：`/api/search/preview` 是 GET，
@@ -270,7 +270,7 @@ docker start kb-app
 | 项 | 状态 |
 |---|---|
 | `GET /metrics`（6 个指标） | **已实现（后端本轮新增，已合入）**；2026-11-15 实测指标名与本文清单一致，6 个指标齐全 |
-| 结构化运行日志（stdout JSON） | **已实现**（`webapp/logging_setup.py`）；单行 JSON + 固定字段 + 白名单扩展，堆栈压成单行 |
+| 结构化运行日志（stdout JSON） | **已实现**（`backend/webapp/logging_setup.py`）；单行 JSON + 固定字段 + 白名单扩展，堆栈压成单行 |
 | 每请求 `trace_id` 贯穿 | **已实现**（`access_log` 中间件）；响应头 / 错误体 / 访问日志三处同值，客户端合法 id 会沿用 |
 | 容器日志上限 | **已实现**（`run-demo.sh` 的 `--log-opt max-size=10m --log-opt max-file=3`）；实测 `LogConfig.Config` 生效 |
 | 访问日志脱敏（query string） | **部分**：path 不含 query，故 GET 的用户原文不进日志；**业务日志主动打原文拦不住** |

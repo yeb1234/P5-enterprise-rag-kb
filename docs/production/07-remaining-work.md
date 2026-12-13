@@ -14,15 +14,15 @@
 
 > **2026-11-30 复核（v1.7.3，分支 `feat/manufacturing-fde`）——读本文前必看**：
 > 本文编制于 2026-11-16 的 `demo/v1`，仓库之后已推进到 v1.7.3，以下状态变化必须连同本文一起读：
-> - **Celery 解析队列：已落地**（v1.7.0）。`webapp/queue.py` 以 Celery + Redis 为主，
+> - **Celery 解析队列：已落地**（v1.7.0）。`backend/webapp/queue.py` 以 Celery + Redis 为主，
 >   Redis 不可达时显式降级为进程内线程，`get_busy_state()` 会带 `backend` 字段说明当前用的是哪条路。
 >   §4 已按本轮复核重写（原来的「Celery 只设计」作废），总表 #12 同步标为已落地。
 > - **CI/CD：已补**。`.github/workflows/ci.yml` 在 push / PR 时跑 `webapp` + `guardrails`；
 >   `backend/tests` 因包名与 `eval`/`evalbench` 的 `tests` 冲突，仍需单独跑（`PYTHONPATH=backend pytest backend/tests`）。
-> - **MCP 业务工具层：已实现**。`webapp/routers_mcp.py`（JSON-RPC 2.0，只读四路取证），文档 `docs/retrieval/mcp.md`。
+> - **MCP 业务工具层：已实现**。`backend/webapp/routers_mcp.py`（JSON-RPC 2.0，只读四路取证），文档 `docs/retrieval/mcp.md`。
 >   注意它**不能**放在本文「待做」里讲。
 > - **Langfuse 自托管：已迁到 v4**，埋点覆盖与实时性体检见
->   `report/observability/langfuse-health-and-coverage-2026-11-30.md`。
+>   `docs/reports/observability/langfuse-health-and-coverage-2026-11-30.md`。
 > - **测试规模**：测试入口收敛为 `scripts/run_all_tests.ps1` / `.sh`；本轮 8 个套件实测收集 **514 条**。
 > - **逐项怎么补**：本文只做「哪些没做」的判定；每一项的具体改法、命令与验收数字见
 >   `09-go-live-gaps.md`，两页配套读。
@@ -60,7 +60,7 @@
 | 9 | Prometheus / Grafana 真接 | **未做** | 只写了 `alerts.yml` 8 条规则 | 规则能真触发，不是文本 |
 | 10 | 真实容量结论 + 阈值标定 | **未做** | `02` 只做过连通性抽样 | 有 RPS / P95 / 拐点数字 |
 | 11 | 备份恢复演练 | **未做** | `05` 只有方案与命令，`scripts/` 下没有脚本；一次没跑过 | 真删库真恢复，RTO 有数字 |
-| 12 | ~~Celery 映射~~ | **已落地**（v1.7.0） | — | `webapp/queue.py` 以 Celery + Redis 为主、Redis 不通时显式降级 inline，见本文开头复核块 |
+| 12 | ~~Celery 映射~~ | **已落地**（v1.7.0） | — | `backend/webapp/queue.py` 以 Celery + Redis 为主、Redis 不通时显式降级 inline，见本文开头复核块 |
 | 13 | `backend/` 13 步去 tenant | **未做** | 见 `org-model-change-plan.md` | 与 webapp 口径一致 |
 | 14 | 逐行 / 逐段落 ACL | **只设计** | 仅 `backend/` 有 `FINE_GRAINED_ACL_ENABLED=False` 与 `chunks.acl` 预留；8765 链路**连文档级 ACL 都没有**（检索只筛 `status='ready'`） | 段落级判定进检索后过滤，见 `09` G12 |
 | 15 | SSO / OIDC / SAML / SCIM | **未做** | — | — |
@@ -84,7 +84,7 @@
 > **接上连接池后（v1.3.1）端到端是 3.77ms，对旧路径约 18×**——两个倍数的口径不同，别混着说：
 > 32× 是「算得少」，18× 是「连得省」。
 
-`webapp/rag.py:154` 现在是：
+`backend/webapp/rag.py:154` 现在是：
 
 ```python
 q = ("SELECT chunk_id, vec FROM chunk_embeddings WHERE model=? AND chunk_id IN (")
@@ -107,7 +107,7 @@ q = ("SELECT chunk_id, vec FROM chunk_embeddings WHERE model=? AND chunk_id IN (
 > ② **词法门禁职责改了**：原实现「先按词法筛候选，再在候选里向量排序」，中文问英文 PDF 零词法重叠，
 >    文档连进入排序的机会都没有（多格式评估实测 0 召回）。现在门禁只判定「有没有相关信号」，
 >    不挑候选；词法完全无命中时仍返回空，`retrieval_empty` 降级语义不变。
->    这一条是 `evalfmt/` 评估抓出来的，改完 Recall@1 77.8% → 100%。
+>    这一条是 `evals/evalfmt/` 评估抓出来的，改完 Recall@1 77.8% → 100%。
 >    但**向量仍存在 PG 的 `chunk_embeddings` 文本列**，Milvus 依旧没进主链路 —— 上面这条仍然成立。
 
 ### 2.2 两个嵌入命名空间是否同一向量空间 —— **已验：不是**
@@ -170,7 +170,7 @@ SQLAlchemy，统一一套依赖比多引一个库更干净）。`connect()` 从 
 
 ### 3.1 全局并发闸是进程内的 —— **半成品**
 
-`webapp/main.py:67` 的 `MAX_INFLIGHT` 配的是 `asyncio.Semaphore`，只在本进程有效。
+`backend/webapp/main.py:67` 的 `MAX_INFLIGHT` 配的是 `asyncio.Semaphore`，只在本进程有效。
 **N 个副本 = 实际并发上限 ×N**，和限流器修好之前的毛病一模一样。
 限流已经用 Redis 共享窗口修了，并发闸没修——这是**已知的不一致**，别在评审里说「并发也控住了」。
 
@@ -189,7 +189,7 @@ SQLAlchemy，统一一套依赖比多引一个库更干净）。`connect()` 从 
 
 ## 4. 异步任务与 backend
 
-- **Celery 已落地（v1.7.0），但可靠性参数未验**：`webapp/queue.py` 以 Celery + Redis 为主，
+- **Celery 已落地（v1.7.0），但可靠性参数未验**：`backend/webapp/queue.py` 以 Celery + Redis 为主，
   `WEBAPP_QUEUE_BACKEND=auto` 时先探测 Redis 再选后端，投递失败当场回落 inline 并记日志；
   重启时仍靠 `documents.status IN ('queued','analyzing')` 幂等重投（这条验证过）。
   **没做的部分**：死信队列（超限只标 failed，无重放入口）、幂等键（重复上传会重复解析）、
@@ -225,7 +225,7 @@ SQLAlchemy，统一一套依赖比多引一个库更干净）。`connect()` 从 
 
 - **无标注集**：表格结构 F1、置信度校准曲线、视觉升级 precision/recall **只有定义没有数值**。
 - **evalbench 12 条自建样本 `comparable=false`**：这是诚实标记，不是 bug，别改成 true。
-- 冻结区 `eval/` 的 `__TBC__` / `NOT_COMPARABLE` / `real_api` 阻断口径**不得改动**。
+- 冻结区 `evals/eval/` 的 `__TBC__` / `NOT_COMPARABLE` / `real_api` 阻断口径**不得改动**。
 
 ---
 
@@ -286,8 +286,8 @@ MILVUS_URI=http://127.0.0.1:19530
 ```bash
 bash run-demo.sh                          # 内部 docker run --network p5-kb-infra_default
 python scripts/verify_infra.py            # 期望 INFRA_READY
-PARSING_OFFLINE=1 python -m pytest webapp/tests parsing/tests knowledge/tests cache/tests guardrails/tests showcase/tests evalfmt/tests -q   # 期望 255 passed
-python webapp/selftest.py                 # 期望 33/33 DEMO_READY（需真实外部模型）
+PARSING_OFFLINE=1 python -m pytest backend/webapp/tests backend/parsing/tests agent/retriever/knowledge/tests backend/cache/tests agent/harness/guardrails/tests delivery/showcase/tests evals/evalfmt/tests -q   # 期望 255 passed
+python backend/webapp/selftest.py                 # 期望 33/33 DEMO_READY（需真实外部模型）
 ```
 
 ### 10.4 三个新环境陷阱（本轮真踩过）

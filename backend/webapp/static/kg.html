@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知识资产三层视图 · Ontology / Wiki / Graph</title>
+<script src="/theme.js?v=21"></script>
+<link rel="stylesheet" href="/style.css?v=36">
+<link rel="stylesheet" href="/shell.css?v=3">
+<style>
+/* 本页只写图版式；颜色走 style.css 令牌，明暗两套自动跟随。
+   --kg-cyan / --kg-violet 是「引用层 / 实体层」的语义色，必须在两套模式下都够深/够亮。 */
+html[data-mode="light"]{ --kg-cyan:#0e7490; --kg-violet:#6d28d9; --kg-blue:#1d4ed8; }
+html[data-mode="dark"] { --kg-cyan:#22d3ee; --kg-violet:#a78bfa; --kg-blue:#60a5fa; }
+
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+/* ---------- 工具条（统计 / 范围 / 重建） ---------- */
+.kg-toolbar{
+  display:flex; align-items:center; gap:var(--sp-3); padding:9px 20px; flex:0 0 auto;
+  border-bottom:1px solid var(--border); background:var(--surface); flex-wrap:wrap;
+}
+.kg-toolbar .lead{font-size:var(--fs-sm); color:var(--muted)}
+.kg-toolbar .lead b{color:var(--text); font-weight:700}
+.kg-toolbar .stats{display:flex; gap:16px; margin-left:auto; flex-wrap:wrap}
+.kg-toolbar .stat{display:flex; flex-direction:column; line-height:1.2; min-width:52px}
+.kg-toolbar .stat b{font-size:15px; font-variant-numeric:tabular-nums}
+.kg-toolbar .stat span{font-size:10.5px; color:var(--muted)}
+.kg-toolbar .select{width:auto; padding:5px 9px; font-size:var(--fs-sm)}
+
+/* ---------- 主体三栏 + 底部讲解（讲解跨三栏，窄屏也不挤画布） ---------- */
+.layout{
+  flex:1; min-height:0; display:grid;
+  grid-template-columns:224px minmax(0,1fr) 320px;
+  grid-template-rows:minmax(0,1fr) auto;
+}
+@media (max-width:1280px){
+  .layout{grid-template-columns:200px minmax(0,1fr) 292px}
+}
+.col{min-height:0; overflow:auto}
+.col.left{border-right:1px solid var(--border); background:var(--surface-2)}
+.col.right{border-left:1px solid var(--border); background:var(--surface-2)}
+.col.center{display:flex; flex-direction:column; background:var(--bg); min-width:0}
+
+.sec-title{
+  padding:12px 14px 6px; font-size:10.5px; letter-spacing:.12em; text-transform:uppercase;
+  color:var(--muted); font-weight:700;
+}
+
+/* ---------- 目录树 ---------- */
+.search-box{padding:10px 12px 4px}
+.search-box input{
+  width:100%; background:var(--surface); border:1px solid var(--border); color:var(--text);
+  border-radius:8px; padding:7px 10px; font-size:var(--fs-md); outline:none;
+}
+.search-box input:focus{border-color:var(--primary); box-shadow:0 0 0 3px var(--focus-ring)}
+.hint{padding:0 12px 8px; font-size:11px; color:var(--muted); line-height:1.5}
+.hint b{color:var(--text-2)}
+
+.folder{
+  padding:8px 12px; cursor:pointer; border-left:3px solid transparent;
+  display:flex; align-items:center; gap:8px; transition:background var(--tr-fast);
+}
+.folder:hover{background:var(--surface-3)}
+.folder.active{background:var(--primary-soft); border-left-color:var(--primary)}
+.folder .fname{font-weight:600; font-size:var(--fs-md); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text)}
+.folder .fcount{font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums}
+.dots{display:flex; gap:2px; flex:0 0 auto}
+.dot{width:5px; height:5px; border-radius:50%}
+
+.file-row{
+  display:flex; align-items:center; gap:7px; padding:5px 12px 5px 24px;
+  font-size:12.5px; color:var(--muted); cursor:pointer; border-left:3px solid transparent;
+}
+.file-row:hover{background:var(--surface-3); color:var(--text)}
+.file-row.active{background:var(--surface); color:var(--text); border-left-color:var(--kg-cyan)}
+.file-row .nm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1}
+.file-row .badge{font-size:10px; padding:0 5px; border-radius:4px; background:var(--surface-3); color:var(--muted)}
+.file-row .badge::before{display:none}
+
+/* ---------- 画布 ---------- */
+.canvas-bar{
+  display:flex; align-items:center; gap:14px; padding:9px 16px;
+  border-bottom:1px solid var(--border); background:var(--surface); flex-wrap:wrap; flex:0 0 auto;
+}
+.canvas-bar .title{font-weight:700; font-size:var(--fs-md); color:var(--text)}
+.canvas-bar .sub{font-size:11px; color:var(--muted)}
+.toggles{margin-left:auto; display:flex; gap:14px; align-items:center; flex-wrap:wrap}
+.tg{display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--text-2); cursor:pointer; user-select:none}
+.tg input{accent-color:var(--primary); width:14px; height:14px; cursor:pointer}
+.tg .sw{width:8px; height:8px; border-radius:2px; transition:opacity var(--tr-fast)}
+/* 关掉的关系：色点变淡，避免"看着还亮着但其实没画"的误读 */
+.tg input:not(:checked) ~ .sw{opacity:.25}
+.tg input:focus-visible{outline:2px solid var(--primary); outline-offset:2px}
+
+.canvas-wrap{flex:1; min-height:0; overflow:auto; position:relative; background:var(--bg)}
+svg{display:block; margin:0 auto}
+.node{cursor:pointer}
+.node rect{transition:opacity var(--tr-fast)}
+.node .box{fill:var(--surface); stroke-width:1.4}
+.node:hover .box{fill:var(--surface-2)}
+.node.sel .box{stroke-width:2.2}
+.node.dim{opacity:.3}
+.node text.t{fill:var(--text); font-size:12px}
+.edge{transition:opacity var(--tr-fast)}
+.edge.dim{opacity:.12}
+.edge.hot{stroke-width:2.6; opacity:1}
+.axis-label{fill:var(--muted); font-size:11px}
+.empty{
+  position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); font-size:var(--fs-md);
+}
+
+/* ---------- 右栏详情 ---------- */
+.detail{padding:14px}
+.detail h3{margin:0 0 4px; font-size:var(--fs-base); line-height:1.45; word-break:break-all}
+.type-badge{
+  display:inline-flex; align-items:center; gap:6px; padding:2px 9px; border-radius:999px;
+  font-size:11.5px; font-weight:700; border:1px solid transparent;
+}
+.kv{display:grid; grid-template-columns:74px 1fr; gap:4px 10px; margin:10px 0; font-size:12.5px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0; word-break:break-all; color:var(--text-2)}
+.conf{height:5px; border-radius:3px; background:var(--surface-3); overflow:hidden; margin-top:5px}
+.conf i{display:block; height:100%; background:var(--primary)}
+.reason{font-size:11.5px; color:var(--muted); margin-top:6px; line-height:1.5}
+.group{margin-top:14px; border-top:1px solid var(--border); padding-top:10px}
+.group h4{margin:0 0 8px; font-size:10.5px; letter-spacing:.1em; color:var(--muted); text-transform:uppercase}
+.link-row{
+  display:flex; gap:8px; align-items:flex-start; padding:5px 0; font-size:12.5px;
+  border-bottom:1px dashed var(--border);
+}
+.link-row:last-child{border-bottom:0}
+.link-row .k{font-size:10.5px; padding:1px 6px; border-radius:4px; flex:0 0 auto; font-weight:700}
+.k-ref{background:var(--surface-3); color:var(--kg-cyan)}
+.k-miss{background:var(--danger-soft); color:var(--danger-ink)}
+.link-row .t{flex:1; min-width:0; word-break:break-all; color:var(--text-2)}
+.link-row .t em{display:block; font-style:normal; color:var(--muted); font-size:11px; margin-top:1px}
+.chip{
+  display:inline-block; margin:0 4px 4px 0; padding:2px 8px; border-radius:6px;
+  background:var(--surface); border:1px solid var(--border); font-size:11.5px; cursor:pointer; color:var(--text-2);
+}
+.chip:hover{border-color:var(--primary); color:var(--primary)}
+.chip b{color:var(--muted); font-weight:600; margin-left:5px; font-size:10.5px}
+
+/* ---------- 底部讲解 ---------- */
+.explain{border-top:1px solid var(--border); background:var(--surface-2); max-height:28vh; overflow:auto; grid-column:1/-1}
+.tabs{display:flex; gap:2px; padding:0 14px; border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--surface-2); z-index:2; overflow-x:auto; scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{
+  padding:9px 11px; font-size:12.5px; font-weight:600; color:var(--muted); cursor:pointer;
+  border-bottom:2px solid transparent; white-space:nowrap;
+}
+.tab.active{color:var(--primary); border-bottom-color:var(--primary)}
+.tab-body{padding:14px 18px 20px; font-size:12.5px; line-height:1.75}
+.tab-body h5{margin:0 0 6px; font-size:13px; color:var(--text)}
+.tab-body p{margin:0 0 9px; color:var(--text-2)}
+.tab-body code{background:var(--surface-3); border:1px solid var(--border); padding:1px 5px; border-radius:4px; font-size:11.5px}
+.grid2{display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:18px}
+.tab-body .card{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px 14px; box-shadow:none}
+.tab-body .card h6{margin:0 0 6px; font-size:12.5px; color:var(--text); display:flex; align-items:center; gap:7px}
+.mini{font-size:11.5px; color:var(--muted); line-height:1.6}
+table.matrix{border-collapse:collapse; font-size:11.5px; width:100%}
+table.matrix th,table.matrix td{border:1px solid var(--border); padding:4px 6px; text-align:center; color:var(--text-2)}
+table.matrix th{background:var(--surface-3); color:var(--muted); font-weight:600}
+table.matrix td.y{background:var(--primary-soft); color:var(--primary)}
+table.matrix td.n{color:var(--muted)}
+.steps{display:grid; gap:8px}
+.step{
+  display:flex; gap:10px; align-items:flex-start; background:var(--surface); border:1px solid var(--border);
+  border-radius:var(--radius); padding:10px 12px;
+}
+.step .no{
+  width:22px; height:22px; border-radius:50%; background:var(--primary-soft); color:var(--primary);
+  display:grid; place-items:center; font-size:11px; font-weight:800; flex:0 0 22px;
+}
+.step .step-main{flex:1}
+.step .step-main b{display:block; font-size:12.5px; margin-bottom:2px; color:var(--text)}
+.step .step-main span{font-size:11.5px; color:var(--muted)}
+.k-col{color:var(--kg-blue)}
+.w-col{color:var(--kg-cyan)}
+.g-col{color:var(--kg-violet)}
+
+/* ---------- 登录遮罩 ---------- */
+.mask{position:fixed; inset:0; background:var(--mask); display:none; place-items:center; z-index:120}
+.mask .modal{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); text-align:center; max-width:420px}
+.mask .modal h3{margin:0 0 6px}
+.mask .modal p{color:var(--muted); font-size:var(--fs-md); margin:0 0 16px}
+::-webkit-scrollbar{width:9px; height:9px}
+::-webkit-scrollbar-thumb{background:var(--border-strong); border-radius:6px}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ---------- 字重收敛 ----------
+ * 中文在 Windows 下只有 Regular / Bold 两档，CSS 写 600 会被浏览器"合成加粗"，
+ * 12px 左右的小字一多就整页发粗、发糊。这里把正文周边的小标签统一降一档：
+ * 层级靠颜色/字号表达，只有真正要抓眼球的数字保留加粗。
+ */
+.folder .fname{font-weight:500}
+.sec-title{font-weight:600; letter-spacing:.08em}
+.canvas-bar .title{font-weight:600}
+.tab{font-weight:500}
+.tab.active{font-weight:600}
+.tab-body h5{font-weight:600}
+.tab-body .card h6{font-weight:600}
+table.matrix th{font-weight:500}
+.type-badge{font-weight:600}
+.link-row .k{font-weight:600}
+.chip b{font-weight:500}
+.kg-toolbar .lead b{font-weight:600}
+.kg-toolbar .stat b{font-weight:600}
+</style>
+</head>
+<body data-kb-title="知识资产三层视图" data-kb-crumb="知识资产 / 本体 · 引用 · 实体图" data-kb-nav="kg">
+
+<div class="app">
+  <aside id="kb-sidebar"></aside>
+  <div class="main">
+    <header id="kb-topbar"></header>
+    <div class="content content--flush">
+
+      <div class="kg-toolbar">
+        <div class="lead">同一批文件，三种关系：<b>是什么</b> · <b>指向谁</b> · <b>和谁相关</b></div>
+        <div class="stats" id="stats"></div>
+        <select id="scope" class="select" title="演示语料与全库分开统计">
+          <option value="demo">演示语料</option>
+          <option value="all">全部文档</option>
+        </select>
+        <button class="btn btn-sm" id="btn-rebuild">重建三层</button>
+      </div>
+
+      <div class="layout">
+        <!-- 左：目录树 -->
+        <div class="col left">
+          <div class="search-box">
+            <input id="q" placeholder="搜文件名 / 实体名…" autocomplete="off">
+          </div>
+          <div class="hint" id="qhint">目录来自文档 scope 或本体归类规则</div>
+          <div class="sec-title">公司目录</div>
+          <div id="tree"></div>
+        </div>
+
+        <!-- 中：关系画布 -->
+        <div class="col center">
+          <div class="canvas-bar">
+            <div>
+              <div class="title" id="cv-title">—</div>
+              <div class="sub" id="cv-sub"></div>
+            </div>
+            <div class="toggles">
+              <label class="tg"><input type="checkbox" id="tg-onto" checked><span class="sw" style="background:var(--kg-blue)"></span>本体类型</label>
+              <label class="tg"><input type="checkbox" id="tg-wiki" checked><span class="sw" style="background:var(--kg-cyan)"></span>引用关系</label>
+              <label class="tg"><input type="checkbox" id="tg-graph" checked><span class="sw" style="background:var(--kg-violet)"></span>共享实体</label>
+            </div>
+          </div>
+          <div class="canvas-wrap" id="canvas"></div>
+        </div>
+
+        <!-- 右：详情 -->
+        <div class="col right">
+          <div class="detail" id="detail">
+            <div class="mini">在左侧选一个目录，或在画布上点一个文件。</div>
+          </div>
+        </div>
+
+        <!-- 底部：讲解（跨三栏，一行放得下五个页签） -->
+        <div class="explain">
+          <div class="tabs" id="tabs">
+            <div class="tab active" data-tab="onto">① 本体 Ontology</div>
+            <div class="tab" data-tab="wiki">② 引用 Wiki</div>
+            <div class="tab" data-tab="graph">③ 实体图 Graph</div>
+            <div class="tab" data-tab="pipe">生成与更新</div>
+            <div class="tab" data-tab="demo">演示动线</div>
+          </div>
+          <div class="tab-body" id="tab-body"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="loginmask">
+  <div class="modal">
+    <h3>需要先登录</h3>
+    <p>这个页面读的是真实接口，需要主应用的登录令牌。</p>
+    <a class="btn btn-primary" href="/" id="ov-link">去登录</a>
+  </div>
+</div>
+<div id="toasts"></div>
+
+<script src="/shell.js?v=6"></script>
+<script>
+/* ==========================================================================
+   三层视图前端：只读 /api/kg/*，不写任何状态（重建按钮除外，且仅 admin）。
+   布局刻意固定为「左目录 / 中关系 / 右详情」，不做力导向：
+   文件关系是稀疏的、有方向的，力导向会把 26 个点甩成一团，反而看不出谁引用谁。
+   配色不写死：全部走 CSS 令牌 + 本页两套语义色，明暗切换时整图重绘。
+   ========================================================================== */
+const API = location.origin;
+const TOKEN = localStorage.getItem('kb_token') || '';
+const S = {
+  data: null, onto: null, folder: null, doc: null,
+  layers: { onto: true, wiki: true, graph: true },
+  q: '', tab: 'onto'
+};
+
+/* 关系语义色：浅色模式要压深（青/紫在白色上会糊），深色模式保留高亮 */
+const KIND = {
+  cites:      { name:'引用', light:'#0e7490', dark:'#22d3ee', dash:'' },
+  implements: { name:'执行', light:'#0369a1', dark:'#7dd3fc', dash:'6 4' },
+  attaches:   { name:'附件', light:'#b45309', dark:'#f0a02a', dash:'2 3' },
+  responds:   { name:'响应', light:'#047857', dark:'#38c8a8', dash:'8 3' },
+  supersedes: { name:'替代', light:'#be123c', dark:'#ef5b7a', dash:'10 4' },
+  co_entity:  { name:'共享实体', light:'#6d28d9', dark:'#a78bfa', dash:'1 4' }
+};
+function isDark(){
+  return document.documentElement.getAttribute('data-mode') === 'dark';
+}
+function kc(k){ const v = KIND[k] || KIND.cites; return isDark() ? v.dark : v.light; }
+/* 本体类型颜色来自 kg/ontology.json，是为深色底选的淡色；浅色模式下按比例压深 */
+function tint(hex){
+  if (isDark()) return hex;
+  let c = String(hex||'#64748b').replace('#','');
+  if (c.length === 3) c = c.split('').map(x=>x+x).join('');
+  const f = 0.62;
+  return '#' + [0,2,4].map(i=>{
+    const v = Math.round(parseInt(c.slice(i,i+2),16) * f);
+    return Math.min(255, v).toString(16).padStart(2,'0');
+  }).join('');
+}
+
+function toast(msg){ (window.KBShell ? KBShell.toast(msg) : console.log(msg)); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fileById(id){ return allFiles().find(f=>f.id===id); }
+/* 接口里的 files 是个数字（文件计数），真正的文件挂在 folders[].files 下。
+   踩过一次：把 files 当数组用，整页渲染直接挂在 find is not a function。 */
+function allFiles(){
+  const out = [];
+  (S.data && S.data.folders || []).forEach(f=>out.push(...(f.files||[])));
+  return out;
+}
+
+async function api(path, opts){
+  const r = await fetch(API + path, Object.assign({
+    headers: { 'Authorization': 'Bearer ' + TOKEN }
+  }, opts||{}));
+  if (r.status === 401) { showLogin(); throw new Error('unauthorized'); }
+  if (!r.ok) {
+    let msg = r.status + '';
+    try { const j = await r.json(); msg = j.detail || msg; } catch(_){}
+    throw new Error(msg);
+  }
+  return r.json();
+}
+function showLogin(){ document.getElementById('loginmask').style.display = 'grid'; }
+
+/* ------------------------------ 载入 ------------------------------ */
+async function load(){
+  if (!TOKEN) { showLogin(); return; }
+  const scope = document.getElementById('scope').value;
+  try {
+    const [canvas, onto] = await Promise.all([
+      api('/api/kg/canvas?scope=' + scope),
+      S.onto ? Promise.resolve(S.onto) : api('/api/kg/ontology')
+    ]);
+    S.data = canvas; S.onto = onto;
+    if (!S.folder || !canvas.folders.some(f=>f.path===S.folder)) {
+      S.folder = canvas.folders.length ? canvas.folders[0].path : null;
+    }
+    renderAll();
+  } catch (e) {
+    if (e.message !== 'unauthorized') toast('加载失败：' + e.message);
+  }
+}
+
+/* ------------------------------ 统计 ------------------------------ */
+function renderStats(){
+  const d = S.data, f = allFiles();
+  const wikiEdges = (d.edges||[]).filter(e=>e.layer==='wiki').length;
+  const gEdges = (d.edges||[]).filter(e=>e.layer==='graph').length;
+  const items = [
+    ['文件', f.length],
+    ['目录', (d.folders||[]).length],
+    ['类型', new Set(f.map(x=>x.type)).size],
+    ['引用边', wikiEdges],
+    ['实体边', gEdges],
+    ['越界', (d.edges||[]).filter(e=>e.onto==='violation').length],
+  ];
+  document.getElementById('stats').innerHTML = items.map(([k,v])=>
+    `<div class="stat"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('');
+}
+
+/* ------------------------------ 目录树 ------------------------------ */
+function renderTree(){
+  const q = S.q.trim().toLowerCase();
+  const entHits = entityHits(q);
+  const wrap = document.getElementById('tree');
+  wrap.innerHTML = (S.data.folders||[]).map(folder=>{
+    const files = folder.files;
+    const active = folder.path === S.folder;
+    const dots = typeDots(files);
+    const rows = files.map(f=>{
+      const hitName = !q || f.name.toLowerCase().includes(q) || (f.title||'').toLowerCase().includes(q);
+      const hitEnt = q && entHits.has(f.id);
+      if (q && !hitName && !hitEnt) return '';
+      return `<div class="file-row ${S.doc===f.id?'active':''}" data-doc="${esc(f.id)}" title="${esc(f.name)}">
+        <span class="dot" style="background:${esc(tint(f.color))}"></span>
+        <span class="nm">${esc(f.title||f.name)}</span>
+        ${hitEnt && q ? '<span class="badge">实体</span>' : ''}
+      </div>`;
+    }).join('');
+    if (q && !rows.trim()) return '';
+    return `<div class="folder ${active?'active':''}" data-folder="${esc(folder.path)}">
+        <span class="fname" title="${esc(folder.path)}">${esc(folder.name)}</span>
+        <span class="dots">${dots}</span>
+        <span class="fcount">${files.length}</span>
+      </div>${active?rows:''}`;
+  }).join('');
+
+  wrap.querySelectorAll('.folder').forEach(el=>{
+    el.onclick = ()=>{ S.folder = el.dataset.folder; S.doc = null; renderAll(); };
+  });
+  wrap.querySelectorAll('.file-row').forEach(el=>{
+    el.onclick = (ev)=>{ ev.stopPropagation(); S.doc = el.dataset.doc; renderAll(); };
+  });
+}
+function typeDots(files){
+  const seen = new Map();
+  files.forEach(f=>seen.set(f.type, (seen.get(f.type)||0)+1));
+  return [...seen.entries()].slice(0,5).map(([t])=>{
+    const f = files.find(x=>x.type===t);
+    return `<span class="dot" style="background:${esc(tint(f?f.color:'#94a3b8'))}"></span>`;
+  }).join('');
+}
+/* 搜索：文件名命中 vs 实体命中，两条不同口径，要在提示里分开说 */
+function entityHits(q){
+  const set = new Set();
+  if (!q) return set;
+  (S.data.entities||[]).forEach(e=>{
+    if (e.name.toLowerCase().includes(q)) (e.docs||[]).forEach(id=>set.add(id));
+  });
+  return set;
+}
+function renderHint(){
+  const q = S.q.trim();
+  if (!q) { document.getElementById('qhint').textContent = '目录来自文档 scope 或本体归类规则'; return; }
+  const files = allFiles();
+  const byName = files.filter(f=>f.name.toLowerCase().includes(q.toLowerCase()) || (f.title||'').toLowerCase().includes(q.toLowerCase()));
+  const ent = entityHits(q);
+  const both = byName.filter(f=>ent.has(f.id)).length;
+  document.getElementById('qhint').innerHTML =
+    `文件名命中 <b>${byName.length}</b> 篇 · 实体命中 <b>${ent.size}</b> 篇 · 两者都有 <b>${both}</b> 篇
+     <br>文件名是字符串匹配（会漏别称），实体是经归一化的（会把「一期工程 / 一期项目」并成一个）。`;
+}
+
+/* ------------------------------ 画布 ------------------------------ */
+function layerOn(e){
+  if (e.layer === 'graph') return S.layers.graph;
+  return S.layers.wiki;
+}
+function renderCanvas(){
+  const host = document.getElementById('canvas');
+  const folder = (S.data.folders||[]).find(f=>f.path===S.folder);
+  if (!folder){ host.innerHTML = '<div class="empty">没有数据：先在主应用上传文档，或点右上角「重建三层」。</div>'; return; }
+
+  const inIds = new Set(folder.files.map(f=>f.id));
+  const edges = (S.data.edges||[]).filter(e=>layerOn(e) && (inIds.has(e.s)||inIds.has(e.t)));
+  const extIds = new Map();
+  edges.forEach(e=>{
+    if (inIds.has(e.s) && !inIds.has(e.t)) extIds.set(e.t, true);
+    if (inIds.has(e.t) && !inIds.has(e.s)) extIds.set(e.s, true);
+  });
+
+  const left = [...folder.files].sort((a,b)=> a.type.localeCompare(b.type) || a.name.localeCompare(b.name));
+  // 右列排序：被真引用过的排前面，再按边权，最后按名字。
+  // 按名字排会把「其实没有引用关系、只是同项目」的文件排到最上面，看着乱也误导人。
+  const strength = new Map();
+  // 选中某个文件时，按「它自己」的关系强度排序，而不是整目录的强度：
+  // 否则点开合同后，右列顶部可能是别的文件之间的引用关系，讲解时会被问住。
+  const rankEdges = S.doc ? edges.filter(e=>e.s===S.doc || e.t===S.doc) : edges;
+  rankEdges.forEach(e=>{
+    const ext = inIds.has(e.s) ? e.t : e.s;
+    if (inIds.has(ext)) return;
+    const cur = strength.get(ext) || {wiki:0, wikiW:0, w:0};
+    if (e.layer === 'wiki') { cur.wiki += 1; cur.wikiW += (e.w || 0); }
+    cur.w += (e.w || 0);
+    strength.set(ext, cur);
+  });
+  const right = [...extIds.keys()].map(fileById).filter(Boolean).sort((a,b)=>{
+    const sa = strength.get(a.id) || {wiki:0,wikiW:0,w:0}, sb = strength.get(b.id) || {wiki:0,wikiW:0,w:0};
+    // 先按「有没有真引用」，再按引用的权重，最后才用共享实体的权重兜底
+    return (sb.wiki - sa.wiki) || (sb.wikiW - sa.wikiW) || (sb.w - sa.w) || a.name.localeCompare(b.name);
+  });
+
+  document.getElementById('cv-title').textContent = folder.path;
+  document.getElementById('cv-sub').textContent =
+    `${left.length} 个文件 · 本目录内 ${edges.filter(e=>inIds.has(e.s)&&inIds.has(e.t)).length} 条关系 · 指向外部 ${edges.filter(e=>!inIds.has(e.s)||!inIds.has(e.t)).length} 条`;
+
+  // 画布宽度跟着容器走：写死宽度会在窄窗口里被横向切断，右列节点直接看不见。
+  // 两列节点等宽、居中排，间距封顶 300——屏幕再宽也不把连线拉成一条横线。
+  // 不做力导向是有意的：文件关系稀疏且有方向，力导向会把 20 多个点甩成一团。
+  const hostW = host.clientWidth || 900;
+  const W = Math.max(hostW, 380);
+  const gapTarget = Math.max(64, Math.min(300, W * 0.18));
+  const nodeW = Math.min(300, Math.max(140, Math.floor((W - 32 - gapTarget) / 2)));
+  const gap = Math.max(48, W - 32 - 2 * nodeW);
+  const xL = Math.max(16, Math.floor((W - (2 * nodeW + gap)) / 2));
+  const xR = xL + nodeW + gap;
+  const rowH = 46, padTop = 34, nodeH = 34;
+  const h = padTop + Math.max(left.length, right.length) * rowH + 24;
+  const showType = nodeW >= 210 && S.layers.onto;
+  const labelMax = Math.floor((nodeW - (showType ? 74 : 20)) / 11.6);
+
+  const pos = new Map();
+  left.forEach((f,i)=>pos.set(f.id, {x:xL, y:padTop + i*rowH, side:'L'}));
+  right.forEach((f,i)=>pos.set(f.id, {x:xR, y:padTop + i*rowH, side:'R'}));
+
+  const markers = Object.entries(KIND).map(([k,v])=>
+    `<marker id="ar-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+       <path d="M0,0 L10,5 L0,10 z" fill="${kc(k)}"/></marker>`).join('');
+
+  const paths = edges.map((e,i)=>{
+    const a = pos.get(e.s), b = pos.get(e.t);
+    if (!a || !b) return '';
+    const k = KIND[e.k] || KIND.cites;
+    const dim = S.doc && S.doc !== e.s && S.doc !== e.t;
+    let d, x1, y1, x2, y2;
+    if (a.side === 'L' && b.side === 'L') {
+      // 同目录内的边：向右甩一个发夹弯，不跟跨目录的线抢通道
+      x1 = a.x + nodeW; y1 = a.y + nodeH/2;
+      x2 = b.x + nodeW; y2 = b.y + nodeH/2;
+      const cx = x1 + Math.min(78, Math.max(36, (nodeW - 60) / 2));
+      d = `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`;
+    } else if (a.side === 'L') {
+      x1 = a.x + nodeW; y1 = a.y + nodeH/2;
+      x2 = b.x; y2 = b.y + nodeH/2;
+      const cx = (x1 + x2)/2;
+      d = `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`;
+    } else {
+      x1 = a.x; y1 = a.y + nodeH/2;
+      x2 = b.x + nodeW; y2 = b.y + nodeH/2;
+      const cx = (x1 + x2)/2;
+      d = `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`;
+    }
+    const hot = S.doc && (S.doc === e.s || S.doc === e.t);
+    const stroke = e.onto === 'violation' ? (isDark() ? '#f87171' : '#b91c1c') : kc(e.k);
+    return `<path class="edge ${dim?'dim':''} ${hot?'hot':''}" d="${d}" fill="none"
+      stroke="${stroke}" stroke-width="${e.layer==='graph'?1:1.6}" stroke-dasharray="${k.dash}"
+      marker-end="url(#ar-${e.k in KIND ? e.k : 'cites'})" opacity="${e.layer==='graph'?.55:.92}">
+      <title>${esc(k.name)}：${esc(fileById(e.s)?.title||'')} → ${esc(fileById(e.t)?.title||'')}
+${esc(e.label||'')}
+${esc(e.evidence||'')}</title></path>`;
+  }).join('');
+
+  const nodes = [...left, ...right].map(f=>{
+    const p = pos.get(f.id);
+    const color = S.layers.onto ? tint(f.color) : (isDark() ? '#94a3b8' : '#64748b');
+    const dim = S.doc && S.doc !== f.id && !edges.some(e=>(e.s===f.id||e.t===f.id) && (e.s===S.doc||e.t===S.doc));
+    return `<g class="node ${S.doc===f.id?'sel':''} ${dim?'dim':''}" data-doc="${esc(f.id)}">
+      <rect class="box" x="${p.x}" y="${p.y}" width="${nodeW}" height="${nodeH}" rx="7"
+        stroke="${color}" stroke-opacity=".9"/>
+      <rect x="${p.x}" y="${p.y}" width="3.5" height="${nodeH}" rx="2" fill="${color}"/>
+      <text class="t" x="${p.x+12}" y="${p.y+nodeH/2+4}">${esc(cut(f.title||f.name, labelMax))}</text>
+      ${showType?`<text x="${p.x+nodeW-9}" y="${p.y+nodeH/2+4}" text-anchor="end" fill="${color}" font-size="10.5">${esc(f.typeName)}</text>`:''}
+      <title>${esc(f.name)}　${esc(f.typeName)}${f.conf?`（${Math.round(f.conf*100)}%）`:''}</title>
+    </g>`;
+  }).join('');
+
+  host.innerHTML = `<svg width="${W}" height="${h}" viewBox="0 0 ${W} ${h}">
+    <defs>${markers}</defs>
+    <text class="axis-label" x="${xL}" y="18">本目录</text>
+    <text class="axis-label" x="${xR}" y="18">关联文件（本目录之外）</text>
+    ${paths}${nodes}
+  </svg>`;
+
+  host.querySelectorAll('.node').forEach(el=>{
+    el.onclick = ()=>{
+      const id = el.dataset.doc;
+      S.doc = id;
+      const f = fileById(id);
+      const inFolder = (S.data.folders||[]).some(x=>x.path===S.folder && x.files.some(y=>y.id===id));
+      if (f && !inFolder){
+        const fo = (S.data.folders||[]).find(x=>x.files.some(y=>y.id===id));
+        if (fo) S.folder = fo.path;
+      }
+      renderAll();
+    };
+  });
+}
+function cut(s, n){ s = String(s||''); return s.length>n ? s.slice(0,n-1)+'…' : s; }
+
+/* ------------------------------ 详情 ------------------------------ */
+async function renderDetail(){
+  const host = document.getElementById('detail');
+  if (!S.doc){
+    host.innerHTML = '<div class="mini">在左侧选一个目录，或在画布上点一个文件。<br><br>右栏会显示：类型判定依据、字段抽取结果、引用了谁 / 被谁引用、共享实体。</div>';
+    return;
+  }
+  let d;
+  try { d = await api('/api/kg/files/' + encodeURIComponent(S.doc)); }
+  catch(e){ if (e.message!=='unauthorized') host.innerHTML = '<div class="mini">读取失败：'+esc(e.message)+'</div>'; return; }
+
+  const attrName = (key)=>{
+    const defs = (d.attrs_def||[]);
+    const hit = defs.find(x=>x.id===key);
+    return hit ? hit.name : key;
+  };
+  const attrs = Object.entries(d.attrs||{});
+  const outLinks = (d.wiki_out||[]);
+  const inLinks = (d.wiki_in||[]);
+  const ents = (d.entities||[]);
+
+  host.innerHTML = `
+    <div class="type-badge" style="border-color:${tint(d.type.color)}55;background:${tint(d.type.color)}18;color:${tint(d.type.color)}">
+      ${esc(d.type.name)} · ${Math.round((d.type.confidence||0)*100)}%
+    </div>
+    <h3>${esc(d.title||d.filename)}</h3>
+    <div class="mini">${esc(d.filename)}</div>
+    <div class="conf"><i style="width:${Math.round((d.type.confidence||0)*100)}%"></i></div>
+    <div class="reason">判定依据：${esc(d.type.reason||'—')}</div>
+
+    <dl class="kv">
+      <dt>目录</dt><dd>${esc(d.folder||'未分类')}</dd>
+      <dt>分块</dt><dd>${esc(d.chunks)} 块</dd>
+      <dt>引用出</dt><dd>${outLinks.length} 处（解析 ${outLinks.filter(x=>x.resolved).length}）</dd>
+      <dt>被引用</dt><dd>${inLinks.length} 处</dd>
+    </dl>
+
+    ${attrs.length?`<div class="group"><h4>抽取字段</h4>
+      ${attrs.map(([k,v])=>`<div class="link-row"><span class="t"><em>${esc(attrName(k))}</em>${esc(v)}</span></div>`).join('')}
+    </div>`:''}
+
+    <div class="group"><h4>引用了谁（Wiki 出边）</h4>
+      ${outLinks.length?outLinks.map(l=>`
+        <div class="link-row">
+          <span class="k ${l.resolved?'k-ref':'k-miss'}">${esc(KIND[l.kind]?.name||l.kind)}</span>
+          <span class="t">${l.resolved?esc(l.dst_name||''):esc(l.target_text)}
+            ${l.resolved?'':`<em>悬空：库里没有这份文件</em>`}
+            <em>${esc(cut(l.anchor||'', 58))}</em></span>
+        </div>`).join(''):'<div class="mini">没有显式引用</div>'}
+    </div>
+
+    <div class="group"><h4>被谁引用（Wiki 入边）</h4>
+      ${inLinks.length?inLinks.map(l=>`
+        <div class="link-row">
+          <span class="k k-ref">${esc(KIND[l.kind]?.name||l.kind)}</span>
+          <span class="t">${esc(l.src_name||'')}<em>引作「${esc(l.target_text)}」</em></span>
+        </div>`).join(''):'<div class="mini">没有其它文件引用它</div>'}
+    </div>
+
+    <div class="group"><h4>共享实体（Graph）</h4>
+      ${ents.length?ents.map(e=>`<span class="chip" data-ent="${esc(e.name)}">${esc(e.name)}<b>${esc(e.df)}篇</b></span>`).join(''):'<div class="mini">没有抽到实体</div>'}
+    </div>
+  `;
+  host.querySelectorAll('.chip').forEach(el=>{
+    el.onclick = ()=>{ document.getElementById('q').value = el.dataset.ent; S.q = el.dataset.ent; renderAll(); };
+  });
+}
+
+/* ------------------------------ 讲解区 ------------------------------ */
+function renderTab(){
+  const body = document.getElementById('tab-body');
+  const d = S.data, f = allFiles();
+  const onto = S.onto || {types:[],constraints:[],relations:[]};
+
+  if (S.tab === 'onto'){
+    const rows = onto.types.map(t=>{
+      const n = f.filter(x=>x.type===t.id).length;
+      return `<tr><td style="text-align:left"><span class="dot" style="background:${tint(t.color)};display:inline-block;margin-right:6px"></span>${esc(t.name)}</td>
+      <td class="mono" style="font-size:10.5px">${esc(t.id)}</td>
+      <td>${n}</td><td style="text-align:left;color:var(--muted)">${esc((t.attributes||[]).map(a=>a.name).join(' / ')||'—')}</td></tr>`;
+    }).join('');
+    body.innerHTML = `
+      <div class="grid2">
+        <div>
+          <h5>本体回答的是「这是什么文件」</h5>
+          <p>每篇文档先被判定成一个类型，再按类型抽关键字段。判定是<b>规则优先</b>：文件名关键词 3 分、正文关键词 1 分、文件名模式匹配 4 分，取最高分类型，置信度 = 分数 / (分数+3)。</p>
+          <p>这么做的好处是<b>每条判定都能解释</b>——右栏那行「判定依据」就是命中的关键词清单。模型只在规则全落空时兜底，而且必须标注是模型判的，不能与规则结果混写。</p>
+          <p class="mini">定义文件：<code>backend/webapp/kg/ontology.json</code>（随镜像分发，改完重建即可生效）</p>
+        </div>
+        <div>
+          <h5>类型分布与字段</h5>
+          <table class="matrix">
+            <tr><th style="text-align:left">类型</th><th>id</th><th>文件数</th><th style="text-align:left">可抽字段</th></tr>
+            ${rows}
+          </table>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (S.tab === 'wiki'){
+    const stats = d.run && d.run.stats_json ? d.run.stats_json : {};
+    body.innerHTML = `
+      <div class="grid2">
+        <div>
+          <h5>引用是从原文里读出来的，不是生成的</h5>
+          <p>四类锚点：<code>《书名号标题》</code>、标准号（GB / GB/T / JGJ / CJJ）、<code>附件N</code>、文号（HD-2024-018）。命中后拿标题索引做解析，解析到哪篇就画一条有向边。</p>
+          <p>关系类型由引用词前面的动词决定：<b>替代</b>（替代/废止）、<b>响应</b>（回复/针对）、<b>执行</b>（执行/落实）、<b>附件</b>（附件N），都不是就是<b>引用</b>。取词窗口遇标点即停，否则「详见附件3；见《保函》」会把后一句也判成附件。</p>
+          <p>解析不到目标的引用<b>不删</b>，记为悬空。悬空引用是治理信号：说明有人在按一份没入库的文件办事。</p>
+        </div>
+        <div>
+          <h5>本批实测</h5>
+          <div class="card">
+            <div class="kv" style="grid-template-columns:110px 1fr">
+              <dt>引用锚点</dt><dd>${esc(stats.wiki_links ?? '—')} 处</dd>
+              <dt>解析成功</dt><dd>${esc(stats.wiki_resolved ?? '—')} 处</dd>
+              <dt>悬空</dt><dd>${esc(stats.wiki_dangling ?? '—')} 处</dd>
+              <dt>文档级边</dt><dd>${esc(stats.wiki_edges ?? '—')} 条</dd>
+            </div>
+            <div class="mini">悬空的典型例子：《中华人民共和国安全生产法》被制度引用，但法规本身没入库。</div>
+          </div>
+          <p class="mini" style="margin-top:10px">注意与库里既有的 <code>wiki_pages</code> 区分：那是 LLM 把多篇文档<b>合成</b>的知识页（带 claims / evidence）；这里是文档之间<b>已有</b>的指向关系。一个生成新知识，一个读出旧关系，两者表不同、更新机制也不同。</p>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (S.tab === 'graph'){
+    const ents = (d.entities||[]).slice(0,18);
+    const stats = d.run && d.run.stats_json ? d.run.stats_json : {};
+    body.innerHTML = `
+      <div class="grid2">
+        <div>
+          <h5>实体只认四类，因为只有它们会跨文档重复</h5>
+          <p>组织（有限公司 / 集团 / 设计院）、标准号、项目名、责任人。金额、日期、单据编号基本只属于一篇文档，做成节点只会得到一堆度数为 1 的点，把图撑大但没有信息。</p>
+          <p>文档间边不靠模型猜，靠<b>共享实体投影</b>：两篇文档共同提及 ≥2 个实体才连边，权重 = 共享数 / √(df_a · df_b)。除以度数几何平均是为了压掉「什么都提到」的大文档，否则总设计说明会成为全图中心。</p>
+          <p class="mini">与 <code>agent/retriever/kgraph</code>（Neo4j，chunk 级，服务检索）不是一套东西：那边要细，这边要粗，各管一段。</p>
+        </div>
+        <div>
+          <h5>本批高频实体</h5>
+          <div>${ents.map(e=>`<span class="chip" data-ent="${esc(e.name)}">${esc(e.name)}<b>${esc(e.df)}篇</b></span>`).join('') || '<span class="mini">无</span>'}</div>
+          <div class="card" style="margin-top:12px">
+            <div class="kv" style="grid-template-columns:110px 1fr">
+              <dt>实体</dt><dd>${esc(stats.entities ?? '—')} 个</dd>
+              <dt>提及</dt><dd>${esc(stats.entity_mentions ?? '—')} 次</dd>
+              <dt>文档间边</dt><dd>${esc(stats.co_entity_edges ?? '—')} 条</dd>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    body.querySelectorAll('.chip').forEach(el=>{
+      el.onclick = ()=>{ document.getElementById('q').value = el.dataset.ent; S.q = el.dataset.ent; renderAll(); };
+    });
+    return;
+  }
+
+  if (S.tab === 'pipe'){
+    body.innerHTML = `
+      <div class="grid2">
+        <div>
+          <h5>一次重建按固定顺序跑，全在 PostgreSQL</h5>
+          <div class="steps">
+            <div class="step"><span class="no">1</span><div class="step-main"><b>清孤儿 + 取 ready 文档</b><span>三层表只允许引用仍存在的文档，文档删了，它的 meta / 边一起清掉。</span></div></div>
+            <div class="step"><span class="no">2</span><div class="step-main"><b>本体：类型 + 字段 + 目录</b><span>规则判定，写 kg_doc_meta。</span></div></div>
+            <div class="step"><span class="no">3</span><div class="step-main"><b>引用：建标题索引 → 逐篇抽锚点 → 解析</b><span>写 kg_wiki_links，未解析的留空 dst。</span></div></div>
+            <div class="step"><span class="no">4</span><div class="step-main"><b>图：提及 → 刷 df → 重算受影响文档对</b><span>写 kg_doc_entities / kg_doc_relations。</span></div></div>
+            <div class="step"><span class="no">5</span><div class="step-main"><b>投影 + 校验 + 记账</b><span>引用边进关系表，跑本体约束校验，统计写 kg_runs。</span></div></div>
+          </div>
+        </div>
+        <div>
+          <h5>更新的三条口径</h5>
+          <p><b>节点按文档增量。</b>重算一篇只删它自己的提及，不扫全库。</p>
+          <p><b>文档间边按受影响文档对重算。</b>只碰「本篇 vs 共享过实体的那几篇」，不做两两比较，否则每加一篇就是 O(N²)。</p>
+          <p><b>引用边全局重解析。</b>标题索引很便宜，一篇新增可能让别处的悬空引用被解析上，所以每次重建都重跑。这是刻意的：宁可多算一遍，也不要留下「明明有文件却显示悬空」。</p>
+          <p>每次运行写一条 <code>kg_runs</code>（耗时、文档数、各层条数、错误）。失败也落库——页面至少要能看到「跑过但失败」，而不是只显示没有数据。</p>
+          <p class="mini">手动触发：上方「重建三层」（admin），或 <code>python -m webapp.kg.seed_demo</code> 重灌演示语料。</p>
+        </div>
+      </div>`;
+    return;
+  }
+
+  // 演示动线
+  body.innerHTML = `
+    <div class="grid2">
+      <div>
+        <h5>四步把三层讲完（点一下就跑）</h5>
+        <div class="steps">
+          <div class="step"><span class="no">1</span><div class="step-main">
+            <b>先看目录，再看类型</b><span>左栏是公司目录，每行前面的点是这批文件的类型分布。点「01 合同与法务」。</span>
+            <button class="btn btn-sm" style="margin-top:6px" data-act="step1">执行</button>
+          </div></div>
+          <div class="step"><span class="no">2</span><div class="step-main">
+            <b>选一份合同，看它引用了谁</b><span>右栏出现「引用了谁 / 被谁引用」。合同引用标准、附件、保函，方向是有向的。</span>
+            <button class="btn btn-sm" style="margin-top:6px" data-act="step2">执行</button>
+          </div></div>
+          <div class="step"><span class="no">3</span><div class="step-main">
+            <b>关掉「本体类型」</b><span>线还在，颜色没了。说明类型是<b>叠加的着色层</b>，不是关系本身——这正是很多人把三者混为一谈的地方。</span>
+            <button class="btn btn-sm" style="margin-top:6px" data-act="step3">执行</button>
+          </div></div>
+          <div class="step"><span class="no">4</span><div class="step-main">
+            <b>只留「共享实体」，看图的另一面</b><span>引用边消失，紫色虚线出现：这些文件没有互相引用，但提到了同一个项目、同一份标准、同一家供应商。</span>
+            <button class="btn btn-sm" style="margin-top:6px" data-act="step4">执行</button>
+          </div></div>
+        </div>
+      </div>
+      <div>
+        <h5>一句话区分三者</h5>
+        <div class="card" style="margin-bottom:10px">
+          <h6><span class="k-col">●</span> 本体 = 这篇文件<b>是什么</b></h6>
+          <div class="mini">类型 + 关键字段 + 允许的关系约束。答案在文件自己身上。</div>
+        </div>
+        <div class="card" style="margin-bottom:10px">
+          <h6><span class="w-col">●</span> 引用 = 这篇文件<b>指向谁</b></h6>
+          <div class="mini">从原文里读出来的显式引用，有方向、可悬空。答案在文件之间。</div>
+        </div>
+        <div class="card">
+          <h6><span class="g-col">●</span> 图 = 这篇文件和谁<b>事实上相关</b></h6>
+          <div class="mini">共享实体投影出的弱关系。没人写过「参见」，但它们在讲同一个项目。</div>
+        </div>
+        <p class="mini" style="margin-top:10px">三层的价值不在画得好看：本体给检索<b>收窄范围</b>（只查合同类），引用给检索<b>扩一跳</b>（查它引用的标准），图给检索<b>补召回</b>（同项目的其它记录）。开关一拨，就是在切检索策略。</p>
+      </div>
+    </div>`;
+  body.querySelectorAll('[data-act]').forEach(el=>{
+    el.onclick = ()=> runStep(el.dataset.act);
+  });
+}
+
+function runStep(act){
+  if (act === 'step1'){
+    const f = (S.data.folders||[]).find(x=>x.path.includes('合同'));
+    if (f) { S.folder = f.path; S.doc = null; }
+    renderAll(); toast('已切到 ' + (S.folder||''));
+    return;
+  }
+  if (act === 'step2'){
+    const f = allFiles().find(x=>x.name.includes('施工总承包合同'));
+    if (f){
+      S.doc = f.id;
+      const fo = (S.data.folders||[]).find(x=>x.files.some(y=>y.id===f.id));
+      if (fo) S.folder = fo.path;
+      renderAll(); toast('已选中《' + (f.title||f.name) + '》');
+    } else toast('演示语料里没有这份合同');
+    return;
+  }
+  if (act === 'step3'){
+    S.layers.onto = false;
+    document.getElementById('tg-onto').checked = false;
+    renderAll(); toast('本体着色已关：关系线仍在，类型颜色消失');
+    return;
+  }
+  if (act === 'step4'){
+    S.layers.wiki = false; S.layers.graph = true;
+    document.getElementById('tg-wiki').checked = false;
+    document.getElementById('tg-graph').checked = true;
+    renderAll(); toast('只保留共享实体边（紫色虚线）');
+    return;
+  }
+}
+
+/* ------------------------------ 渲染总入口 ------------------------------ */
+function renderAll(){
+  if (!S.data) return;
+  renderStats();
+  renderHint();
+  renderTree();
+  renderCanvas();
+  renderDetail();
+  renderTab();
+}
+
+/* ------------------------------ 事件 ------------------------------ */
+document.getElementById('tabs').addEventListener('click', e=>{
+  const t = e.target.closest('.tab'); if (!t) return;
+  S.tab = t.dataset.tab;
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active', x===t));
+  renderTab();
+});
+document.getElementById('q').addEventListener('input', e=>{
+  S.q = e.target.value;
+  renderHint(); renderTree();
+});
+['onto','wiki','graph'].forEach(k=>{
+  document.getElementById('tg-'+k).addEventListener('change', e=>{
+    S.layers[k] = e.target.checked;
+    renderCanvas();
+  });
+});
+document.getElementById('scope').addEventListener('change', ()=>{ S.doc=null; load(); });
+/* 画布宽度依赖容器宽度（侧栏折叠、窗口缩放都会变），重排一次线才不会错位 */
+let _rz = null;
+window.addEventListener('resize', ()=>{
+  clearTimeout(_rz);
+  _rz = setTimeout(()=>{ if (S.data) renderCanvas(); }, 160);
+});
+/* 主题色/明暗切换：边与节点的颜色是画在 SVG 属性里的，必须整图重绘一次 */
+document.addEventListener('kb:themechange', ()=>{
+  if (S.data) { renderCanvas(); renderDetail(); renderTab(); renderTree(); }
+});
+document.getElementById('btn-rebuild').addEventListener('click', async ()=>{
+  const btn = document.getElementById('btn-rebuild');
+  btn.disabled = true; btn.textContent = '重建中…';
+  try {
+    const scope = document.getElementById('scope').value;
+    const r = await api('/api/kg/rebuild?scope=' + scope, { method:'POST' });
+    const s = r.stats || {};
+    toast(`重建完成：${s.docs||0} 篇 / 引用 ${s.wiki_links||0} 处 / 实体边 ${s.co_entity_edges||0} 条 / ${s.elapsed_ms||0}ms`);
+    S.doc = null; await load();
+  } catch(e){
+    if (e.message !== 'unauthorized') toast('重建失败：' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '重建三层';
+  }
+});
+
+load();
+</script>
+</body>
+</html>

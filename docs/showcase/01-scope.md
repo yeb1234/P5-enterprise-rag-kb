@@ -1,10 +1,10 @@
 # Phase 1 需求范围与两档演示剧本
 
 > **文档定位**：`showcase/` 独立演示站点的**范围定义文档**（本轮唯一产出），供 Phase 2 spec 与实现方使用。项目本体仍是「企业内部知识库 RAG 开发框架骨架 + 可运行演示切片」，**不是上线交付版**。
-> **本轮交付边界**：只新增本文件 `docs/showcase/01-scope.md`；不改任何源码、不改 `webapp/` 行为、不改任何既有文件、不动冻结区 `eval/` 与 `demo/`。`showcase/` 站点、录像、主解释 HTML 内嵌、上线指导 HTML 均**未做**，本文件只定义它们该长什么样。
+> **本轮交付边界**：只新增本文件 `docs/showcase/01-scope.md`；不改任何源码、不改 `backend/webapp/` 行为、不改任何既有文件、不动冻结区 `evals/eval/` 与 `demo/`。`showcase/` 站点、录像、主解释 HTML 内嵌、上线指导 HTML 均**未做**，本文件只定义它们该长什么样。
 > **三态纪律**：全文逐条标注 `已实现` / `只设计` / `未做`。`已实现` 必须有可运行代码或资产支撑；`只设计` 是有接口 / 文档 / 占位但逻辑未落地；`未做` 是代码与设计都没有。演示级、替身、离线兜底都注明档次，不把 A/B 档骨架讲成上线交付。
 > **数字纪律**：不编造实测数字。本文所有时长、阈值、默认值均标注为「建议」或「待实现方确定」，不作为实测结论；录像时长建议区间来自主理人派单要求。
-> **事实源**：主理人已确认的事实直接采信，不重新论证；本轮另实查确认 `parsing/router.py`、`parsing/strategies/{local,ocr_api,multimodal}.py`、`parsing/contracts.py`、`interview/index.html` 存在，`docs/showcase/` 原为空目录。
+> **事实源**：主理人已确认的事实直接采信，不重新论证；本轮另实查确认 `backend/parsing/router.py`、`backend/parsing/strategies/{local,ocr_api,multimodal}.py`、`backend/parsing/contracts.py`、`interview/index.html` 存在，`docs/showcase/` 原为空目录。
 
 ---
 
@@ -102,13 +102,13 @@
 
 | # | 内容 | 可验证判据 | 三态 |
 |---|---|---|---|
-| M1 | 独立 `showcase/` 站点，不改 `webapp/` 行为 | `webapp/` 目录零改动；站点独立启动 | 未做 |
+| M1 | 独立 `showcase/` 站点，不改 `backend/webapp/` 行为 | `backend/webapp/` 目录零改动；站点独立启动 | 未做 |
 | M2 | 左分析 / 右入库 JSON 同屏 | 一次解析后两区同时有内容且同源 | 未做 |
 | M3 | 两类样例文件 | 文本 PDF 1 个 + 图片 / 扫描页 1 个，各出解析结果与 JSON | 未做 |
 | M4 | 参数面板 7 类（见 §4） | 每类改动都可观测 | 未做 |
 | M5 | 入库 JSON 确定性可复现 | 同参双跑逐字节一致；改参必变 | 未做 |
 | M6 | 离线兜底为默认路径 | 无 key / 断网时两档仍可跑完，外部请求 0 | 未做 |
-| M7 | 三级解析策略选择 | 可选 `auto` / `local_only` / `ocr_api` / `multimodal` / `off`；`ocr_api` 未接通时显示不可用并降级，不静默失败 | 已实现（`parsing/router.py` 策略常量）／未做（面板接线） |
+| M7 | 三级解析策略选择 | 可选 `auto` / `local_only` / `ocr_api` / `multimodal` / `off`；`ocr_api` 未接通时显示不可用并降级，不静默失败 | 已实现（`backend/parsing/router.py` 策略常量）／未做（面板接线） |
 | M8 | LLM 路由分流 + 单文件快照 | 每次选择生成 1 个单文件；LLM / 快照时间版本 / 提示词 / 参数齐备；缺项空占位 | 只设计 |
 | M9 | 难度升级 → Pro 档兜底 | 命中升级条件时路由到 Pro 且留升级原因 | 只设计 |
 | M10 | 简单 / 复杂两档演示路径 | 两档各 1 条可跑路径（界定见 §3.4） | 未做 |
@@ -123,9 +123,9 @@
 | # | 内容 | 可验证判据 | 代价 / 理由 | 三态 |
 |---|---|---|---|---|
 | S1 | 置信度可视化（低置信块标色） | 阈值以上的块数量随阈值变化，标色同步 | 补一层前端渲染；缺它仍能靠 JSON 判读 | 未做 |
-| S2 | PII 脱敏开关联动 `guardrails/` 四出口 | 开关前后右侧 JSON 与展示文本的脱敏结果不同 | 已有可复用资产，接线成本可控 | 已实现（资产）／未做（接线） |
+| S2 | PII 脱敏开关联动 `agent/harness/guardrails/` 四出口 | 开关前后右侧 JSON 与展示文本的脱敏结果不同 | 已有可复用资产，接线成本可控 | 已实现（资产）／未做（接线） |
 | S3 | 入库格式「精简 / 全字段」切换 | 两档 JSON 字段集合不同且都可复现 | 直接服务「JSON 效果演示」诉求 | 未做 |
-| S4 | 视觉预算耗尽留痕 | 预算闸门拦截时显示原因，不假装升级成功 | 与 `parsing/router.py` 预算闸门对齐 | 已实现（闸门）／未做（展示） |
+| S4 | 视觉预算耗尽留痕 | 预算闸门拦截时显示原因，不假装升级成功 | 与 `backend/parsing/router.py` 预算闸门对齐 | 已实现（闸门）／未做（展示） |
 | S5 | 快照单文件在页面上可直接展开查看 | 点击可看到单文件全文，缺项显示空占位 | 让「跟着 LLM 走」这句话可被验证 | 只设计 |
 
 ### 3.3 Won't（本期明确不做，含代价）
@@ -146,13 +146,13 @@
 | 维度 | 简单档 | 复杂档 | 三态 |
 |---|---|---|---|
 | 输入文件 | 纯文本 PDF（有文本层） | 图片，或扫描页 / 无文本层 PDF | 未做（站点） |
-| 解析策略 | `local_only`（P0 `local` 零依赖，已实现） | `auto` 或 `multimodal`（P2 多模态，已接通） | 已实现（`parsing/strategies/`）／未做（面板） |
+| 解析策略 | `local_only`（P0 `local` 零依赖，已实现） | `auto` 或 `multimodal`（P2 多模态，已接通） | 已实现（`backend/parsing/strategies/`）／未做（面板） |
 | 视觉升级 | 无 | 有：质量门禁命中 + 预算闸门允许时才升级 | 已实现（闸门）／未做（展示） |
 | 收费 / 外部 API | 不触发 | 默认**离线回放预先留存的真实解析产物**；实时调用不进默认路径 | 只设计（适配器）／未做（回放接线） |
 | LLM 档位 | 离线兜底档 | 难度升级时路由到 Pro 档兜底 | 只设计 |
 | 快照单文件 | 生成 1 个，字段齐备或空占位 | 生成 1 个，且体现升级原因与 Pro 档标识 | 只设计 |
 | 参数面板 | 用建议默认值，可改分块 / 重叠 / 阈值 | 7 类参数均可调，含视觉预算与 LLM 档位 | 未做 |
-| 是否脱敏 | 可开关（`guardrails/` 四出口） | 开，且展示四出口差异 | 已实现（资产）／未做（接线） |
+| 是否脱敏 | 可开关（`agent/harness/guardrails/` 四出口） | 开，且展示四出口差异 | 已实现（资产）／未做（接线） |
 | 入库 JSON | 基础字段：文档 / 分块 / 文本 / 顺序 / 策略标记 | **全字段**：另含置信度、升级原因、视觉预算留痕、快照引用、脱敏标记、参数快照 | 未做 |
 | 录像出镜 | 第 1 段（开场后） | 第 2 段（中段） | 未做 |
 | 讲解定位 | 「简单也能讲清链路」 | 「复杂也有边界与兜底」 | 本文定义 |
@@ -163,8 +163,8 @@
 
 | 档位 | 依赖的已实现资产 | 只设计部分 | 未做部分 |
 |---|---|---|---|
-| 简单档 | `parsing/strategies/local.py`、`parsing/router.py`、`parsing/contracts.py` | 快照单文件、LLM 路由 | 站点、面板、样例、JSON 确定性、录像 |
-| 复杂档 | `parsing/strategies/multimodal.py`、`parsing/router.py` 预算闸门、`guardrails/` 四出口 | Pro 档兜底、收费适配器、快照单文件 | 站点、视觉升级展示、全字段 JSON、离线回放接线、录像 |
+| 简单档 | `backend/parsing/strategies/local.py`、`backend/parsing/router.py`、`backend/parsing/contracts.py` | 快照单文件、LLM 路由 | 站点、面板、样例、JSON 确定性、录像 |
+| 复杂档 | `backend/parsing/strategies/multimodal.py`、`backend/parsing/router.py` 预算闸门、`agent/harness/guardrails/` 四出口 | Pro 档兜底、收费适配器、快照单文件 | 站点、视觉升级展示、全字段 JSON、离线回放接线、录像 |
 
 ---
 
@@ -174,12 +174,12 @@
 
 | # | 参数 | 取值 / 口径 | 调了会看到什么变化 | 依赖 | 三态 |
 |---|---|---|---|---|---|
-| P1 | 策略选择 | `auto`（自动质量门禁逐级升级）/ `local_only` / `ocr_api` / `multimodal` / `off`；取值来自 `parsing/contracts.py` 与 `parsing/router.py` 的策略常量 | 左区解析路径与策略标记改变；`ocr_api`（P1）当前 `available()=False`，选中时显示「未接通，跳过」并降级，不静默失败；`off` 只登记不解析 | `parsing/router.py` | 已实现（策略）／未做（面板） |
+| P1 | 策略选择 | `auto`（自动质量门禁逐级升级）/ `local_only` / `ocr_api` / `multimodal` / `off`；取值来自 `backend/parsing/contracts.py` 与 `backend/parsing/router.py` 的策略常量 | 左区解析路径与策略标记改变；`ocr_api`（P1）当前 `available()=False`，选中时显示「未接通，跳过」并降级，不静默失败；`off` 只登记不解析 | `backend/parsing/router.py` | 已实现（策略）／未做（面板） |
 | P2 | 置信度阈值 | 建议默认由实现方确定，本文不指定数值 | 阈值调高 → 被标为低置信的块增多 → `auto` 下更容易触发升级；右区 JSON 的置信度标记与升级原因同步变化 | 质量门禁 | 未做 |
 | P3 | 分块大小 / 重叠 | 两个整数，建议默认由实现方确定 | 右区 JSON 的 chunk 数量、`chunk_id` 列表、相邻块重叠区文本同步变化；是「参数可调」最直观的一镜 | 分块实现 | 未做 |
-| P4 | 视觉预算 | 预算上限与「耗尽后行为」，建议默认由实现方确定 | 预算调低 → 复杂档更早出现「预算闸门拦截」留痕，升级停止且显示原因；调高 → 允许更多页升级 | `parsing/router.py` 预算闸门 | 已实现（闸门）／未做（面板） |
+| P4 | 视觉预算 | 预算上限与「耗尽后行为」，建议默认由实现方确定 | 预算调低 → 复杂档更早出现「预算闸门拦截」留痕，升级停止且显示原因；调高 → 允许更多页升级 | `backend/parsing/router.py` 预算闸门 | 已实现（闸门）／未做（面板） |
 | P5 | LLM 档位 | 离线兜底 / 标准 / Pro（建议命名，最终以 Phase 2 契约为准） | 路由决策与快照单文件的 `llm` 字段改变；难度升级时自动切 Pro 并留升级原因；离线档不产生外部请求 | LLM 路由 | 只设计 |
-| P6 | 是否脱敏 | 开 / 关 | 开 → 右区 JSON 与展示文本中 PII 四出口的处理结果变化（打码 / 占位），并带脱敏标记；关 → 原样 | `guardrails/` 四出口 | 已实现（资产）／未做（接线） |
+| P6 | 是否脱敏 | 开 / 关 | 开 → 右区 JSON 与展示文本中 PII 四出口的处理结果变化（打码 / 占位），并带脱敏标记；关 → 原样 | `agent/harness/guardrails/` 四出口 | 已实现（资产）／未做（接线） |
 | P7 | 入库格式 | 精简 / 全字段（建议两档，最终以 Phase 2 契约为准） | 右区 JSON 字段集合变化：精简档只有基础字段，全字段档另含置信度、升级原因、视觉预算留痕、快照引用、脱敏标记、参数快照 | 入库契约 | 未做 |
 
 ### 4.2 参数与两档的关系
@@ -267,7 +267,7 @@
 | V10 | 上线指导 | 单页列全注册 / 实名 / 备案 / 支付归属 | 1 页 4 类 | 未做 |
 | V11 | 三态标注率 | 页面与文档逐项核对 | 100% | 已实现（本文）／未做（页） |
 | V12 | 冻结区 | `git diff --exit-code -- eval/ demo/` | 输出为空 | 已实现（本轮纪律） |
-| V13 | `webapp/` 行为不变 | `git diff --exit-code -- webapp/` | 输出为空 | 已实现（本轮纪律） |
+| V13 | `backend/webapp/` 行为不变 | `git diff --exit-code -- webapp/` | 输出为空 | 已实现（本轮纪律） |
 | V14 | 本轮改动面 | `git status --short -uall` | 仅新增 `docs/showcase/01-scope.md` | 已实现（本轮实跑） |
 | V15 | 无编造实测数字 | 全文检索准确率 / 耗时 / QPS / 阈值数值 | 0 处实测值冒充实测 | 已实现（本文） |
 
@@ -332,7 +332,7 @@
 | K4 | `ocr_api` 被静默跳过 | P1 未接通但面板不提示 | 用户以为收费能力已可用 | V6 判据：显示不可用并降级留痕 | 实现方 |
 | K5 | 演示消耗真实流量 / 费用 | 未强制离线兜底 | 产生非预期费用 | M6 默认离线 + 外部请求计数 0 | 实现方 |
 | K6 | 上线指导被读成「已上线」 | 页面措辞含糊 | 对外承诺失真 | N8 与 §8.1 明确「本人完成 / 待发布」 | 主理人 |
-| K7 | 本轮改动越界 | 顺手改了 `webapp/` 或冻结区 | 破坏既有回归与冻结对象 | V12–V14 三条 git 判据 | 本文件作者 |
+| K7 | 本轮改动越界 | 顺手改了 `backend/webapp/` 或冻结区 | 破坏既有回归与冻结对象 | V12–V14 三条 git 判据 | 本文件作者 |
 | K8 | 给出无实测依据的数字 | 页面写了准确率 / 耗时 / 阈值 | 违反数字纪律 | V15 + §4.3 全部标「建议 / 待定」 | 实现方 |
 
 ---
@@ -341,7 +341,7 @@
 
 | 状态 | 本文件中属于该状态的代表项 |
 |---|---|
-| `已实现` | `parsing/` 三级策略与 `router.py` 预算闸门、`strategies/local.py`、`strategies/multimodal.py`、`guardrails/` 四出口资产、`interview/index.html` 单文件主解释页、本机 ffmpeg / PIL / imageio / cv2 / pypdf / httpx、`docs/showcase/01-scope.md` 本文件 |
+| `已实现` | `backend/parsing/` 三级策略与 `router.py` 预算闸门、`strategies/local.py`、`strategies/multimodal.py`、`agent/harness/guardrails/` 四出口资产、`interview/index.html` 单文件主解释页、本机 ffmpeg / PIL / imageio / cv2 / pypdf / httpx、`docs/showcase/01-scope.md` 本文件 |
 | `只设计` | LLM 路由分流、快照单文件、Pro 档兜底、收费服务可插拔适配器、快照页面展开（S5） |
 | `未做` | `showcase/` 站点本体、参数面板接线、样例文件、入库 JSON 展示、录像 mp4、主解释页嵌入与新增章节、阿里云上线指导 HTML、真实部署、playwright 录屏、实时在线视觉调用、A/B 档上线级事项 |
 
@@ -355,11 +355,11 @@
 |---|---|---|
 | `docs/showcase/01-scope.md` | **本轮唯一新增** | 全文：用户原话、定义与成功标准、画像与旅程、MoSCoW 与两档界定、参数面板、10 条用户故事、分镜表、验收与未做清单、风险与依赖、三态汇总 |
 | `docs/showcase/` | **本轮新建目录** | 空目录，仅承载本文件 |
-| `parsing/router.py`、`parsing/contracts.py`、`parsing/strategies/*.py` | 只读引用 | 策略常量与三级口径的事实引用；**本轮不改** |
-| `guardrails/`、`cache/`、`knowledge/` | 只读引用 | 主理人确认的可复用资产名称；**本轮不改** |
-| `webapp/` | **禁止改动** | 行为保持不变，V13 判据 |
+| `backend/parsing/router.py`、`backend/parsing/contracts.py`、`backend/parsing/strategies/*.py` | 只读引用 | 策略常量与三级口径的事实引用；**本轮不改** |
+| `agent/harness/guardrails/`、`backend/cache/`、`agent/retriever/knowledge/` | 只读引用 | 主理人确认的可复用资产名称；**本轮不改** |
+| `backend/webapp/` | **禁止改动** | 行为保持不变，V13 判据 |
 | `interview/index.html` | 只读引用 | 现有单文件主解释页；本轮不改，嵌入与新增章节属后续 |
-| `eval/`、`demo/` | **冻结区，禁止改动** | V12 判据 |
+| `evals/eval/`、`demo/` | **冻结区，禁止改动** | V12 判据 |
 | `showcase/`（站点）、录像 mp4、上线指导 HTML | **本轮未创建** | 只定义范围，见 §7.2 |
 
 > 「涉及文件路径」列是事实引用与改动范围说明；本轮除新建目录与新增本文件外，没有任何写入。

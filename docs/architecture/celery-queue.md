@@ -5,7 +5,7 @@
 
 ## 一、为什么换
 
-原来的 `webapp/queue.py` 是 `threading.Semaphore + dict`，注释里就写着「生产替换为 Celery + broker」。
+原来的 `backend/webapp/queue.py` 是 `threading.Semaphore + dict`，注释里就写着「生产替换为 Celery + broker」。
 放在「一个公司多人使用」的前提下，它有三个明确的失效点：
 
 | 问题 | 单机演示 | 多副本生产 |

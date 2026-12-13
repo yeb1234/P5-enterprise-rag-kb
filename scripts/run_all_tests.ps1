@@ -26,7 +26,7 @@ if (-not $env:WEBAPP_DATABASE_URL) {
     }
 }
 
-$env:PYTHONPATH = $root
+$env:PYTHONPATH = "$root\backend;$root\agent\graphs;$root\agent\retriever;$root\agent\harness;$root\evals;$root\delivery"
 $env:LANGFUSE_TRACING = "0"
 $env:PARSING_OFFLINE = "1"
 

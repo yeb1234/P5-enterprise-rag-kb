@@ -16,22 +16,22 @@
 | 报告里的建议 | 最终状态 |
 |---|---|
 | C1 `chunk_embeddings` 失效三件套 | **已补齐**：TTL/容量/幽灵向量对账 + 删文档时源头先删向量；`cache_key` 仍只含 provider + 模型名，未改 |
-| C2 进程内策略持久化 | **已实现**：`webapp/recovery.py` 把新鲜度 / 解析 / 缓存策略落 `runtime_state`，启动恢复 |
-| C3 启动 recovery 报告 + 孤儿任务重投 | **已实现**：`cache/recovery.py::run_startup_checks()` 7 项检查接入 `webapp/main.py` lifespan；`documents.status IN ('queued','analyzing')` 幂等重投 |
+| C2 进程内策略持久化 | **已实现**：`backend/webapp/recovery.py` 把新鲜度 / 解析 / 缓存策略落 `runtime_state`，启动恢复 |
+| C3 启动 recovery 报告 + 孤儿任务重投 | **已实现**：`backend/cache/recovery.py::run_startup_checks()` 7 项检查接入 `backend/webapp/main.py` lifespan；`documents.status IN ('queued','analyzing')` 幂等重投 |
 | C4 限流窗口 | 保持演示替身，未改维度；报告结论仍成立 |
 | **C5 缓存层** | **口径调整，见下方 §0.0.1** |
 | C6 `redis_client.py` 命名空间 | 仍为**只设计**，未改源码；建议保留 |
 | C7 分层缓存与真值口径 | 直接沿用，新增 L2 PostgreSQL 只作演示层，未新增真值源 |
 
 **§0.0.1 C5 调整说明**：编制时判定「检索结果缓存 / 答案缓存 / 语义缓存本期不建议做」的前提是
-「`grant_version` 与『先过滤后写 + 命中复核』尚未就位」。同日主理人已落地 `cache/` 通用缓存包：
+「`grant_version` 与『先过滤后写 + 命中复核』尚未就位」。同日主理人已落地 `backend/cache/` 通用缓存包：
 `authz_snapshot()` 含 `grant_version`、`VersionController` 提供版本递增、命中时 `key_matches()`
-复核三重版本字段、`webapp/routers_runtime.py::cache_demo` 在写缓存前调用
+复核三重版本字段、`backend/webapp/routers_runtime.py::cache_demo` 在写缓存前调用
 `_filter_for_user()` 做权限过滤。因此最终裁决细化为：
 
 | 能力 | 最终状态 |
 |---|---|
-| 通用双层缓存（L1 内存 LRU + L2 PostgreSQL）、key 逐段构造、版本感知懒失效、TTL/负缓存/抖动/容量 | **已实现**（`cache/`，19 项离线单测） |
+| 通用双层缓存（L1 内存 LRU + L2 PostgreSQL）、key 逐段构造、版本感知懒失效、TTL/负缓存/抖动/容量 | **已实现**（`backend/cache/`，19 项离线单测） |
 | 检索结果缓存 | **已实现（演示级）**：只在 `/api/runtime/cache-demo` 使用，`rag.retrieve()` 主链路**默认不接**，避免打断 33 项端到端自测；接主链路是下一步 |
 | 答案缓存 / 语义缓存 | **仍未做**，理由不变：依赖 prompt + 生成模型 + 语义相似度，误命中风险高，演示切片不引入 |
 
@@ -40,7 +40,7 @@
 强停导致 `last_shutdown_at` 未写入，实证「SIGKILL 不保证优雅关闭，真值层必须先行」。
 
 **仍然成立的诚实边界**：合成演练是功能连通性证明，不是压测或 SLA 结论；阈值是演示经验起始值；
-PostgreSQL + 进程内队列不是生产 Redis/Celery；`eval/` 冻结口径不受缓存影响。
+PostgreSQL + 进程内队列不是生产 Redis/Celery；`evals/eval/` 冻结口径不受缓存影响。
 
 ---
 
@@ -78,28 +78,28 @@ PostgreSQL + 进程内队列不是生产 Redis/Celery；`eval/` 冻结口径不�
 
 | 位置 | 变量 / 结构 | 性质 | 重启后 | 三态 |
 |---|---|---|---|---|
-| `webapp/db.py:152-159` | `chunk_embeddings(chunk_id, model, dim, vec, updated_at)` | 唯一真正的持久化缓存，按 provider（供应商）+ 模型名做 `cache_key`（缓存键）隔离 | 保留 | 【已实现】无 TTL、无容量上限、无失效机制 |
-| `webapp/rag.py:133,140,159` | `effective_embedding()["cache_key"]` 读写 `chunk_embeddings` | 向量缓存的读路径与写路径 | 保留 | 【已实现】 |
-| `webapp/db.py:55` | `documents.status IN ('queued','analyzing')` | 任务状态机 | 保留但无人重跑 → **永久卡住** | 【已实现】有缺陷 |
+| `backend/webapp/db.py:152-159` | `chunk_embeddings(chunk_id, model, dim, vec, updated_at)` | 唯一真正的持久化缓存，按 provider（供应商）+ 模型名做 `cache_key`（缓存键）隔离 | 保留 | 【已实现】无 TTL、无容量上限、无失效机制 |
+| `backend/webapp/rag.py:133,140,159` | `effective_embedding()["cache_key"]` 读写 `chunk_embeddings` | 向量缓存的读路径与写路径 | 保留 | 【已实现】 |
+| `backend/webapp/db.py:55` | `documents.status IN ('queued','analyzing')` | 任务状态机 | 保留但无人重跑 → **永久卡住** | 【已实现】有缺陷 |
 | — | 检索结果缓存 / 答案缓存 | 不存在 | — | 【未做】 |
-| `webapp/observability.py:180` | `_WINDOWS`（限流滑动窗口 `deque`） | 进程内 | **丢失** | 【已实现】演示替身 |
-| `webapp/observability.py:40` | `RATE_DIMENSIONS = ("user","endpoint","model")` | 三维限流维度 | 规则落库、窗口内存 | 【已实现】 |
-| `webapp/queue.py:16-19` | `_sem` / `_active` / `_queued` | 进程内信号量与活跃/排队任务 | **丢失** | 【已实现】演示替身 |
-| `webapp/routers_knowledge.py:28` | `_POLICY`（新鲜度策略，模块级变量） | 进程内 | **丢失**，回默认 | 【已实现】 |
-| `webapp/routers_parse.py:28` | `_TRACE_HISTORY`（解析轨迹 `deque`） | 进程内 | **丢失** | 【已实现】 |
-| `parsing/server.py:22` | `_HISTORY`（探测轨迹 `deque`） | 进程内 | **丢失** | 【已实现】 |
-| `parsing/config.py:129-134` | `set_strategy()` 直接写 `os.environ` | 进程内策略 | **丢失**，回默认 | 【已实现】 |
-| `webapp/db.py:144-148` | `app_settings`（运行时配置落 PostgreSQL） | 持久化 | 保留 | 【已实现】切换即时生效 |
+| `backend/webapp/observability.py:180` | `_WINDOWS`（限流滑动窗口 `deque`） | 进程内 | **丢失** | 【已实现】演示替身 |
+| `backend/webapp/observability.py:40` | `RATE_DIMENSIONS = ("user","endpoint","model")` | 三维限流维度 | 规则落库、窗口内存 | 【已实现】 |
+| `backend/webapp/queue.py:16-19` | `_sem` / `_active` / `_queued` | 进程内信号量与活跃/排队任务 | **丢失** | 【已实现】演示替身 |
+| `backend/webapp/routers_knowledge.py:28` | `_POLICY`（新鲜度策略，模块级变量） | 进程内 | **丢失**，回默认 | 【已实现】 |
+| `backend/webapp/routers_parse.py:28` | `_TRACE_HISTORY`（解析轨迹 `deque`） | 进程内 | **丢失** | 【已实现】 |
+| `backend/parsing/server.py:22` | `_HISTORY`（探测轨迹 `deque`） | 进程内 | **丢失** | 【已实现】 |
+| `backend/parsing/config.py:129-134` | `set_strategy()` 直接写 `os.environ` | 进程内策略 | **丢失**，回默认 | 【已实现】 |
+| `backend/webapp/db.py:144-148` | `app_settings`（运行时配置落 PostgreSQL） | 持久化 | 保留 | 【已实现】切换即时生效 |
 | `backend/app/core/config.py:45-47` | `REDIS_CACHE_DB=0 / BROKER_DB=1 / RESULT_DB=2` | 设计中的 Redis 三分库 | — | 【只设计】 |
 | `docker-compose.yml:43` | `--maxmemory-policy noeviction` + AOF | Redis 不淘汰、只追加日志 | — | 【已实现】（编排层） |
 | `docs/architecture/async-upload.md:117,127` | `build_snapshot()` 从 PG 重算；PG 真值 / Redis 实时通道 | 权威口径 | — | 【只设计】 |
 | `docs/architecture/org-model-change-plan.md:347` | `grant_version`/`authz_version` 全仓零命中 | 新增能力 | — | 【未做】 |
 
-> 持久化层：演示切片与生产都用 PostgreSQL（`webapp/db.py`），演示可用独立 schema 隔离，默认同库。`docs/architecture/async-upload.md` 的既有口径是「**PG 是状态真值、Redis 只是实时通道，进度可从 PG 重建**」——本报告 B 节的全部建议都必须服从这一口径，不另立真值。
+> 持久化层：演示切片与生产都用 PostgreSQL（`backend/webapp/db.py`），演示可用独立 schema 隔离，默认同库。`docs/architecture/async-upload.md` 的既有口径是「**PG 是状态真值、Redis 只是实时通道，进度可从 PG 重建**」——本报告 B 节的全部建议都必须服从这一口径，不另立真值。
 
 ### 0.4 本报告不做什么
 
-- 不改任何 `.py` / `.html` / `.js` / `.yml`，不动冻结区 `eval/` `demo/` `evalbench/`，不碰 `docs/knowledge/`、`docs/parsing/`、`knowledge/`、`parsing/`（另有成员在改）。
+- 不改任何 `.py` / `.html` / `.js` / `.yml`，不动冻结区 `evals/eval/` `demo/` `evals/evalbench/`，不碰 `docs/knowledge/`、`docs/parsing/`、`agent/retriever/knowledge/`、`backend/parsing/`（另有成员在改）。
 - 不编造实测数字、价格、接口地址、压测结论。
 - 不把公开资料里的经验阈值当作本项目结论（见 D 节统一免责声明）。
 
@@ -111,10 +111,10 @@ PostgreSQL + 进程内队列不是生产 Redis/Celery；`eval/` 冻结口径不�
 
 | 缓存层 | 缓存对象 | 主要收益 | 主要风险 | 本项目对应 | 三态 |
 |---|---|---|---|---|---|
-| 向量缓存 | chunk（分块）文本对应的 embedding（向量） | 避免重复向量化，省 embedding（向量化）调用与延迟 | 换 embedding 模型后旧向量与新向量空间不可比；内容改了向量没改 → 旧证据 | `webapp/db.py:152` `chunk_embeddings` | 【已实现】无失效 |
+| 向量缓存 | chunk（分块）文本对应的 embedding（向量） | 避免重复向量化，省 embedding（向量化）调用与延迟 | 换 embedding 模型后旧向量与新向量空间不可比；内容改了向量没改 → 旧证据 | `backend/webapp/db.py:152` `chunk_embeddings` | 【已实现】无失效 |
 | 检索结果缓存 | 某 query（查询）命中的 chunk id（分块标识）/score（得分）/排序 | 省掉召回、融合、rerank（重排）整段链路 | **跨用户串权限**、知识库更新后旧片段复现、模型/检索配置变了仍在用 | 无 | 【未做】 |
 | 答案缓存 | 最终生成的回答文本与引用 | 感知延迟最低、省 LLM（大语言模型）调用 | 依赖最多（query + 权限 + 语料 + prompt（提示词）+ 生成模型），任一变化即串答案；语义缓存还有误命中 | 无 | 【未做】 |
-| 元数据缓存 | 文档标题、版本、权限标签、集合指纹 | 便宜、命中率高 | 权限元数据滞后 → 用旧规则过滤；「正文已更新、权限仍用旧规则」 | `webapp/db.py` 各表直查 | 【只设计】 |
+| 元数据缓存 | 文档标题、版本、权限标签、集合指纹 | 便宜、命中率高 | 权限元数据滞后 → 用旧规则过滤；「正文已更新、权限仍用旧规则」 | `backend/webapp/db.py` 各表直查 | 【只设计】 |
 
 **为什么检索结果缓存必须先按权限过滤再写（本项目硬约束）**：
 `docs/architecture/org-model-change-plan.md` 的 D5 决策明确把缓存归为「**先按 `decide()`（授权判定）过滤再写**」，检索缓存 key 必须携带 principal（请求主体）的授权快照，命中后再轻量复核 `decide()`。原因是 tenant（租户）前缀被删除后，若只按部门分片缓存，A 部门可能命中 B 部门缓存造成越权（`:498-499`）。若先缓存全库结果、再在读取时裁剪，缓存里就落了未授权内容，任何 key 碰撞、日志外泄、后台导出都会泄露；且「缓存命中」常被当作可信快速路径，复核容易被省略。**写入前过滤 + 命中后复核**是双保险。这一步是【只设计】，`grant_version` 未就位前不得切换缓存 key（`:347`）。
@@ -188,7 +188,7 @@ authz_snapshot = hash(role, department_id, department_path,
 - 命中/未命中/旁路（`hit` / `miss` / `bypass` / `stale` / `error`）——**缓存报错不能记成 miss**（Stanley Yang 明确：把 error 当 miss 会隐藏可靠性事故并造成成本尖峰）。
 - 失效原因分布：TTL 到期 / `data_version` 变化 / `authz_snapshot` 变化 / 模型命名空间切换 / 显式删除 / 容量淘汰。
 - 条目数、容量水位、TTL 分布（各剩余时长桶的条目数），用于发现「集中过期」风险。
-- 延迟与成本节省：按层统计 TTFT（首字响应）、完整耗时 P50/P95/P99，以及省下的 embedding / rerank / LLM 调用次数与 token；口径对齐 `webapp/observability.py` 的 `usage_events` 逐调用台账（`webapp/db.py:166`），`estimated=1` 表示按字符估算、不是供应商 usage（供应商用量回执）。
+- 延迟与成本节省：按层统计 TTFT（首字响应）、完整耗时 P50/P95/P99，以及省下的 embedding / rerank / LLM 调用次数与 token；口径对齐 `backend/webapp/observability.py` 的 `usage_events` 逐调用台账（`backend/webapp/db.py:166`），`estimated=1` 表示按字符估算、不是供应商 usage（供应商用量回执）。
 - 安全指标：越权命中数（应为 0）、语义缓存误命中率、陈旧命中率（命中条目是否与当前 `data_version` 一致）。
 
 > 公开资料强调「不要只凭合成命中率宣称节省」（Stanley Yang、吴师兄文）：要用真实重放语料对比 cached / uncached 两跑，同时看正确性、引用新鲜度、越权命中、误命中、延迟、成本，并固定模型/prompt/数据快照/缓存配置。**本项目无实测数字，相关结论一律留白。**
@@ -197,7 +197,7 @@ authz_snapshot = hash(role, department_id, department_path,
 
 1. **禁止缓存未授权内容**：检索结果必须先按权限过滤再写；候选集之外的内容不得进入共享缓存边界。
 2. **禁止 key 不含身份快照**：用户 id 不够（角色会变），必须带 `authz_snapshot` 或命中后实时复核 `decide()`；「把 ACL 缓存掉」是公认的 RAG 安全漏洞（TianPan）。
-3. **禁止把 `comparable=false` 的离线评估结果当质量基线**：这是本项目 `eval/` 的阻断口径（见 C8），缓存命中不能绕过质量闸门，也不得用一次缓存加速的演示结果冒充可比较的质量结论。
+3. **禁止把 `comparable=false` 的离线评估结果当质量基线**：这是本项目 `evals/eval/` 的阻断口径（见 C8），缓存命中不能绕过质量闸门，也不得用一次缓存加速的演示结果冒充可比较的质量结论。
 4. **禁止把 TTL 当权限控制**：TTL 是陈旧度上限，不是授权边界；权限变更必须即时失效。
 5. 禁止缓存被中止的流、拒绝/鉴权失败、临时错误、个性化敏感数据为共享条目；不要把「未找到」和「暂时不可用」混为同一负缓存。
 6. 禁止在 `noeviction` 三分库上用 `FLUSHALL` 做失效（`docs/architecture/org-model-change-plan.md:349`），只做按前缀的定向失效；否则会打断 Celery 在途任务。
@@ -212,11 +212,11 @@ authz_snapshot = hash(role, department_id, department_path,
 
 | 类别 | 判定标准 | 本项目实例 | 处置 |
 |---|---|---|---|
-| **可安全丢弃** | 丢了不影响正确性，最多损失体验/统计精度 | `webapp/observability.py:180` 的 `_WINDOWS`（限流滑动窗口）、`webapp/routers_parse.py:28` 的 `_TRACE_HISTORY`、`parsing/server.py:22` 的 `_HISTORY` | 重启清零，不重建；可记一条「窗口重置」事件 |
-| **可从真值重建** | 真值在 PostgreSQL，内存只是投影 | `webapp/queue.py:16-19` 的 `_sem`/`_active`/`_queued`（队列活跃态）、进度快照、SSE（服务端推送事件）连接 | 启动时从 `documents.status` 与 `ingest_jobs` 重算，不信任旧内存 |
+| **可安全丢弃** | 丢了不影响正确性，最多损失体验/统计精度 | `backend/webapp/observability.py:180` 的 `_WINDOWS`（限流滑动窗口）、`backend/webapp/routers_parse.py:28` 的 `_TRACE_HISTORY`、`backend/parsing/server.py:22` 的 `_HISTORY` | 重启清零，不重建；可记一条「窗口重置」事件 |
+| **可从真值重建** | 真值在 PostgreSQL，内存只是投影 | `backend/webapp/queue.py:16-19` 的 `_sem`/`_active`/`_queued`（队列活跃态）、进度快照、SSE（服务端推送事件）连接 | 启动时从 `documents.status` 与 `ingest_jobs` 重算，不信任旧内存 |
 | **必须持久化** | 丢了会产生错误或用户可感知的「改了又回退」 | 配置与策略（`_POLICY`、`PARSING_STRATEGY`）、预算（`budgets`）、用量台账（`usage_events`）、文档与向量缓存（`chunk_embeddings`）、会话（`chat_logs`） | 落库/落配置中心，重启后原样恢复 |
 
-**注意一个真实反差**：`_POLICY`（`routers_knowledge.py:28`）与 `PARSING_STRATEGY`（`parsing/config.py:133`）目前都在「必须持久化」类里却是进程内实现 → 用户在前端改的策略**重启回默认**，这是可复现的体验 bug。反过来 `app_settings`（`db.py:144`）、`budgets`（`db.py:190`）、`usage_events`（`db.py:166`）已经落 PostgreSQL，是正确示范，可作为策略持久化的落点参照。
+**注意一个真实反差**：`_POLICY`（`routers_knowledge.py:28`）与 `PARSING_STRATEGY`（`backend/parsing/config.py:133`）目前都在「必须持久化」类里却是进程内实现 → 用户在前端改的策略**重启回默认**，这是可复现的体验 bug。反过来 `app_settings`（`db.py:144`）、`budgets`（`db.py:190`）、`usage_events`（`db.py:166`）已经落 PostgreSQL，是正确示范，可作为策略持久化的落点参照。
 
 ### B2. 启动自检 / Recovery（恢复）清单
 
@@ -295,10 +295,10 @@ authz_snapshot = hash(role, department_id, department_path,
 > 口径：**已具备基础**（有可复用代码/字段，补一层即可）/ **需补齐**（缺机制，建议本期做）/ **本期不建议做**（超出演示切片定位，明确留白）。指到具体文件与字段。
 
 **C1【需补齐】给 `chunk_embeddings` 补失效三件套。**
-`webapp/db.py:152-159` 目前无 TTL、无容量上限、无失效机制。最小补齐：加 `cache_namespace`（缓存命名空间，随 embedding 模型/版本变化）、`data_version`（数据版本）或至少 `updated_at` 驱动的惰性校验，以及容量上限 + LRU 淘汰；删文档时按 `doc_id` 联动清对应 `chunk_id` 的向量行（治理幽灵向量）。**不改** `cache_key` 的 provider + 模型名口径（`org-model-change-plan.md:272` 明确不改），只补失效与候选集来源。
+`backend/webapp/db.py:152-159` 目前无 TTL、无容量上限、无失效机制。最小补齐：加 `cache_namespace`（缓存命名空间，随 embedding 模型/版本变化）、`data_version`（数据版本）或至少 `updated_at` 驱动的惰性校验，以及容量上限 + LRU 淘汰；删文档时按 `doc_id` 联动清对应 `chunk_id` 的向量行（治理幽灵向量）。**不改** `cache_key` 的 provider + 模型名口径（`org-model-change-plan.md:272` 明确不改），只补失效与候选集来源。
 
 **C2【已具备基础 → 需补齐】把进程内策略搬进 `app_settings` 模式。**
-`_POLICY`（`routers_knowledge.py:28`）与 `set_strategy()` 写 `os.environ`（`parsing/config.py:133`）重启回默认。落点参照已落库的 `app_settings`（`db.py:144-148`，切换即时生效）与幂等 `_seed()`（`db.py:358`）。保持 `WEBAPP_` / `PARSING_` 前缀隔离配置命名空间不变（`parsing/config.py:3-4` 既有纪律）；策略变更写审计（`audit_logs`）。
+`_POLICY`（`routers_knowledge.py:28`）与 `set_strategy()` 写 `os.environ`（`backend/parsing/config.py:133`）重启回默认。落点参照已落库的 `app_settings`（`db.py:144-148`，切换即时生效）与幂等 `_seed()`（`db.py:358`）。保持 `WEBAPP_` / `PARSING_` 前缀隔离配置命名空间不变（`backend/parsing/config.py:3-4` 既有纪律）；策略变更写审计（`audit_logs`）。
 
 **C3【需补齐】启动 recovery 报告 + 孤儿任务重投。**
 针对 `documents.status IN ('queued','analyzing')`（`db.py:55`）永久卡住：启动时扫描 + 幂等键重投（复用 `async-upload.md:194-195` 的 `uuid5` / `idempotency_key` 口径），产出 B6 字段的恢复报告。这是「重启后状态正常」最该先做的一条。
@@ -319,12 +319,12 @@ authz_snapshot = hash(role, department_id, department_path,
 
 | 既有口径 | 本报告如何共存 |
 |---|---|
-| `parsing/` 三级可插拔解析策略 + 90:10 预算闸门（`parsing/config.py:61` `vision_escalation_ratio=0.10`，是「最贵多模态兜底最多占多少页」的**上限/熔断线**，非随机分流） | 缓存只作用于**检索/答案派生层**，不碰解析策略选择与升级判定；策略版本若进缓存 key，只作为 `policy_version` 维度，不改闸门语义 |
-| `knowledge/` 入库新鲜度 + 事实冲突检测（`routers_knowledge.py` 的 `_POLICY` 为进程内） | 新鲜度策略属「必须持久化」，纳入 C2；冲突检测是纯函数、不写业务库，不进缓存；`comparable=false` 评估口径见下 |
+| `backend/parsing/` 三级可插拔解析策略 + 90:10 预算闸门（`backend/parsing/config.py:61` `vision_escalation_ratio=0.10`，是「最贵多模态兜底最多占多少页」的**上限/熔断线**，非随机分流） | 缓存只作用于**检索/答案派生层**，不碰解析策略选择与升级判定；策略版本若进缓存 key，只作为 `policy_version` 维度，不改闸门语义 |
+| `agent/retriever/knowledge/` 入库新鲜度 + 事实冲突检测（`routers_knowledge.py` 的 `_POLICY` 为进程内） | 新鲜度策略属「必须持久化」，纳入 C2；冲突检测是纯函数、不写业务库，不进缓存；`comparable=false` 评估口径见下 |
 | 三维限流 `("user","endpoint","model")`（`observability.py:40`） | 维度不改、不新增部门限流断言；`_WINDOWS` 归「可安全丢弃」，不因缓存改造而持久化 |
 | C33 的 10 具名 view + 6 具名 loader **存在性检查**（`selftest.py:369-377`，断言 `nav_ok==10 and loaders_ok==6`） | 本报告不改任何前端/静态资源；新增缓存视图若发生，须不删改这 10 个 view 名与 6 个 loader 名、不改断言数字 |
-| 冻结区 `eval/` `demo/` `evalbench/` 零改动 | 全程只读，不写入；A6-3 明确禁止把 `comparable=false` 的离线评估结果当质量基线 |
-| `eval/` 的 `__TBC__`（待确认占位符）/ `NOT_COMPARABLE`（不可比较）/ `real_api`（真实接口档位）阻断口径（`eval/config/objects/adapter_contracts.json`：`real_api` 档下任一 `blocking=true` 字段仍为 `__TBC__` 必须快速失败） | 缓存命中**不得绕过**这些阻断；缓存加速的演示结果不得冒充可比较质量结论；任何「命中率/节省」数字在 `real_api` 未就位前一律标「未实测」 |
+| 冻结区 `evals/eval/` `demo/` `evals/evalbench/` 零改动 | 全程只读，不写入；A6-3 明确禁止把 `comparable=false` 的离线评估结果当质量基线 |
+| `evals/eval/` 的 `__TBC__`（待确认占位符）/ `NOT_COMPARABLE`（不可比较）/ `real_api`（真实接口档位）阻断口径（`evals/eval/config/objects/adapter_contracts.json`：`real_api` 档下任一 `blocking=true` 字段仍为 `__TBC__` 必须快速失败） | 缓存命中**不得绕过**这些阻断；缓存加速的演示结果不得冒充可比较质量结论；任何「命中率/节省」数字在 `real_api` 未就位前一律标「未实测」 |
 | `WEBAPP_` / `PARSING_` 前缀隔离配置命名空间 | C2/C6 的新增键沿用前缀，不引入扁平同名键污染两边启动校验 |
 
 ---

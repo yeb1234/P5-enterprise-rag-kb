@@ -1,0 +1,85 @@
+{
+  "schema": "bom-eval-gold/v1",
+  "cases": {
+    "cn_hierarchical_bom.csv": {
+      "label": "中文多层级 BOM（含合计、备注、空层级）",
+      "expect_bom": true,
+      "item_count": 5,
+      "quantity_sum": 12,
+      "part_number_count": 5,
+      "identity_count": 5,
+      "levels": [1, 2, 3],
+      "source": "synthetic_gold"
+    },
+    "cn_hierarchical_bom.xlsx": {
+      "label": "同一份中文 BOM 的 Excel 载体",
+      "expect_bom": true,
+      "item_count": 5,
+      "quantity_sum": 12,
+      "part_number_count": 5,
+      "identity_count": 5,
+      "levels": [1, 2, 3],
+      "source": "synthetic_gold"
+    },
+    "jlc_style_bom.csv": {
+      "label": "PCB 贴片 BOM（Comment/Designator/LCSC Part #/Quantity，无 UOM）",
+      "expect_bom": true,
+      "item_count": 4,
+      "quantity_sum": 7,
+      "part_number_count": 4,
+      "identity_count": 4,
+      "levels": [],
+      "source": "synthetic_gold"
+    },
+    "ladx_flat_bom.csv": {
+      "label": "LADX 公开平铺 BOM（Part Number 全空，靠描述识别）",
+      "expect_bom": true,
+      "item_count": 30,
+      "quantity_sum": 309,
+      "part_number_count": 0,
+      "identity_count": 30,
+      "levels": [],
+      "source": "https://ladx.ai/documents/bom-bill-of-materials"
+    },
+    "markdown_bom.md": {
+      "label": "Markdown 管道表 BOM",
+      "expect_bom": true,
+      "item_count": 3,
+      "quantity_sum": 7,
+      "part_number_count": 3,
+      "identity_count": 3,
+      "levels": [1, 2],
+      "source": "synthetic_gold"
+    },
+    "stockflow_multilevel_bom.csv": {
+      "label": "StockFlow 公开多层级 BOM（Parent/Component/Level/Quantity_Per）",
+      "expect_bom": true,
+      "item_count": 9,
+      "quantity_sum": 25.52,
+      "part_number_count": 9,
+      "identity_count": 9,
+      "levels": [1, 2],
+      "source": "https://www.stockflowsystems.com/templates/bill-of-materials-template"
+    },
+    "whitespace_bom.txt": {
+      "label": "多空格对齐的纯文本 BOM（无 CSV/Markdown 分隔符）",
+      "expect_bom": true,
+      "item_count": 4,
+      "quantity_sum": 5,
+      "part_number_count": 4,
+      "identity_count": 4,
+      "levels": [1, 2],
+      "source": "synthetic_gold"
+    },
+    "negative_narrative_bom.txt": {
+      "label": "CropSentry 叙述式采购清单（负例，不是表格）",
+      "expect_bom": false,
+      "item_count": 0,
+      "quantity_sum": 0,
+      "part_number_count": 0,
+      "identity_count": 0,
+      "levels": [],
+      "source": "https://github.com/CropSentry/Hardware"
+    }
+  }
+}

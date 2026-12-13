@@ -1,0 +1,160 @@
+{
+  "version": "kg-ontology/1",
+  "description": "企业文档本体定义：类型、属性抽取规则、关系约束、目录归类规则。规则优先，模型可选兜底。",
+  "namespace": "hd",
+  "types": [
+    {
+      "id": "contract",
+      "name": "合同与协议",
+      "color": "#a78bfa",
+      "keywords": ["合同", "协议", "总承包", "分包", "采购合同", "补充协议", "中标通知书", "签约"],
+      "file_patterns": ["*合同*", "*协议*"],
+      "attributes": [
+        { "id": "party_a", "name": "甲方", "pattern": "甲\\s*方[：:]\\s*([^\\n，。；]{2,40})" },
+        { "id": "party_b", "name": "乙方", "pattern": "乙\\s*方[：:]\\s*([^\\n，。；]{2,40})" },
+        { "id": "amount", "name": "合同金额", "pattern": "(?:合同金额|合同总价|总价款|价款)[：:]?\\s*([0-9,，.]{2,20}\\s*(?:万元|元|万))" },
+        { "id": "contract_no", "name": "合同编号", "pattern": "合同编号[：:]\\s*([A-Za-z0-9\\-—_/]{4,40})" }
+      ]
+    },
+    {
+      "id": "standard",
+      "name": "标准与规范",
+      "color": "#60a5fa",
+      "keywords": ["GB", "GB/T", "JGJ", "规范", "标准", "技术规程", "验收标准"],
+      "file_patterns": ["*规范*", "*标准*", "*GB*"],
+      "attributes": [
+        { "id": "std_no", "name": "标准号", "pattern": "((?:GB|GB/T|JGJ|JG/T|CJJ|DB)\\s?[0-9]{2,5}(?:[\\-—][0-9]{4})?)" },
+        { "id": "effective_date", "name": "实施日期", "pattern": "实施日期[：:]\\s*([0-9]{4}[-年][0-9]{1,2}[-月][0-9]{1,2})" }
+      ]
+    },
+    {
+      "id": "manual",
+      "name": "手册与指南",
+      "color": "#38bdf8",
+      "keywords": ["手册", "指南", "说明书", "操作说明", "快速入门", "维护手册", "用户指南"],
+      "file_patterns": ["*手册*", "*指南*", "*说明*"],
+      "attributes": [
+        { "id": "product", "name": "适用产品", "pattern": "(?:适用产品|产品型号|设备型号)[：:]\\s*([^\\n，。；]{2,40})" },
+        { "id": "version", "name": "版本", "pattern": "(?:版本|版次|修订号)[：:]?\\s*([Vv]?[0-9.]+)" }
+      ]
+    },
+    {
+      "id": "plan",
+      "name": "方案与设计",
+      "color": "#818cf8",
+      "keywords": ["方案", "施工组织设计", "技术交底", "图纸", "设计", "专项施工", "策划"],
+      "file_patterns": ["*方案*", "*设计*", "*交底*"],
+      "attributes": [
+        { "id": "project", "name": "所属项目", "pattern": "(?:项目名称|工程名称)[：:]\\s*([^\\n，。；]{2,40})" },
+        { "id": "author", "name": "编制人", "pattern": "(?:编制人|编制单位)[：:]\\s*([^\\n，。；]{2,30})" }
+      ]
+    },
+    {
+      "id": "record",
+      "name": "记录与台账",
+      "color": "#f5a524",
+      "keywords": ["记录", "台账", "检查表", "验收单", "点检", "整改单", "会议纪要", "签到", "名录", "清单", "汇总表", "报价表"],
+      "file_patterns": ["*记录*", "*台账*", "*单*", "*名录*"],
+      "attributes": [
+        { "id": "record_date", "name": "记录日期", "pattern": "(?:记录日期|检查日期|日期)[：:]\\s*([0-9]{4}[-年][0-9]{1,2}[-月][0-9]{1,2})" },
+        { "id": "inspector", "name": "检查人", "pattern": "(?:检查人|记录人|责任人)[：:]\\s*([^\\n，。；]{2,20})" },
+        { "id": "conclusion", "name": "结论", "pattern": "(?:检查结论|结论)[：:]\\s*([^\\n]{2,60})" }
+      ]
+    },
+    {
+      "id": "report",
+      "name": "报告与总结",
+      "color": "#c084fc",
+      "keywords": ["报告", "总结", "分析", "评估", "月报", "周报", "审计报告"],
+      "file_patterns": ["*报告*", "*总结*"],
+      "attributes": [
+        { "id": "period", "name": "报告期间", "pattern": "(?:报告期间|统计期间|期间)[：:]\\s*([^\\n，。；]{2,30})" },
+        { "id": "author", "name": "编制人", "pattern": "(?:编制人|撰写人|报告人)[：:]\\s*([^\\n，。；]{2,30})" }
+      ]
+    },
+    {
+      "id": "policy",
+      "name": "制度与流程",
+      "color": "#8b5cf6",
+      "keywords": ["制度", "管理办法", "流程", "规定", "细则", "员工手册", "考勤"],
+      "file_patterns": ["*制度*", "*办法*", "*规定*", "*流程*"],
+      "attributes": [
+        { "id": "effective_date", "name": "生效日期", "pattern": "(?:生效日期|施行日期)[：:]\\s*([0-9]{4}[-年][0-9]{1,2}[-月][0-9]{1,2})" },
+        { "id": "owner_dept", "name": "归口部门", "pattern": "(?:归口部门|责任部门|主管部门)[：:]\\s*([^\\n，。；]{2,30})" }
+      ]
+    },
+    {
+      "id": "notice",
+      "name": "函件与通知",
+      "color": "#22d3ee",
+      "keywords": ["通知", "函", "联系单", "澄清", "答疑", "公告"],
+      "file_patterns": ["*通知*", "*函*"],
+      "attributes": [
+        { "id": "notice_no", "name": "文号", "pattern": "((?:[A-Z]{2,6}[\\-—])?[0-9]{4}[\\-—][0-9]{2,4}\\s*号?)" },
+        { "id": "issue_date", "name": "发文日期", "pattern": "(?:发文日期|日期)[：:]\\s*([0-9]{4}[-年][0-9]{1,2}[-月][0-9]{1,2})" }
+      ]
+    },
+    {
+      "id": "other",
+      "name": "其他",
+      "color": "#94a3b8",
+      "keywords": [],
+      "file_patterns": [],
+      "attributes": []
+    }
+  ],
+  "relations": [
+    { "id": "cites", "name": "引用", "directed": true },
+    { "id": "attaches", "name": "附件", "directed": true },
+    { "id": "supersedes", "name": "替代", "directed": true },
+    { "id": "responds", "name": "响应", "directed": true },
+    { "id": "implements", "name": "执行", "directed": true }
+  ],
+  "constraints_note": "约束矩阵：按 (源类型, 关系) 声明允许的目标类型集合。不在这里的组合视为越界，页面标红但不删除——越界往往是本体定义漏了一条，或数据本身错配，两种都值得人看。",
+  "constraints": [
+    { "src": "contract", "rel": "cites", "dst": ["contract", "standard", "plan", "record", "policy", "report", "notice", "manual"] },
+    { "src": "contract", "rel": "attaches", "dst": ["record", "plan", "report", "standard"] },
+    { "src": "contract", "rel": "supersedes", "dst": ["contract"] },
+    { "src": "contract", "rel": "responds", "dst": ["notice"] },
+    { "src": "contract", "rel": "implements", "dst": ["contract", "plan", "policy"] },
+
+    { "src": "standard", "rel": "cites", "dst": ["standard"] },
+    { "src": "standard", "rel": "implements", "dst": ["standard"] },
+
+    { "src": "manual", "rel": "cites", "dst": ["standard", "manual"] },
+    { "src": "manual", "rel": "implements", "dst": ["standard"] },
+
+    { "src": "plan", "rel": "cites", "dst": ["standard", "plan", "contract", "record", "report", "notice", "policy", "manual"] },
+    { "src": "plan", "rel": "implements", "dst": ["contract", "plan", "standard", "policy"] },
+    { "src": "plan", "rel": "attaches", "dst": ["record", "plan", "report"] },
+    { "src": "plan", "rel": "responds", "dst": ["notice"] },
+    { "src": "plan", "rel": "supersedes", "dst": ["plan"] },
+
+    { "src": "record", "rel": "cites", "dst": ["standard", "contract", "plan", "record", "report", "notice", "policy"] },
+    { "src": "record", "rel": "implements", "dst": ["policy", "plan", "standard"] },
+    { "src": "record", "rel": "responds", "dst": ["notice", "record"] },
+    { "src": "record", "rel": "attaches", "dst": ["record", "report"] },
+
+    { "src": "report", "rel": "cites", "dst": ["standard", "record", "report", "plan", "contract"] },
+    { "src": "report", "rel": "implements", "dst": ["record", "plan", "policy"] },
+    { "src": "report", "rel": "attaches", "dst": ["record"] },
+    { "src": "report", "rel": "responds", "dst": ["notice"] },
+
+    { "src": "policy", "rel": "cites", "dst": ["policy", "standard", "notice"] },
+    { "src": "policy", "rel": "implements", "dst": ["policy", "standard"] },
+    { "src": "policy", "rel": "supersedes", "dst": ["policy"] },
+    { "src": "policy", "rel": "responds", "dst": ["notice"] },
+
+    { "src": "notice", "rel": "cites", "dst": ["policy", "contract", "record", "plan", "standard", "report"] },
+    { "src": "notice", "rel": "implements", "dst": ["contract", "policy", "plan"] },
+    { "src": "notice", "rel": "responds", "dst": ["record", "notice"] },
+    { "src": "notice", "rel": "supersedes", "dst": ["notice", "policy"] }
+  ],
+  "folder_rules": [
+    { "folder": "01 合同与法务", "keywords": ["合同", "协议", "中标通知书", "法律", "分包"] },
+    { "folder": "02 工程与技术", "keywords": ["施工组织", "专项", "交底", "图纸", "技术", "方案"] },
+    { "folder": "03 质量与安全", "keywords": ["质量", "安全", "验收", "检查", "整改", "检测", "规程"] },
+    { "folder": "04 采购与物资", "keywords": ["采购", "供应商", "物资", "材料", "进场", "名录"] },
+    { "folder": "05 行政与制度", "keywords": ["制度", "考勤", "报销", "员工", "会议", "行政", "管理办法"] }
+  ]
+}

@@ -21,7 +21,7 @@
 
 - **客户端**（`scripts/perf_probe.py`）：httpx 异步压测，按 1/4/8/16 并发发请求，
   记端到端 p50/p95/p99、RPS、错误率；chat 额外记 TTFT。
-- **服务端**（`webapp/perf.py`）：每次请求一个 `StageTimer`，把
+- **服务端**（`backend/webapp/perf.py`）：每次请求一个 `StageTimer`，把
   `history / retrieve(recall, rerank, post) / generate / persist` 分段，
   随 `done.timings` 返回，同时进进程内环形缓冲，`GET /api/system/latency` 出分位表。
 
@@ -93,10 +93,10 @@ chat 比 search 更极端，因为前者的逐帧写在协程里，直接占着�
 
 | 文件 | 改动 | 为什么 |
 |---|---|---|
-| `webapp/perf.py` | 新增：StageTimer + 环形缓冲 + 最近秩分位 | 单次看分段、聚合看尾部，两件事分开 |
-| `webapp/rag.py` | `retrieve` 加三段计时，用 ContextVar 注入 | 不改调用签名，测试里的桩不会被多出来的关键字打断 |
-| `webapp/routers_chat.py` | 检索/落库进 `asyncio.to_thread`；done 带 `timings`；TTFT 记成时刻 | 把 I/O 等待让出来；TTFT 是时刻不是时长，混进占比会重复计时 |
-| `webapp/routers_ops.py` | `GET /api/system/latency`（admin） | 聚合视图，供回归对比 |
+| `backend/webapp/perf.py` | 新增：StageTimer + 环形缓冲 + 最近秩分位 | 单次看分段、聚合看尾部，两件事分开 |
+| `backend/webapp/rag.py` | `retrieve` 加三段计时，用 ContextVar 注入 | 不改调用签名，测试里的桩不会被多出来的关键字打断 |
+| `backend/webapp/routers_chat.py` | 检索/落库进 `asyncio.to_thread`；done 带 `timings`；TTFT 记成时刻 | 把 I/O 等待让出来；TTFT 是时刻不是时长，混进占比会重复计时 |
+| `backend/webapp/routers_ops.py` | `GET /api/system/latency`（admin） | 聚合视图，供回归对比 |
 | `docker-compose.showcase.yml` | webapp 加 `--workers ${WEBAPP_WORKERS:-2}` | 吞吐唯一有效的杠杆 |
 | `scripts/perf_probe.py` | 新增压测探针 | 可复现，不引 locust/k6 |
 

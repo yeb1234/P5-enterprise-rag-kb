@@ -1,0 +1,7 @@
+BOM for Gearbox Assembly
+Level  Part Number      Description              Qty  UOM  Reference
+1      GB-1000          Gearbox assembly         1    ea
+2      SH-2101          Input shaft              1    ea   S1
+2      BR-3201          Bearing 6205             2    ea   B1,B2
+2      GS-4401          Seal kit                 1    set
+Total                                          4

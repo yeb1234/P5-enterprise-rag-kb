@@ -1,7 +1,7 @@
 # 07 · 外部服务契约、实测记录与仍需补齐的清单
 
 > **不编造原则**：真实接口地址、鉴权值、请求/响应结构、配额、错误码、价格一律
-> 以实测或官方契约为准；未核实的字段保持 `__TBC__`。`eval/` 冻结对象的
+> 以实测或官方契约为准；未核实的字段保持 `__TBC__`。`evals/eval/` 冻结对象的
 > `__TBC__` / `NOT_COMPARABLE` / `real_api` 阻断口径不变、不绕过。
 >
 > **2026-11-14 状态**：P2 多模态**已接通并实测跑通**（复用现有 Discovery 网关）；
@@ -83,7 +83,7 @@ python -m parsing.vision_probe
 | 模型 / 能力版本号 | `__TBC__` |
 | 价格与计费单位 | `__TBC__` |
 
-代码落点 `parsing/strategies/ocr_api.py`：`contract()` 返回同样槽位，
+代码落点 `backend/parsing/strategies/ocr_api.py`：`contract()` 返回同样槽位，
 `_call()` 是当前唯一真实调用点，**故意抛 `StrategyUnavailable`**——
 没有凭证就写一个假成功返回，会污染解析轨迹与后续所有检索结论。
 
@@ -135,7 +135,7 @@ compose 的 `parser` 服务通过 `environment` 注入 `DISCOVERY_*` 与 `PARSIN
 
 1. 在 `.env` 填 `PARSING_OCR_*` → `available()` 变 `True`，前端三级可用性卡从「未接通」变「可用」。
 2. 按真实响应实现 `OcrApiStrategy._call()`，把文本 / 坐标 / 置信度映射成统一的 `ParseResult`。
-3. 补一份**带脱敏响应样本**的契约文档，替换本文 §3 对应的 `__TBC__` 槽位（只改本文，不回改 `eval/` 冻结对象）。
+3. 补一份**带脱敏响应样本**的契约文档，替换本文 §3 对应的 `__TBC__` 槽位（只改本文，不回改 `evals/eval/` 冻结对象）。
 4. 用真实语料跑解析轨迹，按命中率调整 `PARSING_CONFIDENCE_MIN` / `PARSING_OCR_TEXT_CHARS_MIN` / `PARSING_VISION_ESCALATION_RATIO`，把调整前后对照写进 `docs/archive/CHANGELOG.md` 新增条目。
 5. 补单测：mock 外部响应，断言 `level=ocr_api` 且 `degraded=None`；`PARSING_OFFLINE=1` 时断言零请求。
 
@@ -146,4 +146,4 @@ compose 的 `parser` 服务通过 `environment` 注入 `DISCOVERY_*` 与 `PARSIN
 - P2 的实测只覆盖**两张自造的清晰图片**，不是准确率结论；未做真实语料评测、未做压测、未测失败与限流语义。
 - 「请求结构已确定」指项目代码里写死的 OpenAI 兼容形状在本网关实测通过，不代表任意第三方网关都支持；换端点时请用 `PARSING_VISION_LOW_THINKING=0` 去掉私有的 `thinking` 字段再验证。
 - P1 没有任何凭证，全部字段 `__TBC__`；解析轨迹里出现 `ocr_api` 级别时必然伴随 `degraded` 标记，不得对外表述为「已跑通 OCR」。
-- 收费与配额数字一律不推断填写；`eval/` 冻结对象的阻断口径不受本文件影响。
+- 收费与配额数字一律不推断填写；`evals/eval/` 冻结对象的阻断口径不受本文件影响。

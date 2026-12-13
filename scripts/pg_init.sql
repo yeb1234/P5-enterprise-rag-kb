@@ -422,3 +422,37 @@ CREATE TABLE IF NOT EXISTS prompt_templates (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_prompt_templates_active
     ON prompt_templates(key) WHERE active;
+
+-- ---------- 部门权限（docs/architecture/department-permission.md） ----------
+-- 与 backend/webapp/perm/schema.py 等价：SQL 这份是给新库一次到位，
+-- Python 那份负责给已存在的库补列。两处任一改动都要同步。
+CREATE TABLE IF NOT EXISTS departments (
+    code        text PRIMARY KEY,
+    name        text NOT NULL,
+    parent_code text,
+    path        text NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE users     ADD COLUMN IF NOT EXISTS department_code text;
+ALTER TABLE users     ADD COLUMN IF NOT EXISTS display_name    text;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS department_code text;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS visibility      text NOT NULL DEFAULT 'dept';
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS sensitivity     integer NOT NULL DEFAULT 1;
+CREATE INDEX IF NOT EXISTS ix_documents_dept ON documents(department_code);
+
+-- 显式授权：subject 可以是 user / department / role，deny 永远优先
+CREATE TABLE IF NOT EXISTS acl_grants (
+    id            text PRIMARY KEY,
+    subject_type  text NOT NULL,
+    subject_id    text NOT NULL,
+    resource_type text NOT NULL DEFAULT 'document',
+    resource_id   text,
+    scope         text NOT NULL DEFAULT 'document',
+    action        text NOT NULL DEFAULT 'read',
+    effect        text NOT NULL DEFAULT 'allow',
+    reason        text NOT NULL DEFAULT '',
+    created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_acl_grant
+    ON acl_grants(subject_type, subject_id, resource_type, resource_id, action, effect);
+CREATE INDEX IF NOT EXISTS ix_acl_subject ON acl_grants(subject_type, subject_id);

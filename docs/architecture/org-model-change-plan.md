@@ -1,8 +1,8 @@
 # 需求变更调整方案：多租户架构 → 多用户多部门
 
 > 编制：2026-11-13 ｜ 适用：`P5企业级知识库项目`（A/B 档开发框架骨架 + 工程实现版）
-> **性质**：设计评审与改造方案。本次**未修改任何项目源码、未执行迁移、未改动 `eval/` 冻结对象与 demo 的 `run_id`**，仅新增本方案文档。
-> 事实源：`docs/archive/CHANGELOG.md` §6、`report/assessment/enterprise-readiness.md`、`docs/architecture/permission-model.md`、`report/assessment/kb-capability-checklist.md`、`backend/app/**`、`webapp/**`，以及全栈架构交付专家团八位成员的独立产出与主理人裁决 C1–C35。
+> **性质**：设计评审与改造方案。本次**未修改任何项目源码、未执行迁移、未改动 `evals/eval/` 冻结对象与 demo 的 `run_id`**，仅新增本方案文档。
+> 事实源：`docs/archive/CHANGELOG.md` §6、`docs/reports/assessment/enterprise-readiness.md`、`docs/architecture/permission-model.md`、`docs/reports/assessment/kb-capability-checklist.md`、`backend/app/**`、`backend/webapp/**`，以及全栈架构交付专家团八位成员的独立产出与主理人裁决 C1–C35。
 > 三态纪律：全文严格区分「**已实现 / 只设计 / 未做**」，不把设计说成落地、不把演示替身说成生产实现。
 
 ---
@@ -14,21 +14,21 @@
 | 项 | 结果 |
 |---|---|
 | Git | 分支 `demo/v1`，HEAD `3005197`；上轮两处改动已入库：`e18709b`（改进日志 + `v=11` 静态资源对齐 + README 索引）、`3005197`（复核记录）。开工前 `git status` 干净 |
-| 全套回归（上轮实跑，本轮复核命令仍有效） | `pytest webapp/tests` 51/51、`webapp/selftest.py` 33/33 `DEMO_READY`、`demo/selftest.py` 16/16（`run_id=RUN-095a2a4a40c6` 未变）、`backend pytest` 16/16、`eval` 14 OK、`evalbench` 16 OK、`node --check` ×3 全过 |
-| 冻结边界 | `git diff main..HEAD -- eval/` 为空；`git grep -E 'sk-[A-Za-z0-9]{20,}'` 零命中；`eval/`、`demo/` 全目录 `tenant\|租户` 零命中 |
+| 全套回归（上轮实跑，本轮复核命令仍有效） | `pytest backend/webapp/tests` 51/51、`backend/webapp/selftest.py` 33/33 `DEMO_READY`、`delivery/demo/selftest.py` 16/16（`run_id=RUN-095a2a4a40c6` 未变）、`backend pytest` 16/16、`eval` 14 OK、`evalbench` 16 OK、`node --check` ×3 全过 |
+| 冻结边界 | `git diff main..HEAD -- eval/` 为空；`git grep -E 'sk-[A-Za-z0-9]{20,}'` 零命中；`evals/eval/`、`demo/` 全目录 `tenant\|租户` 零命中 |
 | 运行环境 | 本轮复查 8765 端口无响应，演示服务进程已退出，属**运行状态**而非代码缺陷，可随时用 `python -m uvicorn webapp.main:app --port 8765` 拉起 |
 | 残留底数 | 当前仓库执行 `git grep -n -i -E 'tenant|multi.?tenant|租户|多租户'` 命中 **615 行**（口径见 §5.11） |
 
-**本轮追加的离线复核（用户提示「上次大模型跑完流量了」，全程未触发任何真实模型调用）**：`pytest webapp/tests` **51 passed**、`backend pytest` **16 passed**、`eval` unittest **14 OK**、`evalbench` unittest **16 OK**、`demo/selftest.py` **16/16**（`run_id=RUN-095a2a4a40c6` 未变）、`webapp/selftest.py` **33/33 `DEMO_READY`**——最后一项以 `WEBAPP_DB_PATH` 指向隔离临时库、三个 provider 环境变量强制 `offline` / `off` 拉起临时 8765 服务补跑，跑完按字节还原原有 `webapp/out/selftest_report.json`、停服并清理临时库，因此**原报告仍是真实外部模型配置下的事实源**；`git diff --exit-code -- eval/ demo/` 返回 0（冻结区零改动）；复核时 `git status` 三项未提交（`MEMORY.md` 修改、`2026-11-13.md` 与本方案新增），本轮已一并入库；8765 端口仍无响应，属服务进程未拉起，非代码缺陷（`python -m uvicorn webapp.main:app --port 8765` 可拉起）。本轮据实查结果修正方案内 4 处事实偏差（详见 §10.2），并把 i18n 生成链、Q-NEW3/4、R-NEW1 全部收口为不留待确认的口径。
+**本轮追加的离线复核（用户提示「上次大模型跑完流量了」，全程未触发任何真实模型调用）**：`pytest backend/webapp/tests` **51 passed**、`backend pytest` **16 passed**、`eval` unittest **14 OK**、`evalbench` unittest **16 OK**、`delivery/demo/selftest.py` **16/16**（`run_id=RUN-095a2a4a40c6` 未变）、`backend/webapp/selftest.py` **33/33 `DEMO_READY`**——最后一项以 `WEBAPP_DB_PATH` 指向隔离临时库、三个 provider 环境变量强制 `offline` / `off` 拉起临时 8765 服务补跑，跑完按字节还原原有 `backend/webapp/out/selftest_report.json`、停服并清理临时库，因此**原报告仍是真实外部模型配置下的事实源**；`git diff --exit-code -- eval/ demo/` 返回 0（冻结区零改动）；复核时 `git status` 三项未提交（`MEMORY.md` 修改、`2026-11-13.md` 与本方案新增），本轮已一并入库；8765 端口仍无响应，属服务进程未拉起，非代码缺陷（`python -m uvicorn webapp.main:app --port 8765` 可拉起）。本轮据实查结果修正方案内 4 处事实偏差（详见 §10.2），并把 i18n 生成链、Q-NEW3/4、R-NEW1 全部收口为不留待确认的口径。
 
 ### 0.2 尚未完成事项清单（三份事实源）
 
 | 来源 | 未完成事项 |
 |---|---|
-| `docs/archive/CHANGELOG.md` §6 **待补充 5 项** | 正式发布版本号 / 发版说明 / 变更人；首日各改进项精确时刻；真实供应商计费单价与账单校准；质量基线冻结与阈值（`eval/` 仍 `comparable=false` / `NOT_COMPARABLE`，`real_api` 被契约门禁阻断）；视觉对比度的屏幕阅读器实测 |
+| `docs/archive/CHANGELOG.md` §6 **待补充 5 项** | 正式发布版本号 / 发版说明 / 变更人；首日各改进项精确时刻；真实供应商计费单价与账单校准；质量基线冻结与阈值（`evals/eval/` 仍 `comparable=false` / `NOT_COMPARABLE`，`real_api` 被契约门禁阻断）；视觉对比度的屏幕阅读器实测 |
 | `docs/archive/CHANGELOG.md` §6 **已确认未落地 4 项** | 多租户行级隔离与部门树 / 逐段落 ACL；全局并发闸、压测、容灾演练、监控告警、灰度回滚；内容安全 PII 脱敏、SSO/OIDC、审计留存合规；逐句 grounding 高亮、Milvus 真实向量库 |
-| `report/assessment/enterprise-readiness.md` §3/§4/§5 | webapp 切片未做部门树、跨租户 expr 过滤、审计留存合规与脱敏检索；限流为进程内滑动窗口、单实例有效；预算只拦离线评估运行；token 与单价为演示估算 |
-| `report/assessment/kb-capability-checklist.md` §4.3 / Top10 | 20+ 条越权用例集（E8）、RAGAS/MRR/NDCG 与质量基线（E4）、评测 CI 闸门（E5）、trace→span（E7）、按组织配额与全局并发闸（F1）、缓存 key 带身份与配置快照（F2）、监控告警 SLO（G2）、容量压测与灰度回滚（G6）、逐段落 ACL 开关、SSO/SCIM |
+| `docs/reports/assessment/enterprise-readiness.md` §3/§4/§5 | webapp 切片未做部门树、跨租户 expr 过滤、审计留存合规与脱敏检索；限流为进程内滑动窗口、单实例有效；预算只拦离线评估运行；token 与单价为演示估算 |
+| `docs/reports/assessment/kb-capability-checklist.md` §4.3 / Top10 | 20+ 条越权用例集（E8）、RAGAS/MRR/NDCG 与质量基线（E4）、评测 CI 闸门（E5）、trace→span（E7）、按组织配额与全局并发闸（F1）、缓存 key 带身份与配置快照（F2）、监控告警 SLO（G2）、容量压测与灰度回滚（G6）、逐段落 ACL 开关、SSO/SCIM |
 
 ### 0.3 按新口径重新归类（本次变更的影响）
 
@@ -54,13 +54,13 @@
 `backend/` 生产骨架里**已经实现**完整的多用户多部门模型：
 
 - `Department` 部门树（`parent_id` 自关联 + 物化路径 `path` + `level`）、`User.department_id`、`ACLGrant`（`subject_type = user|department|role`，`scope = kb|document|chunk`）、五角色、敏感度偏序、`Visibility`、`decide()` 里的「同部门 / 部门子树 / owner」判定、`/api/v1/users/departments` 接口、HQ/RD/MK 三个种子部门。
-- 真正「未建部门树」的是 **`webapp/` 演示切片**（单租户 `default` + `admin/user` 两级 + owner 过滤）。
+- 真正「未建部门树」的是 **`backend/webapp/` 演示切片**（单租户 `default` + `admin/user` 两级 + owner 过滤）。
 
-**所以本次不是「从零做多用户多部门」，而是三件事**：删一层 tenant → 把五个维度词改挂 department → 把 backend 已有能力下沉到演示切片讲通并测住。影响面：`tenant_id` 在 `backend/` 的 py 文件出现 490 次 / 49 文件（`tenant_id` 字面量精确口径），`tenant` 词根全口径约 595 行 / 71 文件，`webapp/` 仅 3 处字面量（按 `tenant` 维度键口径为 38 处 / 11 文件）。
+**所以本次不是「从零做多用户多部门」，而是三件事**：删一层 tenant → 把五个维度词改挂 department → 把 backend 已有能力下沉到演示切片讲通并测住。影响面：`tenant_id` 在 `backend/` 的 py 文件出现 490 次 / 49 文件（`tenant_id` 字面量精确口径），`tenant` 词根全口径约 595 行 / 71 文件，`backend/webapp/` 仅 3 处字面量（按 `tenant` 维度键口径为 38 处 / 11 文件）。
 
 ### 1.3 成功标准（可度量）
 
-单组织单库下，任一用户的可见范围可完全由「部门 / 子树 / 角色 / owner / 显式授权」判定并**在检索前生效**；A13 七条断言全绿；20+ 条部门口径越权用例 100% 拦截；六条回归命令全绿；`eval/` 冻结对象与 demo `run_id` 逐字节不变；四份事实源无一处把已移除能力标为「已实现」。
+单组织单库下，任一用户的可见范围可完全由「部门 / 子树 / 角色 / owner / 显式授权」判定并**在检索前生效**；A13 七条断言全绿；20+ 条部门口径越权用例 100% 拦截；六条回归命令全绿；`evals/eval/` 冻结对象与 demo `run_id` 逐字节不变；四份事实源无一处把已移除能力标为「已实现」。
 
 ### 1.4 仍需用户拍板的业务事实（方案已给默认假设，不构成停工前置）
 
@@ -87,7 +87,7 @@
 
 ### 2.2 MVP（Must）
 
-S1/S2/S4；tenant 整体移除与角色 / 枚举合并；五条硬约束重定义；限流 / 用量 / 缓存 / 对象 key 维度改造；webapp 补齐最小可演示能力；部门口径越权用例集（20+）；**四份事实源标注纠偏**；六条回归命令全绿；`eval/` 与 demo `run_id` 不变。
+S1/S2/S4；tenant 整体移除与角色 / 枚举合并；五条硬约束重定义；限流 / 用量 / 缓存 / 对象 key 维度改造；webapp 补齐最小可演示能力；部门口径越权用例集（20+）；**四份事实源标注纠偏**；六条回归命令全绿；`evals/eval/` 与 demo `run_id` 不变。
 
 ### 2.3 本期明确不做（Won't）
 
@@ -96,7 +96,7 @@ S1/S2/S4；tenant 整体移除与角色 / 枚举合并；五条硬约束重定�
 ### 2.4 分层补齐裁决（C5）
 
 - `backend/` 承担**完整部门 ACL**（本已实现，去 tenant 后成为唯一边界）。
-- `webapp/` 演示切片**必须补齐最小可演示能力**：users 带 `department_id`、部门树（至少两层）、登录用户归属部门、文档 / 会话按部门过滤、`admin` 全组织可见、侧栏「部门与成员」视图。
+- `backend/webapp/` 演示切片**必须补齐最小可演示能力**：users 带 `department_id`、部门树（至少两层）、登录用户归属部门、文档 / 会话按部门过滤、`admin` 全组织可见、侧栏「部门与成员」视图。
 - **不要求** webapp 实现完整 `ACLGrant` / 子树 / 逐段落（这些留在 backend，文档明确标「只设计」）。理由：工程实现版讲不出部门场景则变更不可验证；但 SQLite + 进程内队列是替身，不宜承担完整 ACL。
 
 ---
@@ -260,7 +260,7 @@ flowchart TB
 - `/auth/login` 删 `tenant_slug`，按 email 全局唯一查 User；`/auth/me` 删 `tenant_name` 增 `department_path`；bootstrap 删 Tenant 建表与响应 `tenant`，三用户 role 改 `admin`/`dept_user`/`viewer`；刷新轮换、cookie `kb_refresh` 完全不动。
 - 其余端点统一删响应体 `tenant_id`，新增可选 `department_id` / `include_subtree` / `visibility` 查询参数；`record(tenant_id=...)` → `department_id` **事件快照**；`TenantRepository` → `ScopedRepository`；stats 删 tenant 参数（`by_department()` 已有可复用）。
 - **保持不动**：`/api/v1` 前缀与既有 12 个路由模块路径、`/auth/*` 五端点、SSE 事件结构 `type/seq/batch_id/file/ts`、`ERROR_CODES` 全表（部门移动冲突复用 409、树深 / path 越界复用 422，**不新增码**）、幂等键结构（只去 tenant 段）。
-- **C22-3 四处同步（缺一即坏）**：`webapp/observability.py:252 CONFIG_KEYS`、`webapp/db.py:325 defaults`、`webapp/routers_chat.py:129`、`webapp/routers_evaltest.py:72` 的 `cfg.get("tenant","default")` 同时改为 `department`，否则 `set_config()` 白名单拒绝或旧键读不到。这四处与冻结的 `config_snapshot_hash` 是**两条独立链路**，改名不触碰任何 `run_id`。
+- **C22-3 四处同步（缺一即坏）**：`backend/webapp/observability.py:252 CONFIG_KEYS`、`backend/webapp/db.py:325 defaults`、`backend/webapp/routers_chat.py:129`、`backend/webapp/routers_evaltest.py:72` 的 `cfg.get("tenant","default")` 同时改为 `department`，否则 `set_config()` 白名单拒绝或旧键读不到。这四处与冻结的 `config_snapshot_hash` 是**两条独立链路**，改名不触碰任何 `run_id`。
 
 ### 5.7 异步任务与 key 分治（C2 落地范例）
 
@@ -275,12 +275,12 @@ flowchart TB
 
 ### 5.8 webapp 演示切片（C5 / C31）
 
-- **C33 的真实约束（主理人实查 `webapp/selftest.py:369-377`、`webapp/static/app.js:146-163`）**：C33 冻结的是 **10 个具名 view**（`home/chat/docs/search/tasks/eval/admin/audit/settings/system`）与 **6 个具名 loader**（`Overview/Tasks/Eval/Audit/Settings/System`），断言 `nav_ok==10 and loaders_ok==6`，是**存在性检查**而非总数检查。`index.html` 实际有 **11 个 `data-view`**（第 11 个 `evaltest` 不在 C33 清单内），`VIEW_META` 11 键、`LOADERS` 9 键、`ADMIN_VIEWS` 3 个（`admin`/`audit`/`settings`）。因此**新增第 12 个 `data-view="departments"` 不会让 C33 失败**，只要不删改那 10 个 view 名与 6 个 loader 名；**不需要修改断言数字**（文件中不存在 `expected` 变量）。项目记忆里的「10 视图 / 6 个 loadXxx」应理解为 C33 的冻结清单，而非侧栏总数。
+- **C33 的真实约束（主理人实查 `backend/webapp/selftest.py:369-377`、`backend/webapp/static/app.js:146-163`）**：C33 冻结的是 **10 个具名 view**（`home/chat/docs/search/tasks/eval/admin/audit/settings/system`）与 **6 个具名 loader**（`Overview/Tasks/Eval/Audit/Settings/System`），断言 `nav_ok==10 and loaders_ok==6`，是**存在性检查**而非总数检查。`index.html` 实际有 **11 个 `data-view`**（第 11 个 `evaltest` 不在 C33 清单内），`VIEW_META` 11 键、`LOADERS` 9 键、`ADMIN_VIEWS` 3 个（`admin`/`audit`/`settings`）。因此**新增第 12 个 `data-view="departments"` 不会让 C33 失败**，只要不删改那 10 个 view 名与 6 个 loader 名；**不需要修改断言数字**（文件中不存在 `expected` 变量）。项目记忆里的「10 视图 / 6 个 loadXxx」应理解为 C33 的冻结清单，而非侧栏总数。
 - `view-departments` 挂「系统」组、**全部登录用户可见**；内容分级：普通用户只读「我的部门」卡与部门筛选，不显示成员名单 / 转岗 / 停用等管理控件；`admin` 可见完整部门树、成员列表与转岗。不破坏「写接口仅 admin」约定。
 - C31-2「挂 admin 专属第三组、普通用户不可见」**已由 C35-10 作废**，此处只保留裁决留痕，不是实施口径；唯一实施口径是本节首条 `view-departments` 描述。
 - `view-departments` 的两个下拉**分置、不合并**（Q-NEW4 收口）：`visibility` 是写库用的数据枚举（`dept` / `organization`），`department_id` 是查询筛选条件，合并会让「数据取值」与「筛选目标」共用同一控件，既容易误提交也违背 §5.4 对目标入参的约束。
 - 检索侧：不改 hybrid 机制、不改 `effective_embedding()` 的 `cache_key`；在 `_load_ready_chunks()` 之后、embedding 计算与词法门禁之前按登录用户部门裁剪候选（先过滤后算 / 后写）；改 `rag.py:286` 的 `search_debug()` 说明字符串。
-- **i18n 字典是手写文件、无生成器（主理人离线复核实查修正，见 §10.2）**：`webapp/static/i18n.js` 共 944 行，结构为 `(function(){ 'use strict'; var EN = { '中文原文': 'English', ... }; ... })()`，中文原文即 key；全仓 `gen_dict.py` / `KB_DICT` / `md5` **零命中**，不存在「由生成器从 `index.html` + `app.js` 抽取」这条链路。成员产出中的机械四步（改中文源 → `python gen_dict.py` → 新 md5 → 升版本）**作废**，改为等效手工同步四步：① 改 `index.html` / `app.js` 里的中文原文；② 同步把 `i18n.js` 的 `EN` 字典中**成对的中文 key 与英文值**一起改写或新增，并删掉旧 key（不能只改其中一侧）；③ `node --check webapp/static/i18n.js` 校验语法，且切回中文必须逐字回到新原文；④ `index.html` 四处 `?v=11` 统一升 `?v=12`。硬约束保留并强化：**禁止只改 `i18n.js` 的英文显示值而留下旧中文 key**（切回中文会跳回旧文案）；「租户」「成本与租户」「按项目 / 租户 / 调用类型 / 模型聚合」等 5 处本身就是 key 的一部分，必须随原文一起改。无 value 的 `<option>` 仍先固化中文原文到 value（不改提交值）。本方案不引入生成器。
+- **i18n 字典是手写文件、无生成器（主理人离线复核实查修正，见 §10.2）**：`backend/webapp/static/i18n.js` 共 944 行，结构为 `(function(){ 'use strict'; var EN = { '中文原文': 'English', ... }; ... })()`，中文原文即 key；全仓 `gen_dict.py` / `KB_DICT` / `md5` **零命中**，不存在「由生成器从 `index.html` + `app.js` 抽取」这条链路。成员产出中的机械四步（改中文源 → `python gen_dict.py` → 新 md5 → 升版本）**作废**，改为等效手工同步四步：① 改 `index.html` / `app.js` 里的中文原文；② 同步把 `i18n.js` 的 `EN` 字典中**成对的中文 key 与英文值**一起改写或新增，并删掉旧 key（不能只改其中一侧）；③ `node --check webapp/static/i18n.js` 校验语法，且切回中文必须逐字回到新原文；④ `index.html` 四处 `?v=11` 统一升 `?v=12`。硬约束保留并强化：**禁止只改 `i18n.js` 的英文显示值而留下旧中文 key**（切回中文会跳回旧文案）；「租户」「成本与租户」「按项目 / 租户 / 调用类型 / 模型聚合」等 5 处本身就是 key 的一部分，必须随原文一起改。无 value 的 `<option>` 仍先固化中文原文到 value（不改提交值）。本方案不引入生成器。
 - 静态资源版本：`index.html` 四处 `?v=11`（`theme.js` / `i18n.js` / `style.css` / `app.js`）**统一升 `?v=12`**；三份 localStorage、6 主题色 × 明暗正交、`theme.js` 在 `<head>` 同步执行、`kb-boot` 防闪烁、`SKIP_SELECTORS` 全部不变。
 - 三态标注：webapp 的 `ACLGrant` / `path` 子树 / 逐段落 ACL / Milvus expr 双重过滤 / `decide()` 唯一权威一律标「**只设计**」，避免把演示替身说成生产实现。
 
@@ -293,19 +293,19 @@ flowchart TB
 | ③ 口径混写 | `enterprise-readiness.md` §3.1 与 checklist F1/§4.2 把「演示切片四维限流」与「生产骨架架构预留」混写，一并校准 |
 | ④ 注释 / 字面量级失真 | `milvus_client.py:1-4` docstring、`permission.py:89` docstring、`docs/architecture/permission-model.md:75` 与 `docs/architecture/agent-extension.md` 的 `allowed_roles: ["tenant_admin"]` → `admin` |
 | ⑤ 因果错误 | `permission-model.md` §5 改写为「单组织应用层部门逻辑隔离」并**明写隔离强度下降的正确因果**（见 §3.3 引文），不得只换词；R-NEW1 以 **C26-1 / §3.3 为准**，不采用「从跨组织硬隔离 → 单组织应用层逻辑隔离」这一已被证伪的因果（partition key 本就只是查询路由） |
-| ⑥ 演示话术 | 登录页 hero 区与 `view-system`「系统设置与边界」页（`index.html` 实查「关于 / about」零命中，**webapp 没有独立关于页**，Q-NEW3 收口为这三处）、`webapp/README.md` 账号表、`docs/demo/*`、`routers_evaltest.py` 规则集：统一「单组织 + 部门树逻辑隔离」，不再出现「单租户 default」「多租户隔离」；`CHANGELOG.md` 历史条目**不回改**，只在 §7 新增一条修订记录 |
+| ⑥ 演示话术 | 登录页 hero 区与 `view-system`「系统设置与边界」页（`index.html` 实查「关于 / about」零命中，**webapp 没有独立关于页**，Q-NEW3 收口为这三处）、`backend/webapp/README.md` 账号表、`docs/demo/*`、`routers_evaltest.py` 规则集：统一「单组织 + 部门树逻辑隔离」，不再出现「单租户 default」「多租户隔离」；`CHANGELOG.md` 历史条目**不回改**，只在 §7 新增一条修订记录 |
 
 ### 5.10 绝对不动清单
 
-`eval/` 目录 14 个版本化对象（`eval/config/objects/*.json` + `registry.json`）；`__TBC__` 字面量及周边文字（含 `docs/quality/evaluation-plan.md` 第 706 行 `EMBEDDING_SERVICE_ACCESS__TBC`、第 733 行 `EMBEDDING_CACHE__TBC`）；`NOT_COMPARABLE` / `comparable=false` / `real_api` 阻断口径；`demo/` 的 `run_id=RUN-095a2a4a40c6`、`config_snapshot`、`demo/selftest.py` 16/16；`evalbench/` 全部（实查零 tenant 命中、不 import backend，**无需适配层**）；`0001_initial.py` 基线；刷新令牌轮换语义；SSE 事件结构；`ERROR_CODES`；`FINE_GRAINED_ACL_ENABLED=False` 与 `ACLScope` 预留；`Sensitivity` 敏感度偏序；DeepSeek 超时 60s / 模型层无重试 / **两层降级链路**（安全层规则拦截 + provider 级抽取式降级，详见 §7.3）。
+`evals/eval/` 目录 14 个版本化对象（`evals/eval/config/objects/*.json` + `registry.json`）；`__TBC__` 字面量及周边文字（含 `docs/quality/evaluation-plan.md` 第 706 行 `EMBEDDING_SERVICE_ACCESS__TBC`、第 733 行 `EMBEDDING_CACHE__TBC`）；`NOT_COMPARABLE` / `comparable=false` / `real_api` 阻断口径；`demo/` 的 `run_id=RUN-095a2a4a40c6`、`config_snapshot`、`delivery/demo/selftest.py` 16/16；`evals/evalbench/` 全部（实查零 tenant 命中、不 import backend，**无需适配层**）；`0001_initial.py` 基线；刷新令牌轮换语义；SSE 事件结构；`ERROR_CODES`；`FINE_GRAINED_ACL_ENABLED=False` 与 `ACLScope` 预留；`Sensitivity` 敏感度偏序；DeepSeek 超时 60s / 模型层无重试 / **两层降级链路**（安全层规则拦截 + provider 级抽取式降级，详见 §7.3）。
 
 ### 5.11 残留清零与处置顺序（A6）
 
 **五组 `git grep`（均在仓库根执行，逐字取自架构师原文）**：底数（词根全口径）、标识符与字段（`\btenant_id\b|TenantMixin|TenantRepository|tenant_key|object_key\(|is_partition_key`）、枚举与角色值（`platform_admin|tenant_admin|Visibility\.TENANT|...`）、key / 命名空间 / 配置名、文档与展示层文案。词根兜底组**必跑**（`document.py:250` 的 `visibility="tenant"` 与 i18n 纯文案只有它能抓到）。
 
-**排除区**：基线 = `eval/`、`demo/`、`evalbench/`、`eval/config/` + `docs/quality/evaluation-plan.md` 含 `__TBC__` 的第 706/733 行；**主理人补充排除区**（单列标注，非架构师原文）= `evalbench/runs|cache|out`、`docs/demo/`、`node_modules/`。
+**排除区**：基线 = `evals/eval/`、`demo/`、`evals/evalbench/`、`evals/eval/config/` + `docs/quality/evaluation-plan.md` 含 `__TBC__` 的第 706/733 行；**主理人补充排除区**（单列标注，非架构师原文）= `evals/evalbench/runs|cache|out`、`docs/demo/`、`node_modules/`。
 
-**13 步自底向上**：① 跑 `git diff --exit-code -- eval/ demo/` 留基线 → ② `core/constants.py` → ③ `models/*` + `schemas/*` → ④ `db/base.py` + `repository.py` → ⑤ `services/permission.py` → ⑥ `deps.py`/`security.py`/`middleware/*`/`config.py` → ⑦ `integrations/*`（含重建 collection）→ ⑧ `services/*` 其余 / `tasks/*` / `agent/*` → ⑨ `api/v1/*`（含新增 departments 与注册）→ ⑩ `0002` → ⑪ `webapp/` 全链路 → ⑫ `docs/*` → ⑬ 测试重写与计数冻结。
+**13 步自底向上**：① 跑 `git diff --exit-code -- eval/ demo/` 留基线 → ② `core/constants.py` → ③ `models/*` + `schemas/*` → ④ `db/base.py` + `repository.py` → ⑤ `services/permission.py` → ⑥ `deps.py`/`security.py`/`middleware/*`/`config.py` → ⑦ `integrations/*`（含重建 collection）→ ⑧ `services/*` 其余 / `tasks/*` / `agent/*` → ⑨ `api/v1/*`（含新增 departments 与注册）→ ⑩ `0002` → ⑪ `backend/webapp/` 全链路 → ⑫ `docs/*` → ⑬ 测试重写与计数冻结。
 
 **三个底数口径并存、不混用**：主理人实跑 615 行（当前仓库词根口径）、后端实跑 523 行（词根限定 `-- backend webapp docs`）/ 433 行（高危符号）、架构师分组估算 ~595 行 / 71 文件；另主理人 `tenant_id` 字面量精确口径 490 处 / 49 文件。**禁止 `sed` 全局机械替换**（C2/D5）。
 
@@ -382,10 +382,10 @@ flowchart TB
 | 安全层规则拦截 | `INJECTION_PATTERNS` 命中、问题为空、候选集被权限过滤为空 | `agent/orchestrator.py:36/91/93-94/128`；`state.blocked → NodeRegistry.run() break` | 返回带 `block_reason` 的拒答，**全程不调用模型**；PII 复述在 `verify_node` 做 `[已脱敏]` | 编排层、审计 `result="blocked"` |
 | provider 级抽取式降级 | `DEEPSEEK_API_KEY` 为空且 `LLM_FALLBACK_TO_EXTRACTIVE=True`（`config.py:65/:70`） | `integrations/llm.py:89` `ExtractiveFallbackLLM`（`model_name="extractive-fallback"`），由 `get_llm_client()`（`:108/:113-114`）注入 | **只列召回片段、不编造生成内容**，输出「未配置 LLM 密钥，当前为抽取式降级回答」 | 生成层、`usage_events` 仍按 department 事件快照 |
 
-两者职责不同、互不替代：前者是**安全门禁**（拦住不该进模型的输入），后者是**可用性兜底**（模型不可用时仍给可核查的检索片段）。`llm.py:63/:74` 只有 `resp.raise_for_status()`，模型层**没有重试**；`webapp/providers.py` 的 429 分类（`rate_limit_exceeded` 退避 / `quota_exceeded` 不重试）属演示切片侧，**本次都不改**（C22-1）。
+两者职责不同、互不替代：前者是**安全门禁**（拦住不该进模型的输入），后者是**可用性兜底**（模型不可用时仍给可核查的检索片段）。`llm.py:63/:74` 只有 `resp.raise_for_status()`，模型层**没有重试**；`backend/webapp/providers.py` 的 429 分类（`rate_limit_exceeded` 退避 / `quota_exceeded` 不重试）属演示切片侧，**本次都不改**（C22-1）。
 
 
-密钥仍只进 `.env`（已 gitignore）；webapp provider 开关一律 `WEBAPP_` 前缀 —— 因为 backend 的 `EMBEDDING_PROVIDER` 枚举是 `stub|openai_compatible`，与 webapp 的 `offline|local|external` 互斥，共用扁平命名会让 backend 启动校验失败。改 `.env` 键名必须同步 `webapp/tests/conftest.py`（强制离线）与 `webapp/live_smoke.py`。
+密钥仍只进 `.env`（已 gitignore）；webapp provider 开关一律 `WEBAPP_` 前缀 —— 因为 backend 的 `EMBEDDING_PROVIDER` 枚举是 `stub|openai_compatible`，与 webapp 的 `offline|local|external` 互斥，共用扁平命名会让 backend 启动校验失败。改 `.env` 键名必须同步 `backend/webapp/tests/conftest.py`（强制离线）与 `backend/webapp/live_smoke.py`。
 
 ---
 
@@ -395,16 +395,16 @@ flowchart TB
 
 | # | 验收项 | 判定要点 | 命令 |
 |---|---|---|---|
-| A1 | 部门成员只看本部门 | 他部门文档负例返回集为空且 `decide()` deny；「不查而非隐藏」；身份不可伪造 | `pytest backend/tests -q`、`pytest webapp/tests -q` |
+| A1 | 部门成员只看本部门 | 他部门文档负例返回集为空且 `decide()` deny；「不查而非隐藏」；身份不可伪造 | `pytest backend/tests -q`、`pytest backend/webapp/tests -q` |
 | A2 | 部门管理员管子树 | `path` 前缀 allow、兄弟部门 deny、显式 deny 优先 | 同上 |
 | A3 | 跨部门显式授权 | document 级 allow 仅该文档；deny 优先 | 新增 `ACLGrant` 用例（Should） |
-| A4 | 管理员全组织可见 | 4 角色矩阵单测与 Visibility 两值**拆开测**；无 tenant-mismatch；非 admin 写接口 403 | `webapp/selftest.py` |
+| A4 | 管理员全组织可见 | 4 角色矩阵单测与 Visibility 两值**拆开测**；无 tenant-mismatch；非 admin 写接口 403 | `backend/webapp/selftest.py` |
 | A5 | 红线③部门口径 | expr 首条件为部门候选集 + `is_deleted`，`filter_candidates` 二次校验仍在，「过滤→重排→模型」顺序不变 | 双重过滤对拍 |
 | A6 | tenant 残留清零 | §5.11 五组检索式（排除区外）**全部 0 命中**；含 `milvus_client.py:1-4` docstring、`permission.py:89`、i18n 5 处 | `git grep` |
-| A7 | 维度改写 | 四维 `user\|department\|endpoint\|model` + 响应头枚举；`usage_events.department` 映射正确；**不断言 429 按部门隔离生效**；转岗后历史记录不回溯、旧授权快照缓存不命中 | `pytest webapp/tests -q`、`demo/selftest.py` |
+| A7 | 维度改写 | 四维 `user\|department\|endpoint\|model` + 响应头枚举；`usage_events.department` 映射正确；**不断言 429 按部门隔离生效**；转岗后历史记录不回溯、旧授权快照缓存不命中 | `pytest backend/webapp/tests -q`、`delivery/demo/selftest.py` |
 | A8 | 文档口径 | §4.4 六类失真全部修正；CHANGELOG 历史未回改、§7 有修订记录 | 逐条核对 |
-| A9 | 冻结边界 | `eval/` 与 `demo/` **零改动** | `git diff --exit-code -- eval/ demo/`；`eval/tests` 14 OK、`evalbench/tests` 16 OK |
-| A10 | demo 不变 | 16/16 且 `run_id=RUN-095a2a4a40c6` 与 7 字段逐字段一致（`demo/selftest.py:158` 的 `config_hash`、`:221` 的 `config_snapshot_hash`、`:225` 六步一致断言已内置，**无需新增校验脚本**） | `python demo/selftest.py` |
+| A9 | 冻结边界 | `evals/eval/` 与 `demo/` **零改动** | `git diff --exit-code -- eval/ demo/`；`evals/eval/tests` 14 OK、`evals/evalbench/tests` 16 OK |
+| A10 | demo 不变 | 16/16 且 `run_id=RUN-095a2a4a40c6` 与 7 字段逐字段一致（`delivery/demo/selftest.py:158` 的 `config_hash`、`:221` 的 `config_snapshot_hash`、`:225` 六步一致断言已内置，**无需新增校验脚本**） | `python delivery/demo/selftest.py` |
 | A11 | 前端与密钥 | 3 个 JS 语法通过；无密钥入库 | `node --check` ×3、`git grep -E 'sk-[A-Za-z0-9]{20,}'` |
 | A12 | 新基线冻结 | 新增 / 改写用例计数写入 CHANGELOG | 全绿后记录 |
 | **A13** | **列表集合 ↔ 检索召回集合一致性对拍（第一验收项，7 条断言）** | 见 §8.2 | `pytest backend/tests -q` |
@@ -442,8 +442,8 @@ Given 同一用户、同批 12 篇文档（本部门 2 / 兄弟部门 2 / 子部
 ### 8.4 基线与三分区回归
 
 - **可变基线**：webapp 51 项 pytest、33 项 selftest、backend 16 项 pytest（因扩充越权用例，计数纳入可变区）、eval 14、evalbench 16。判定为「命令全绿 + 新计数单独冻结写入 CHANGELOG」，**不得要求仍等于 51/33/16**。
-- **不可变基线**：demo 16/16、`run_id=RUN-095a2a4a40c6`、`config_snapshot`、`eval/` 冻结对象零字节改动。
-- **回归三分区**（架构师逐字原文口径）：不可变区 I1–I3（`git diff --exit-code -- eval/ demo/` + `python demo/selftest.py` + 14/16 OK）/ 可变区 M1–M7（webapp pytest、selftest、backend pytest、新计数冻结 + 三项 0 命中判定）/ 新增回归 N1–N10（A13 七断言、30 条用例、缓存串部门、任务跨部门、部门移动、A6 变异测试等）。顺序 I → M → N → 残留清零 → 新计数冻结 → Go/No-Go。
+- **不可变基线**：demo 16/16、`run_id=RUN-095a2a4a40c6`、`config_snapshot`、`evals/eval/` 冻结对象零字节改动。
+- **回归三分区**（架构师逐字原文口径）：不可变区 I1–I3（`git diff --exit-code -- eval/ demo/` + `python delivery/demo/selftest.py` + 14/16 OK）/ 可变区 M1–M7（webapp pytest、selftest、backend pytest、新计数冻结 + 三项 0 命中判定）/ 新增回归 N1–N10（A13 七断言、30 条用例、缓存串部门、任务跨部门、部门移动、A6 变异测试等）。顺序 I → M → N → 残留清零 → 新计数冻结 → Go/No-Go。
 - **不设 QPS / P95 / 准确率 / 幻觉率达标率**（`comparable=false`、阈值全 null、U16/U17/U21 Won't），报告不出现编造的延迟数字；不新增独立校验脚本，用例写入既有 `backend/tests/test_permission.py`。
 
 ### 8.5 六个一票否决项与缺陷分级
@@ -451,7 +451,7 @@ Given 同一用户、同批 12 篇文档（本部门 2 / 兄弟部门 2 / 子部
 | # | 一票否决 | 判定 |
 |---|---|---|
 | 1 | A13 任一断言未通过 | A13 报告非 7/7 全绿即 No-Go |
-| 2 | `eval/` / `demo/` 非零 diff | `git diff --exit-code` 非 0 即 No-Go |
+| 2 | `evals/eval/` / `demo/` 非零 diff | `git diff --exit-code` 非 0 即 No-Go |
 | 3 | 30 条权限用例任一漏放 | 越权拦截率 < 100% 即 No-Go |
 | 4 | tenant 残留（排除区外）非零 | 五组检索式任一命中即 No-Go |
 | 5 | 三态标注失真未修 | §5.9 六类任一未修即 No-Go |
@@ -478,7 +478,7 @@ Given 同一用户、同批 12 篇文档（本部门 2 / 兄弟部门 2 / 子部
 
 | 编号 | 成员提出的开放项 | 主理人裁决（实施直接照此执行） |
 |---|---|---|
-| Q-NEW3 | 「关于页」指哪一处 | webapp 无独立关于页（实查 `index.html`「关于 / about」零命中）。落点固定为：登录页 hero 区、`view-system`「系统设置与边界」页、`webapp/README.md` 账号表 |
+| Q-NEW3 | 「关于页」指哪一处 | webapp 无独立关于页（实查 `index.html`「关于 / about」零命中）。落点固定为：登录页 hero 区、`view-system`「系统设置与边界」页、`backend/webapp/README.md` 账号表 |
 | Q-NEW4 | `visibility` 下拉与 `department_id` 筛选下拉是否合并 | **分置两个控件**。前者是写库的数据枚举，后者是查询筛选目标，合并会破坏 §5.4 对目标入参的约束 |
 | R-NEW1 | 隔离强度话术是否沿用补充指令里的「从跨组织硬隔离 → 单组织应用层逻辑隔离」 | **不沿用**。以 C26-1 / §3.3 为准：partition key 本就是查询路由，真实下降是 expr 首条件从静态唯一值变成动态超集；保留「主动说明隔离强度下降、不能只换词」的要求 |
 
@@ -504,7 +504,7 @@ Given 同一用户、同批 12 篇文档（本部门 2 / 兄弟部门 2 / 子部
 | `deps.py:67` 被误改成「从 JWT 读 `department_path`」，转岗后权限残留 | 低 | 高 | 明确列为不可删行；JWT 收敛为只带 `sub` |
 | 文档三态失真：把 A5「多租户逻辑隔离 已实现」直接删掉、或把已实现的部门树仍标未做 | 中 | 中 | §5.9 六类纠偏；A5 改「已实现 → 本次移除」并在 CHANGELOG 留痕 |
 | 隔离强度下降却仍对外表述为「多租户隔离」，作品集讲解被质疑 | 中 | 中 | 统一「单组织 + 部门树逻辑隔离」，按 §3.3 主动说明正确因果，不隐藏取舍 |
-| 把 `CONFIG_KEYS` 误当 `eval/` 冻结口径而不敢改名，或反过来误改冻结对象 | 中 | 中 | C22-3 两链路区分；四处调用点同步；`git diff --exit-code -- eval/ demo/` |
+| 把 `CONFIG_KEYS` 误当 `evals/eval/` 冻结口径而不敢改名，或反过来误改冻结对象 | 中 | 中 | C22-3 两链路区分；四处调用点同步；`git diff --exit-code -- eval/ demo/` |
 | C28-4 跨部门显式授权文档在 expr 超集中漏召回（A13 方向②） | 中 | 中 | **本期采用方案 A 定向补召回（Must，C35-13）**：独立 `explicit_grant_doc_ids()` 只产 `doc_id` 集合，追加一次 `doc_id in [...]` 查询，合并去重后统一再过 `filter_candidates()` + 全局重排；代价由 `grant_version` 缓存、≤256 分片、空集短路缓解。降级标注仅作兜底 |
 | 先改 `MILVUS_COLLECTION` 指针再重启，lifespan 自动建出空 v2 库 | 中 | 高 | 独立脚本先建库灌数并校验，再改指针 + 一次性重启全部 backend 进程；条数对拍为零即中止 |
 | 0002 通过 ORM 读写旧 `tenant_id` 数据（env.py 已加载新模型） | 中 | 高 | 全部数据操作用 `op.execute` 原生 SQL / 显式列名；代码评审列为中止项 |
@@ -550,7 +550,7 @@ Given 同一用户、同批 12 篇文档（本部门 2 / 兄弟部门 2 / 子部
 - **C28-4 显式授权 expr 漏召回** → 真实张力；后端 v2 给出方案 A（独立 `explicit_grant_doc_ids()` 定向补召回），主理人 **C35-13 裁决纳入本期 Must**，否决「入库标记哨兵」与「集合函数读 `ACLGrant`」；降级标注仅作兜底，不是本期选择。
 - **C31-1 / C35-9 C33 口径** → 主理人实查确认 C33 是「10 具名 view + 6 具名 loader 的**存在性检查**」（`selftest.py:369-377`），实际侧栏 11 个 `data-view`、`VIEW_META` 11 键、`LOADERS` 9 键；新增第 12 个视图**不破坏 C33、不需改断言数字**。主理人先前两处裁决中的数字（含「`expected=11` 改 12」）经实查证伪并作废。
 - **C25-3 回归分组命名** → 采用架构师逐字「不可变区 / 可变区 / 新增回归」，废弃主理人转述误差「冻结验收 / 改动模块回归 / 全量回归」。
-- **离线复核增量（i18n 生成器）** → 主理人实查 `webapp/static/i18n.js` 944 行手写字典、`index.html` 四处 `?v=11`，全仓 `gen_dict.py` / `KB_DICT` / `md5` 零命中，作废成员产出中「`python gen_dict.py` → 新 md5」的机械四步，改为 §5.8 的手工同步四步；附录复跑清单同步改写。
+- **离线复核增量（i18n 生成器）** → 主理人实查 `backend/webapp/static/i18n.js` 944 行手写字典、`index.html` 四处 `?v=11`，全仓 `gen_dict.py` / `KB_DICT` / `md5` 零命中，作废成员产出中「`python gen_dict.py` → 新 md5」的机械四步，改为 §5.8 的手工同步四步；附录复跑清单同步改写。
 - **C31-2 与 C35-10 同段并存** → §5.8 原有两条互相矛盾的 `view-departments` 挂载口径（C31-2「admin 专属第三组 / 普通用户不可见」vs C35-10「系统组 / 全部登录用户可见 / 内容分级」）；取 C35-10 为唯一实施口径，C31-2 原句删除、只留一行显式作废记录。
 - **Q-NEW3 / Q-NEW4 / R-NEW1** → 三项展示层开放项按 §8.7 直接收口，不回问、不留白。
 
@@ -561,7 +561,7 @@ Given 同一用户、同批 12 篇文档（本部门 2 / 兄弟部门 2 / 子部
 1. 这是**安全降级 + 职责升格**，不是等价重构：从「跨组织静态唯一值过滤」变为「单组织应用层动态超集过滤」，补偿手段只有 `decide()` 最终权威 + A13 双向对拍。
 2. 降维**近似不可逆**（列、key、审计、partition key、JWT 语义全改）；若产品路线仍保留 SaaS 可能性，应先确认再动工。
 3. 本方案是**设计**，未改任何源码、未执行迁移；所有「已实现」标注仅指现状代码，「本次改造」标注需实施后才成立。
-4. `eval/` 质量基线仍未冻结、`real_api` 仍被契约门禁阻断；`comparable=false` 的占位结果**不得**写入质量基线。
+4. `evals/eval/` 质量基线仍未冻结、`real_api` 仍被契约门禁阻断；`comparable=false` 的占位结果**不得**写入质量基线。
 5. 多租户物理隔离、逐段落 ACL、全局并发闸、压测容灾、监控告警、内容安全 PII / SSO、逐句 grounding、Milvus 真实向量库仍是「只设计 / 未做」；webapp 是 SQLite + 进程内队列的**演示替身**。
 6. token 与单价是演示估算，非供应商报价；预算只拦离线评估运行，不拦所有真实外部模型调用。
 7. A/B 档明确：链路完整、接口可跑、约束渗透到表结构与代码分层，但**没有压测、没有容灾演练、没有全量回归**。
@@ -573,18 +573,18 @@ Given 同一用户、同批 12 篇文档（本部门 2 / 兄弟部门 2 / 子部
 ```bash
 # 冻结边界（期望无输出、exit 0）
 git diff --exit-code -- eval/ demo/
-python demo/selftest.py                 # 16/16, run_id=RUN-095a2a4a40c6
+python delivery/demo/selftest.py                 # 16/16, run_id=RUN-095a2a4a40c6
 
 # 残留底数（当前仓库口径 615 行）
 cd "C:/Users/yeb12/WorkBuddy/P5企业级知识库项目"
 git grep -n -i -E 'tenant|multi.?tenant|租户|多租户' -- '*.py' '*.md' '*.js' '*.html' '*.json' | wc -l
 
 # 全套回归（改动后新计数需写入 CHANGELOG）
-python -m pytest webapp/tests -q
-python webapp/selftest.py
+python -m pytest backend/webapp/tests -q
+python backend/webapp/selftest.py
 cd backend && python -m pytest -q tests
-python -m unittest discover -s eval/tests -t .
-python -m unittest discover -s evalbench/tests -t .
+python -m unittest discover -s evals/eval/tests -t .
+python -m unittest discover -s evals/evalbench/tests -t .
 node --check webapp/static/app.js && node --check webapp/static/i18n.js && node --check webapp/static/theme.js
 
 # i18n：仓库无生成器，按手工同步四步执行（见 §5.8 / §10.2）

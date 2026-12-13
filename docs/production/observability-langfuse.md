@@ -92,7 +92,7 @@ curl http://127.0.0.1:1275/api/public/health     # {"status":"OK","version":"3.x
 
 ## 五、代码结构
 
-`webapp/tracer.py` 是唯一埋点入口，业务代码只调它，不直接 import langfuse：
+`backend/webapp/tracer.py` 是唯一埋点入口，业务代码只调它，不直接 import langfuse：
 
 | 函数 | 用途 |
 |---|---|
@@ -207,7 +207,7 @@ def analyze_document(doc_id, trace_id=None): ...
 
 **为什么不让 Langfuse 按 model 价目表算**：它的 pricing tier 只按 token 数分档，
 不认时钟。落在它那里，晚高峰的调用会按闲时记，单条看着便宜、月度对不上账。
-所以金额在 `webapp/pricing.py` 算准再上报；Langfuse 的 model 定义只用来在 UI 上
+所以金额在 `backend/webapp/pricing.py` 算准再上报；Langfuse 的 model 定义只用来在 UI 上
 给模型挂个名（`deepseek-v4.1-flash-1017`，输入 1e-6 / 输出 4e-6 每 token）。
 
 ### 币种：报美元，看人民币
@@ -315,7 +315,7 @@ docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml up -d
 
 ### 本次迁移踩到的坑
 
-1. **镜像里根本没有 langfuse**：`webapp/Dockerfile` 的 pip 列表漏了它，
+1. **镜像里根本没有 langfuse**：`backend/webapp/Dockerfile` 的 pip 列表漏了它，
    容器版 webapp 从来没上报过 trace（以前只有宿主机脚本能报）。已补 `langfuse>=5.2,<6`。
 2. **healthcheck 探针失效**：v4 镜像换成 UBI 基础，Next 只监听容器 hostname
    （不是 `127.0.0.1`），且镜像里没有 `hostname` 命令。改为
@@ -384,13 +384,13 @@ docker exec p5-langfuse-clickhouse-1 clickhouse-client \
 验证：修复后上传一份文档，`docs.upload` 与 `rag.analyze_document` 落在同一条
 trace（`46d2d8c7…`）里。
 
-**2. 工具调用无埋点**（`webapp/toolregistry.py`）
+**2. 工具调用无埋点**（`backend/webapp/toolregistry.py`）
 
 `execute()` 外面包一层 span，名带工具名（`tool.search_kb`）。**只记参数键名不记值**，
 与 `LANGFUSE_PAYLOADS=0` 的口径一致；`obs.update` 整个包在 try 里，
 埋点失败不能拖垮工具调用。
 
-**3. 后台构建任务无埋点**（`webapp/kb_routes.py`）
+**3. 后台构建任务无埋点**（`backend/webapp/kb_routes.py`）
 
 `start_job` 里进线程前抓 `tracer.current_trace_id()`，`run()` 里用
 `tracer.span(..., trace_id=tid)` 续接。一处覆盖 `graph_sync` 与 `wiki_build`。
@@ -400,7 +400,7 @@ trace（`46d2d8c7…`）里。
 
 ### 顺带修的口径漂移
 
-`webapp/observability.py` 的 `PLUGINS` 能力矩阵里，`guardrails` 还写着
+`backend/webapp/observability.py` 的 `PLUGINS` 能力矩阵里，`guardrails` 还写着
 「未接入（设计项）/ 未做」，`agent_mcp` 还写着「架构预留」——两项实际都已落地
 （前者见 `docs/content-safety/03-runtime-verification.md`，后者见本轮工具埋点验证）。
 已改为「已落地（规则级）」「已落地（演示级）」，边界描述同步更新。
@@ -413,7 +413,7 @@ trace（`46d2d8c7…`）里。
 
 | 链路 | 现状 | 价值判断 |
 |---|---|---|
-| `parsing/` 解析分步（PDF 提取 / 表格 / OCR） | 只有外层 `rag.analyze_document` | 中：定位慢文档时缺内部分段耗时 |
+| `backend/parsing/` 解析分步（PDF 提取 / 表格 / OCR） | 只有外层 `rag.analyze_document` | 中：定位慢文档时缺内部分段耗时 |
 | `guardrails` 的 ingest / context / audit 三出口 | 只有 output 有 GUARDRAIL span | 中：安全事件目前只能靠 `safety_events` 表关联，串不进 trace |
 | `kgraph` 抽取内部（实体 / 关系 / 写库） | 只有外层 `job.graph_sync` | 低：graph_sync 整体 2 秒，拆细收益小 |
 | `queue` 排队与锁竞争 | 无 | 低：队列状态已有 `get_busy_state()` 与 Redis ZSET 可查 |
@@ -425,6 +425,6 @@ trace（`46d2d8c7…`）里。
 $env:PYTHONPATH='C:\FinalProjectYeb\P5F 企业级知识库项目'
 $env:LANGFUSE_TRACING='0'; $env:PARSING_OFFLINE='1'
 $env:WEBAPP_DATABASE_URL='postgresql://kb:kb_demo_only@127.0.0.1:12505/kb'
-& .\.venv\Scripts\python.exe -m pytest webapp/tests guardrails/tests agentflow/tests -q
+& .\.venv\Scripts\python.exe -m pytest backend/webapp/tests agent/harness/guardrails/tests agent/graphs/agentflow/tests -q
 # 362 passed
 ```

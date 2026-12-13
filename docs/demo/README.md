@@ -15,8 +15,8 @@
 ## 最快路径（两条命令）
 
 ```bash
-python demo/demo_runner.py     # 一键演示：逐步打印【话术/操作/预期/实际/对齐】
-python demo/selftest.py        # 一键自测：校验文档、话术、工具与两端对齐
+python delivery/demo/demo_runner.py     # 一键演示：逐步打印【话术/操作/预期/实际/对齐】
+python delivery/demo/selftest.py        # 一键自测：校验文档、话术、工具与两端对齐
 ```
 
 ## 五秒速查
@@ -30,7 +30,7 @@ python demo/selftest.py        # 一键自测：校验文档、话术、工具�
 
 ## 一致性保障
 
-`demo/scenario.json` 是唯一事实源：9 句话术、全部关键数值、用例与对象引用都从这里出发；
-`demo/selftest.py` 反向校验四份文档是否包含这些字面量，并把**演示侧**
-（`demo/out/demo_run_result.json`）与**验证侧**（`eval/results/<run_id>/`）逐字段对齐。
+`delivery/demo/scenario.json` 是唯一事实源：9 句话术、全部关键数值、用例与对象引用都从这里出发；
+`delivery/demo/selftest.py` 反向校验四份文档是否包含这些字面量，并把**演示侧**
+（`delivery/demo/out/demo_run_result.json`）与**验证侧**（`evals/evals/eval/results/<run_id>/`）逐字段对齐。
 任一处被改动而没同步，自测会直接给出不对齐项，不会让演示带着错误上台。

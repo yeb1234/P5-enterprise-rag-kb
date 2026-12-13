@@ -2,7 +2,7 @@
 """UI 预览代理：给每个并行改前端的人一份独立静态目录 + 真实后端。
 
 用法：
-    python scripts/ui_preview.py --root work/ui/g1 --port 8771
+    python scripts/ui_preview.py --root runtime/work/ui/g1 --port 8771
 
 行为：
   - 命中 --root 下的静态文件（/、/index.html、/app.js ...）：直接读盘返回，Cache-Control: no-store，

@@ -55,7 +55,7 @@ def login(payload: LoginRequest, response: Response, request: Request, db: DbSes
     if tenant is None:
         raise Unauthorized("租户不存在，请先调用 /auth/bootstrap 初始化")
     user = db.query(User).filter(
-        User.tenant_id == tenant.id, User.email == payload.email.lower(), User.status == "active"
+        User.tenant_id == tenant.id, User.email == payload.email.strip().lower(), User.status == "active"
     ).first()
     if user is None or not verify_password(payload.password, user.hashed_password):
         record(db, tenant_id=tenant.id, action="login", resource_type="user",

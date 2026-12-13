@@ -18,18 +18,18 @@ htmlcov/
 .vscode/
 .DS_Store
 frontend/tsconfig.tsbuildinfo
-eval/results/
-demo/out/
-webapp/out/
+evals/eval/results/
+delivery/demo/out/
+backend/webapp/out/
 *.jsonl.tmp
-evalbench/cache/
+evals/evalbench/cache/
 # 公开基准的向量/重排缓存（410MB+，可从 download+embed 重建，不入库）
-evalfmt/.cache/
+evals/evalfmt/.cache/
 # showcase 运行产物（manifest / ingest JSON）不入库，保留目录占位
-showcase/out/*
-!showcase/out/.gitkeep
+delivery/showcase/out/*
+!delivery/showcase/out/.gitkeep
 # 个人材料（不随项目发布）
-career/
+delivery/career/
 # 本地工作记录（过程记忆，不入库）
 .workbuddy/
 # 运行产物与备份
@@ -46,13 +46,16 @@ scripts/out/
 
 
 # 上传原件的内容寻址存储（运行产物）
-blobs/
+runtime/blobs/
 .mineru-service.lock
 
 # 本地过程备份与临时工作目录（端口/UI 改造前的快照，不入库）
-work/
+runtime/work/
+runtime/ui-design-runs/
+# 根目录遗留的过程物料：2026-12-08 重排前的截图与一次性种子脚本，未被执行链引用
+/work/
 
 # UI 精修验收截图（264 张 PNG / 43MB，报告正文与 JSON 指标仍入库）
-report/ui/**/*.png
-report/ui/*.png
+docs/reports/ui/**/*.png
+docs/reports/ui/*.png
 

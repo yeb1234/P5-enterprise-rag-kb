@@ -3,7 +3,7 @@
 > 文档性质：**设计说明（只写入本文，不改任何源码）**
 > 编写日期：**2026-11-14**
 > 适用项目：企业内部知识库 RAG（检索增强生成）——「开发框架骨架 + 可运行演示切片」，演示用，**非上线交付版**
-> 本轮事实基线：`cache/` 通用缓存包 + 重启恢复适配层已落地；本文按**已落地事实**撰写，不推测、不补写尚未存在的代码
+> 本轮事实基线：`backend/cache/` 通用缓存包 + 重启恢复适配层已落地；本文按**已落地事实**撰写，不推测、不补写尚未存在的代码
 > 上游调研：`docs/cache-recovery/01-research.md`（下文简称「01 调研」），本文**只引用、不修改**；配套口径：`docs/architecture/async-upload.md`（异步上传与进度三层通道）、`docs/architecture/org-model-change-plan.md`（去多租户、改多用户多部门）、`docs/knowledge/01-research.md`（同期姊妹篇）
 
 ---
@@ -12,7 +12,7 @@
 
 ### 0.1 本文写什么、不写什么
 
-本文描述**本轮已落地**的 `cache/` 包与 `webapp/` 恢复适配层：缓存 key 怎么拼、缓存怎么分层、失效怎么触发、重启后哪些状态能救、怎么验收、评审怎么答。全文只写一份 Markdown，不改动任何 `.py` / `.html` / `.js` / `.yml`，不动冻结区 `eval/` `demo/` `evalbench/`，不改 01 调研，也不碰 `cache/` `webapp/` `knowledge/` `parsing/` `docs/knowledge/` `docs/parsing/` 的既有文件。
+本文描述**本轮已落地**的 `backend/cache/` 包与 `backend/webapp/` 恢复适配层：缓存 key 怎么拼、缓存怎么分层、失效怎么触发、重启后哪些状态能救、怎么验收、评审怎么答。全文只写一份 Markdown，不改动任何 `.py` / `.html` / `.js` / `.yml`，不动冻结区 `evals/eval/` `demo/` `evals/evalbench/`，不改 01 调研，也不碰 `backend/cache/` `backend/webapp/` `agent/retriever/knowledge/` `backend/parsing/` `docs/knowledge/` `docs/parsing/` 的既有文件。
 
 ### 0.2 术语与字段首现中文对照
 
@@ -46,7 +46,7 @@
 
 本文对**本轮能力**统一使用完成度三态，只回答「做没做成」：
 
-- **【已实现】**：`cache/` 或 `webapp/` 里已有可运行代码，可实查、可被测试断言。
+- **【已实现】**：`backend/cache/` 或 `backend/webapp/` 里已有可运行代码，可实查、可被测试断言。
 - **【只设计】**：有明确的方案、字段或接口约定，但未落地为可运行代码（例如生产侧的 Redis / Celery 替换路径）。
 - **【未做】**：既无代码也无落地设计，明确不做或仅列为候选（答案缓存、语义缓存、真实压测等）。
 
@@ -62,9 +62,9 @@
 
 01 调研在落地后另增了 §0.0「主理人最终状态回填（优先级高于下文）」，明确「C1–C7 落地口径保留不回改，用于追溯调研 → 落地过程」，并单独列出落地后的最终状态表——这本身就是「调研口径与落地事实并存、不换算」的实证，与本节结论一致；本文承接的正是该落地后最终状态。
 
-本文三态只回答一件事：**本轮 `cache/` 包 + 重启恢复适配层到底做成没做成**，是落地后的事实标注。三条「不换算」写死：
+本文三态只回答一件事：**本轮 `backend/cache/` 包 + 重启恢复适配层到底做成没做成**，是落地后的事实标注。三条「不换算」写死：
 
-1. 01 调研 §0.3 把「检索结果缓存」标【未做】、§C5 标「本期不建议做」，是 `cache/` 落地**之前**下的范围判断；本轮已落地通用缓存包与演示级 `cache-demo` 接口，本文按落地后事实重新标注，既**不把「本期不建议做」换算成本文【未做】**，也不反过来用本文【已实现】去否定调研当时的范围建议。
+1. 01 调研 §0.3 把「检索结果缓存」标【未做】、§C5 标「本期不建议做」，是 `backend/cache/` 落地**之前**下的范围判断；本轮已落地通用缓存包与演示级 `cache-demo` 接口，本文按落地后事实重新标注，既**不把「本期不建议做」换算成本文【未做】**，也不反过来用本文【已实现】去否定调研当时的范围建议。
 2. 落地三态是**决策优先级**，本文三态是**完成度事实**，二者不一一对应、不互相推导。同一能力在 01 调研标「需补齐」、本文标【已实现」，两句话都成立、不矛盾。
 3. 01 调研 §A / §B 的论证——先按权限过滤再写、命中后复核、真值层先行、TTL 不作权限控制——本文作为**设计原则继承**并落到代码，属于「引用结论」，不是「搬运状态标注」。
 
@@ -81,7 +81,7 @@
 
 | 层 | 实现 | 重启后 | 放什么 | 三态 |
 |---|---|---|---|---|
-| L1 进程内 | `OrderedDict` LRU（`cache/store.py`） | **必然清空** | 可重建的派生数据，纯加速器 | 【已实现】 |
+| L1 进程内 | `OrderedDict` LRU（`backend/cache/store.py`） | **必然清空** | 可重建的派生数据，纯加速器 | 【已实现】 |
 | L2 持久化 | PostgreSQL 表 `cache_entries` / `runtime_state`（同业务库，schema 可配） | 条目仍在 | 带 TTL 的派生结果 + 版本计数器 | 【已实现】 |
 | 真值层 | PostgreSQL 业务表 `documents` / `chunks` / `chunk_embeddings` | 原样保留 | 文档、分块、任务、策略的**唯一权威** | 【已实现】 |
 
@@ -109,15 +109,15 @@ flowchart TD
 
 | 步 | 动作 | 落点文件 | 关键约束 |
 |---|---|---|---|
-| 1 | 接收请求、组装用户身份 | `webapp/routers_runtime.py` | admin 全见、普通用户只留 `owner_id` 匹配文档 |
-| 2 | 构造 13 段 key | `cache/keys.py::build_key` | 每段对应一类事故（见 §2） |
-| 3 | 查 L1 | `cache/store.py::CacheStore.get` | 先查 TTL、再 `key_matches()` 复核三重版本 |
-| 4 | 查 L2 | `cache/store.py::CacheStore.get` | 命中后回填 L1，`_touch_l2` 更新命中数 |
-| 5 | miss 回源检索 | `webapp/rag.py::retrieve` | **演示级，默认不接 `rag.retrieve()` 主链路** |
-| 6 | 先权限过滤 | `webapp/routers_runtime.py::_filter_for_user` | 缓存里绝不落未授权内容 |
-| 7 | 写缓存 | `cache/store.py::CacheStore.put` | value 只含 `doc_id` / `chunk_id` / `score`，**不含正文** |
-| 8 | 命中复核 | `cache/keys.py::key_matches` | 比对 `data_version` / `authz_snapshot` / `policy_version` |
-| 9 | 版本不符处理 | `cache/store.py::_drop` | 单条删除，原因写入 `invalidations` |
+| 1 | 接收请求、组装用户身份 | `backend/webapp/routers_runtime.py` | admin 全见、普通用户只留 `owner_id` 匹配文档 |
+| 2 | 构造 13 段 key | `backend/cache/keys.py::build_key` | 每段对应一类事故（见 §2） |
+| 3 | 查 L1 | `backend/cache/store.py::CacheStore.get` | 先查 TTL、再 `key_matches()` 复核三重版本 |
+| 4 | 查 L2 | `backend/cache/store.py::CacheStore.get` | 命中后回填 L1，`_touch_l2` 更新命中数 |
+| 5 | miss 回源检索 | `backend/webapp/rag.py::retrieve` | **演示级，默认不接 `rag.retrieve()` 主链路** |
+| 6 | 先权限过滤 | `backend/webapp/routers_runtime.py::_filter_for_user` | 缓存里绝不落未授权内容 |
+| 7 | 写缓存 | `backend/cache/store.py::CacheStore.put` | value 只含 `doc_id` / `chunk_id` / `score`，**不含正文** |
+| 8 | 命中复核 | `backend/cache/keys.py::key_matches` | 比对 `data_version` / `authz_snapshot` / `policy_version` |
+| 9 | 版本不符处理 | `backend/cache/store.py::_drop` | 单条删除，原因写入 `invalidations` |
 
 演示接口额外做两步自证：写完后 `clear_memory()` 清 L1，再查一次验证 **L2 命中**；随后用「新 `data_version` 重新构造 key」验证**懒失效**（不改全局版本、不删条目），证明旧 key 自然不命中。
 
@@ -129,7 +129,7 @@ flowchart TD
 
 | 段名 | 中文说明 | 取值来源 | 缺了会出什么事故 |
 |---|---|---|---|
-| `schema` | 缓存结构版本（`CACHE_SCHEMA_VERSION`="v1"） | 常量 `cache/contracts.py` | key 结构升级后新旧格式互串，无法整体失效 |
+| `schema` | 缓存结构版本（`CACHE_SCHEMA_VERSION`="v1"） | 常量 `backend/cache/contracts.py` | key 结构升级后新旧格式互串，无法整体失效 |
 | `org` | 静态组织命名空间（`org_namespace`="org"） | `CachePolicy` | 跨组织 / 跨部署串数据、越权读到别库内容 |
 | `kind` | 缓存种类（默认 `retrieval` 检索结果） | 调用方 | 检索结果与其它类型缓存互串、取错结构 |
 | `query` | 归一化查询哈希（`query_hash`） | `normalize_query()` 去空白、折叠空格、统一大小写后 sha256 | 不同问题互串、返回旧答案 |
@@ -158,17 +158,17 @@ flowchart TD
 
 | 机制 | 触发 | 优点 | 局限 | 本项目落点 | 三态 |
 |---|---|---|---|---|---|
-| **懒失效（版本感知）** | 版本递增，旧 key 自然不命中，TTL 到期回收 | 精确、无需扫全库、不产生写放大、不与在途请求竞争 | 依赖版本可靠递增与传播 | `cache/invalidation.py::VersionController` + `cache/store.py::key_matches` | 【已实现】 |
-| **主动清空（eager）** | `eager_purge()` → `invalidate_all()` 删 L1+L2 | 即时腾空间、演练对照 | 批量删有写放大，生产 `noeviction` 下严禁 `FLUSHALL` | `cache/store.py::invalidate_all` | 【已实现】 |
+| **懒失效（版本感知）** | 版本递增，旧 key 自然不命中，TTL 到期回收 | 精确、无需扫全库、不产生写放大、不与在途请求竞争 | 依赖版本可靠递增与传播 | `backend/cache/invalidation.py::VersionController` + `backend/cache/store.py::key_matches` | 【已实现】 |
+| **主动清空（eager）** | `eager_purge()` → `invalidate_all()` 删 L1+L2 | 即时腾空间、演练对照 | 批量删有写放大，生产 `noeviction` 下严禁 `FLUSHALL` | `backend/cache/store.py::invalidate_all` | 【已实现】 |
 | **TTL 时间失效** | 到期自动删 / `purge_expired()` 启动清理 | 实现简单、有陈旧度上限兜底 | 窗口内一定存在陈旧读 | `CachePolicy.ttl_seconds` + `purge_expired()` | 【已实现】 |
 
 ### 3.2 版本递增的三个触发点
 
 | 触发点 | 动作 | 影响的 key 段 | 落点 |
 |---|---|---|---|
-| 文档新增 / 更新 / 删除 / 重解析 | `bump_data_version()` | `data_version` | `cache/invalidation.py`；启动时文档指纹变化也触发（`cache/recovery.py`） |
-| 转岗 / 角色变更 / `ACLGrant` 增改 | `bump_grant_version()` | `authz` | `cache/invalidation.py` |
-| 前端改新鲜度策略 / 解析策略 | `sync_policy_version()` | `policy_version` | `cache/invalidation.py`；策略持久化见 `webapp/recovery.py::persist_policy` |
+| 文档新增 / 更新 / 删除 / 重解析 | `bump_data_version()` | `data_version` | `backend/cache/invalidation.py`；启动时文档指纹变化也触发（`backend/cache/recovery.py`） |
+| 转岗 / 角色变更 / `ACLGrant` 增改 | `bump_grant_version()` | `authz` | `backend/cache/invalidation.py` |
+| 前端改新鲜度策略 / 解析策略 | `sync_policy_version()` | `policy_version` | `backend/cache/invalidation.py`；策略持久化见 `backend/webapp/recovery.py::persist_policy` |
 
 三个版本计数器都落 `runtime_state` 表（`state_incr` / `state_set`），**重启不丢**。版本递增后不批量删条目——key 里带版本号，旧 key 自然不可命中，空间由 TTL 回收。
 
@@ -202,24 +202,24 @@ flowchart TD
 
 分类结果与 `CheckResult.category` 的三个取值 `discardable` / `rebuildable` / `must_persist` 一一对应，由 `test_startup_report_categories_are_complete` 断言覆盖。
 
-### 4.2 `cache/recovery.py::run_startup_checks` 的 7 项检查映射
+### 4.2 `backend/cache/recovery.py::run_startup_checks` 的 7 项检查映射
 
 | # | 检查名 | 分类 | 做什么 | 落点 |
 |---|---|---|---|---|
-| 1 | `schema_ready` | must_persist | 校验 `cache_entries` / `runtime_state` 两张表齐备 | `cache/store.py::ensure_schema` |
-| 2 | `volatile_state_discarded` | discardable | 声明限流窗口 / 轨迹 `deque` / SSE 连接重启即丢、窗口从零开始 | `webapp/observability.py` 等 |
-| 3 | `orphan_tasks_recovered` | rebuildable | 扫 `documents.status IN ('queued','analyzing')`，注入 `requeue` 回调**幂等重投** | `cache/recovery.py` + `webapp/db.py` |
-| 4 | `ghost_vectors_reconciled` | must_persist | 删 `chunk_embeddings` 中 `chunk_id` 不在 `chunks` 表的残留向量；源头治理见 `webapp/routers_docs.py::delete_doc` 删文档前先删对应向量缓存 | `cache/recovery.py` + `webapp/routers_docs.py` |
-| 5 | `data_version_consistent` | must_persist | 用 `compute_doc_fingerprint()` 对比上次启动指纹，变化则 `bump_data_version()`（懒失效） | `cache/keys.py` + `cache/recovery.py` |
-| 6 | `policies_persisted` | must_persist | 确认 `grant_version` / `policy_version` 在库，策略从 `runtime_state` 恢复而非进程内存 | `webapp/recovery.py::persist_policy` |
-| 7 | `expired_cache_purged` | must_persist | 启动时 `purge_expired()` + `enforce_capacity()` 清过期与超容量条目 | `cache/store.py` |
+| 1 | `schema_ready` | must_persist | 校验 `cache_entries` / `runtime_state` 两张表齐备 | `backend/cache/store.py::ensure_schema` |
+| 2 | `volatile_state_discarded` | discardable | 声明限流窗口 / 轨迹 `deque` / SSE 连接重启即丢、窗口从零开始 | `backend/webapp/observability.py` 等 |
+| 3 | `orphan_tasks_recovered` | rebuildable | 扫 `documents.status IN ('queued','analyzing')`，注入 `requeue` 回调**幂等重投** | `backend/cache/recovery.py` + `backend/webapp/db.py` |
+| 4 | `ghost_vectors_reconciled` | must_persist | 删 `chunk_embeddings` 中 `chunk_id` 不在 `chunks` 表的残留向量；源头治理见 `backend/webapp/routers_docs.py::delete_doc` 删文档前先删对应向量缓存 | `backend/cache/recovery.py` + `backend/webapp/routers_docs.py` |
+| 5 | `data_version_consistent` | must_persist | 用 `compute_doc_fingerprint()` 对比上次启动指纹，变化则 `bump_data_version()`（懒失效） | `backend/cache/keys.py` + `backend/cache/recovery.py` |
+| 6 | `policies_persisted` | must_persist | 确认 `grant_version` / `policy_version` 在库，策略从 `runtime_state` 恢复而非进程内存 | `backend/webapp/recovery.py::persist_policy` |
+| 7 | `expired_cache_purged` | must_persist | 启动时 `purge_expired()` + `enforce_capacity()` 清过期与超容量条目 | `backend/cache/store.py` |
 
-`RecoveryReport.healthy` 是「全部 `CheckResult.passed` 为真」的派生判定；`boot_count` 每次启动 `state_incr` 自增；`last_shutdown_at` 由 `webapp/recovery.py::note_shutdown()` 在优雅关闭时写入。
+`RecoveryReport.healthy` 是「全部 `CheckResult.passed` 为真」的派生判定；`boot_count` 每次启动 `state_incr` 自增；`last_shutdown_at` 由 `backend/webapp/recovery.py::note_shutdown()` 在优雅关闭时写入。
 
 ### 4.3 `SIGKILL` 实证与「真值先行」
 
-- 本轮真实进程重启演练（见 §5）采用**强停进程**：`SIGKILL` 不可捕获，`webapp/main.py` 的 lifespan `finally` 未执行，`note_shutdown()` 没机会写 `last_shutdown_at`，因此恢复报告里该字段为空。
-- `cache/recovery.py::was_graceful()` 正是靠「`last_shutdown_at` 是否存在」区分优雅关闭与异常退出；空即说明上次非干净退出，进入 recovery 分支。
+- 本轮真实进程重启演练（见 §5）采用**强停进程**：`SIGKILL` 不可捕获，`backend/webapp/main.py` 的 lifespan `finally` 未执行，`note_shutdown()` 没机会写 `last_shutdown_at`，因此恢复报告里该字段为空。
+- `backend/cache/recovery.py::was_graceful()` 正是靠「`last_shutdown_at` 是否存在」区分优雅关闭与异常退出；空即说明上次非干净退出，进入 recovery 分支。
 - 但演练结果 `healthy=True`、孤儿任务重投、幽灵向量清理、策略完整恢复——**系统一致性不依赖优雅关闭**。
 - 结论（继承 01 调研 §B4）：**真值层先行、状态随时可从真值重建、写入幂等**，才是 `SIGKILL` 下不丢状态的根本；不能把正确性押在 shutdown handler 上，要测恢复路径而非只测「优雅关闭那条虚构故事」。
 
@@ -268,7 +268,7 @@ flowchart TD
 
 ## 6. 可量化验收标准（14 条）
 
-统一验证入口（离线、零外部调用、共 26 项）：`pytest -q cache/tests/test_cache.py webapp/tests/test_runtime_api.py`，其中 `cache/tests/test_cache.py` 19 项、`webapp/tests/test_runtime_api.py` 7 项。每条给出「指标定义 / 阈值或判定 / 验证命令或断言」，断言均映射到**真实存在的测试**。
+统一验证入口（离线、零外部调用、共 26 项）：`pytest -q backend/cache/tests/test_cache.py backend/webapp/tests/test_runtime_api.py`，其中 `backend/cache/tests/test_cache.py` 19 项、`backend/webapp/tests/test_runtime_api.py` 7 项。每条给出「指标定义 / 阈值或判定 / 验证命令或断言」，断言均映射到**真实存在的测试**。
 
 **AC-01 L2 重启命中**
 - 指标定义：L1 清空且新建 `CacheStore` 实例（模拟进程重启）后，同一 key 能否从 L2 取回。
@@ -347,7 +347,7 @@ flowchart TD
 **Q1 重启会丢什么？**
 - 错误答法：「都丢 / 都不丢」一刀切，或说「重启把缓存全清了所以没问题」。
 - 正确答法：先分三类——可安全丢弃（限流窗口、轨迹 `deque`、SSE 连接）、可从真值重建（队列活跃态、孤儿任务）、必须持久化（策略、版本计数器、文档与向量、L2 条目）；再讲各类处置。
-- 本项目落点：`cache/recovery.py` 三分类注释 + 7 项检查的 `category`；`webapp/recovery.py::startup/shutdown`。
+- 本项目落点：`backend/cache/recovery.py` 三分类注释 + 7 项检查的 `category`；`backend/webapp/recovery.py::startup/shutdown`。
 - 诚实边界：L1 必然清空；L2 在演示切片落 PostgreSQL（schema 可配）；生产同为 PG 真值 + Redis 实时通道。
 
 **Q2 缓存 key 为什么要带模型名？**
@@ -371,7 +371,7 @@ flowchart TD
 **Q5 幽灵向量怎么治？**
 - 错误答法：「删文档就完了」或「重建整个向量库」。
 - 正确答法：源头治理 + 启动对账双管——删文档前先删对应向量缓存；启动时按 `chunk_id` 差集清 `chunk_embeddings` 中已无 `chunks` 记录的残留。
-- 本项目落点：`webapp/routers_docs.py::delete_doc` 源头删向量；`cache/recovery.py` 的 `ghost_vectors_reconciled`；`test_startup_purges_ghost_vectors_and_expired_cache` 断言清理 1 条。
+- 本项目落点：`backend/webapp/routers_docs.py::delete_doc` 源头删向量；`backend/cache/recovery.py` 的 `ghost_vectors_reconciled`；`test_startup_purges_ghost_vectors_and_expired_cache` 断言清理 1 条。
 - 诚实边界：这是 PostgreSQL 差集清理，生产 Milvus / PG 的异步软删对账是【只设计】。
 
 **Q6 答案缓存为什么不做？**
@@ -409,10 +409,10 @@ flowchart TD
 5. **无实测数字**：无真实压测、无命中率 / 延迟 / 成本节省 / QPS 数据；§5 只是功能连通性实证，01 调研 §D 的公开经验值一律**非本项目实测**。
 6. **无监控告警 SLO**：`CacheStats` 只定义「能算哪些指标」，不接告警、不承诺可用性目标。
 7. **无权威注册表 / 审批流**：无组织级缓存命名空间注册表、无策略变更审批工作流。
-8. **无质量基线**：`eval/` 冻结口径不变——`__TBC__`（待确认占位符）/ `NOT_COMPARABLE`（不可比较）/ `real_api`（真实接口档位）的阻断逻辑不因缓存加速而绕过；缓存命中结果不得冒充可比较质量结论。
-9. **冻结区零改动**：`eval/` `demo/` `evalbench/` 全程只读。
-10. **既有口径不打乱**：`parsing/` 三级策略 + 90:10 预算闸门（最贵链路页数上限 / 熔断线，非随机分流）、`knowledge/` 新鲜度与冲突检测、三维限流 `("user","endpoint","model")`、C33 的 10 具名 view + 6 具名 loader 存在性检查、`WEBAPP_` / `PARSING_` 前缀隔离配置、`chunk_embeddings.cache_key` 只含 provider + 模型名、静态 `ORG_NAMESPACE` 常量——本文一律沿用、不重新定义。
+8. **无质量基线**：`evals/eval/` 冻结口径不变——`__TBC__`（待确认占位符）/ `NOT_COMPARABLE`（不可比较）/ `real_api`（真实接口档位）的阻断逻辑不因缓存加速而绕过；缓存命中结果不得冒充可比较质量结论。
+9. **冻结区零改动**：`evals/eval/` `demo/` `evals/evalbench/` 全程只读。
+10. **既有口径不打乱**：`backend/parsing/` 三级策略 + 90:10 预算闸门（最贵链路页数上限 / 熔断线，非随机分流）、`agent/retriever/knowledge/` 新鲜度与冲突检测、三维限流 `("user","endpoint","model")`、C33 的 10 具名 view + 6 具名 loader 存在性检查、`WEBAPP_` / `PARSING_` 前缀隔离配置、`chunk_embeddings.cache_key` 只含 provider + 模型名、静态 `ORG_NAMESPACE` 常量——本文一律沿用、不重新定义。
 
 ---
 
-> 本文三态汇总：`cache/` 包双层缓存 / key / 失效 / 恢复自检 / 演示 API / 策略持久化均为【已实现】；生产 Redis + Celery 替换、分布式版本广播、向量全量重算为【只设计】；答案缓存 / 语义缓存 / 真实压测 / 监控 SLO 为【未做】。上游 `01-research.md` 保持不变，本文仅引用其设计原则与公开经验值（已标「非本项目实测」）。
+> 本文三态汇总：`backend/cache/` 包双层缓存 / key / 失效 / 恢复自检 / 演示 API / 策略持久化均为【已实现】；生产 Redis + Celery 替换、分布式版本广播、向量全量重算为【只设计】；答案缓存 / 语义缓存 / 真实压测 / 监控 SLO 为【未做】。上游 `01-research.md` 保持不变，本文仅引用其设计原则与公开经验值（已标「非本项目实测」）。

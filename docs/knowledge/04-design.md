@@ -1,10 +1,10 @@
 # 04 · 入库新鲜度与事实冲突检测 · 设计说明
 
-> 定位：P5 企业级知识库「知识治理专题」设计篇，配套 `knowledge/` 纯函数包。
+> 定位：P5 企业级知识库「知识治理专题」设计篇，配套 `agent/retriever/knowledge/` 纯函数包。
 > 本项目是**开发框架骨架 + 可运行演示切片**，用于工程演示，**不是上线交付版**。
-> 编制：`kb-researcher-a` ｜ 日期：**2026-11-14** ｜ 事实依据：逐文件实读 `knowledge/`（见 §0.3）。
+> 编制：`kb-researcher-a` ｜ 日期：**2026-11-14** ｜ 事实依据：逐文件实读 `agent/retriever/knowledge/`（见 §0.3）。
 > 同目录分工：`01-research.md` 工业实践调研、`02-candidates.md` 候选清单——**本设计篇不重复三者结论**。
-> 变更范围：本次只修订本文件；未改任何 `.py` / `.html` / `.js` / `.yml`，未动冻结区 `eval/` `demo/` `evalbench/`，未碰 `parsing/`、`docs/parsing/`、`01/02/03`。
+> 变更范围：本次只修订本文件；未改任何 `.py` / `.html` / `.js` / `.yml`，未动冻结区 `evals/eval/` `demo/` `evals/evalbench/`，未碰 `backend/parsing/`、`docs/parsing/`、`01/02/03`。
 
 ## 0. 阅读约定
 
@@ -34,39 +34,39 @@
 
 | 依据 | 实读结论 |
 |---|---|
-| `knowledge/contracts.py` | 6 个数据类 + 过期动作 / 冲突类型 / 裁决结果常量，字段与分派说明一致 |
-| `knowledge/freshness.py` | `parse_ts` / `age_days` / `decay_factor` / `evaluate` / `rerank` / `summary` / `meta_from_row` 均已落地 |
-| `knowledge/claims.py` | 三条规则正则 + 属性词典 + `_norm_value` 归一 + 防误报 + `topic_similarity` 均已落地 |
-| `knowledge/conflicts.py` | `detect_conflicts` / `connected_components`（并查集）/ `resolve_cluster` / `build_evidence_record` / `detect_and_build` 均已落地 |
-| `knowledge/tests/test_knowledge.py` | **23 个离线单测**（含 `test_state_asymmetry_detects_conflict` 否定不对称用例），零外部调用、零模型流量，是 §5 验收断言的一手依据 |
-| `knowledge/__init__.py` | 统一导出 29 个符号，目录地图自解释 |
-| `webapp/` 接入层 | #41 已全部落地、#43 实跑：`db.py` 6 个时效列 + `_migrate_knowledge_columns()` 幂等迁移、`routers_knowledge.py` 四端点、`rag.py::_apply_freshness()`、`routers_chat.py::_source_dict()`、前端第 13 视图、`knowledge/samples.py`；按 team-lead 最终口径标 `已实现（演示级）` |
+| `agent/retriever/knowledge/contracts.py` | 6 个数据类 + 过期动作 / 冲突类型 / 裁决结果常量，字段与分派说明一致 |
+| `agent/retriever/knowledge/freshness.py` | `parse_ts` / `age_days` / `decay_factor` / `evaluate` / `rerank` / `summary` / `meta_from_row` 均已落地 |
+| `agent/retriever/knowledge/claims.py` | 三条规则正则 + 属性词典 + `_norm_value` 归一 + 防误报 + `topic_similarity` 均已落地 |
+| `agent/retriever/knowledge/conflicts.py` | `detect_conflicts` / `connected_components`（并查集）/ `resolve_cluster` / `build_evidence_record` / `detect_and_build` 均已落地 |
+| `agent/retriever/knowledge/tests/test_knowledge.py` | **23 个离线单测**（含 `test_state_asymmetry_detects_conflict` 否定不对称用例），零外部调用、零模型流量，是 §5 验收断言的一手依据 |
+| `agent/retriever/knowledge/__init__.py` | 统一导出 29 个符号，目录地图自解释 |
+| `backend/webapp/` 接入层 | #41 已全部落地、#43 实跑：`db.py` 6 个时效列 + `_migrate_knowledge_columns()` 幂等迁移、`routers_knowledge.py` 四端点、`rag.py::_apply_freshness()`、`routers_chat.py::_source_dict()`、前端第 13 视图、`agent/retriever/knowledge/samples.py`；按 team-lead 最终口径标 `已实现（演示级）` |
 
-> 按 team-lead 最终确认，接入层与前端「知识治理」视图标 **`已实现（演示级）`**；但保留两条限定：`webapp/rag.py` 新鲜度重排**默认关闭**（`WEBAPP_FRESHNESS_ENABLED=1` 才开，避免打断 33 项端到端自测），**生成层注入 `EvidenceRecord` 仍为 `只设计`**（证据已就绪、未注入 prompt）。遵循 `report/assessment/kb-capability-checklist.md` §0.4：**文档与源码有出入以源码为准**。
+> 按 team-lead 最终确认，接入层与前端「知识治理」视图标 **`已实现（演示级）`**；但保留两条限定：`backend/webapp/rag.py` 新鲜度重排**默认关闭**（`WEBAPP_FRESHNESS_ENABLED=1` 才开，避免打断 33 项端到端自测），**生成层注入 `EvidenceRecord` 仍为 `只设计`**（证据已就绪、未注入 prompt）。遵循 `docs/reports/assessment/kb-capability-checklist.md` §0.4：**文档与源码有出入以源码为准**。
 
 ### 0.4 不编造声明
 
 1. 本篇**不产出任何实测数字**：未执行测试、未跑压测、无准确率 / 延迟 / 吞吐 / 价格 / SLO 数值。
-2. §5 的「验证命令 / 断言」是**判定条件**，对应 `test_knowledge.py` 里真实存在的函数；本篇未执行测试、不写「已通过 N 条」，23 项离线单测由主理人在 #43 统一实跑，结果见 `docs/knowledge/04-design.md` 的验收条件与 `knowledge/tests/`。
+2. §5 的「验证命令 / 断言」是**判定条件**，对应 `test_knowledge.py` 里真实存在的函数；本篇未执行测试、不写「已通过 N 条」，23 项离线单测由主理人在 #43 统一实跑，结果见 `docs/knowledge/04-design.md` 的验收条件与 `agent/retriever/knowledge/tests/`。
 3. 所有阈值（`half_life_days=90`、`stale_after_days=365`、`blend=0.65`、`demote_floor=0.10`、`stale_alert_ratio=0.10`、`topic_sim_min=0.30`、`min_confidence=0.5`）均为**代码里的演示默认经验起始值，非压测结论，需用真实语料校准**。
 4. 凡引用 `01-research.md` 的公开经验值（如「一般知识过期占比 > 10% 触发重建」等），一律标注**公开经验值 / 案例参考，非本项目实测**。
 5. 接口地址、鉴权、配额、价格一律不写，沿用项目 `__TBC__` 占位纪律。
 
-## 1. 为什么单独一个 `knowledge/` 包
+## 1. 为什么单独一个 `agent/retriever/knowledge/` 包
 
 三层职责必须分开，否则「选哪段文字」和「该不该信这段文字」会被搅在一起：
 
 | 层 | 落点 | 管什么 | 不管什么 |
 |---|---|---|---|
-| 解析层 | `parsing/` + `backend/app/services/parser.py` | **字节 → 结构化文本**：分页、表格、OCR、质量门禁、三级策略 | 不管证据是否互斥、是否过期 |
-| 治理层 | `knowledge/`（本篇） | **哪些证据适用、是否互斥、如何裁决**：新鲜度、适用性、`Claim`、冲突、`EvidenceRecord` | 不做向量召回、不改分块 |
-| 检索 / 生成层 | `webapp/rag.py`、`webapp/routers_chat.py` | 词法门禁 → 向量排序 → 可选 rerank → SSE 生成 → 来源卡片 | 治理判定由 `knowledge/` 以纯函数给出 |
+| 解析层 | `backend/parsing/` + `backend/app/services/parser.py` | **字节 → 结构化文本**：分页、表格、OCR、质量门禁、三级策略 | 不管证据是否互斥、是否过期 |
+| 治理层 | `agent/retriever/knowledge/`（本篇） | **哪些证据适用、是否互斥、如何裁决**：新鲜度、适用性、`Claim`、冲突、`EvidenceRecord` | 不做向量召回、不改分块 |
+| 检索 / 生成层 | `backend/webapp/rag.py`、`backend/webapp/routers_chat.py` | 词法门禁 → 向量排序 → 可选 rerank → SSE 生成 → 来源卡片 | 治理判定由 `agent/retriever/knowledge/` 以纯函数给出 |
 
-**不塞进 `parsing/` 的理由**：`parsing/` 的下游契约是 `ChunkSpec(page_no, section_path, block_type, confidence, source_level, parent_seq) → chunks 表 / Milvus / 引用`，`docs/parsing/01-overview.md` 明确「完全不动」。治理判定发生在**检索之后**，需要的是 `rag.retrieve()` 的 hit（含 `score` / `doc_id` / `chunk_id`）与文档时效元数据，而不是解析期的页级信号。若塞进解析层，就得改 `ChunkSpec`、动 P0/P1/P2 三级策略与质量门禁，口径全乱。
+**不塞进 `backend/parsing/` 的理由**：`backend/parsing/` 的下游契约是 `ChunkSpec(page_no, section_path, block_type, confidence, source_level, parent_seq) → chunks 表 / Milvus / 引用`，`docs/parsing/01-overview.md` 明确「完全不动」。治理判定发生在**检索之后**，需要的是 `rag.retrieve()` 的 hit（含 `score` / `doc_id` / `chunk_id`）与文档时效元数据，而不是解析期的页级信号。若塞进解析层，就得改 `ChunkSpec`、动 P0/P1/P2 三级策略与质量门禁，口径全乱。
 
 **不塞进 `rag.py` 的理由**：新鲜度与冲突是可独立复算、可独立单测、可被前端逐条展示的判定，不是检索排序的一个 `if`。塞进去会让 `retrieve()` 同时承担召回、衰减、claim 抽取、冲突裁决四件事，既不可测也不可解释。
 
-**纯函数包的好处**（与 `parsing/` 01「脱离 FastAPI 单独 import、单独跑单测」同构）：`knowledge/` 不依赖 FastAPI / 数据库 / 向量库 / 外部模型，全部判定落到可序列化、可复算的字段上；`contracts.py` 先定契约再写策略；`tests/` 零外部调用可离线跑。前端「知识治理」视图能逐条展示「为什么这一条被降权 / 为什么这一簇转人工」，正是因为它拿到的是结构化结果而非黑盒日志。
+**纯函数包的好处**（与 `backend/parsing/` 01「脱离 FastAPI 单独 import、单独跑单测」同构）：`agent/retriever/knowledge/` 不依赖 FastAPI / 数据库 / 向量库 / 外部模型，全部判定落到可序列化、可复算的字段上；`contracts.py` 先定契约再写策略；`tests/` 零外部调用可离线跑。前端「知识治理」视图能逐条展示「为什么这一条被降权 / 为什么这一簇转人工」，正是因为它拿到的是结构化结果而非黑盒日志。
 
 **下游契约零改动**：`ChunkSpec`、`chat_sources` 引用卡片、`rag.retrieve()` 返回结构均不变；`rerank()` 只在 hit 上追加 `freshness` 与 `effective_score` 字段，属于**附加元数据**，不改原有键。
 
@@ -89,14 +89,14 @@ flowchart TD
 
 | 步 | 落点文件 | 主要产出 | 三态 |
 |---|---|---|---|
-| ① 上传 → 解析 → 分块 | `parsing/`、`webapp/rag.py` | `chunks` / `chunk_embeddings` | `已实现`（既有链路） |
-| ② 检索召回 | `webapp/rag.py::retrieve()` | hit：`score` / `doc_id` / `chunk_id` / `text` | `已实现` |
-| ③ 新鲜度重排 | `knowledge/freshness.py::rerank()`、`webapp/rag.py::_apply_freshness()` | `effective_score` + `FreshnessResult` | `已实现`（演示级，默认关闭） |
-| ④ 断言抽取 | `knowledge/claims.py::extract_claims()` | `Claim[]`（含 `text` / `chunk_id` / `key`） | `已实现` |
-| ⑤ 冲突检测 | `knowledge/conflicts.py::detect_conflicts()` | `Conflict[]`（未裁决） | `已实现` |
+| ① 上传 → 解析 → 分块 | `backend/parsing/`、`backend/webapp/rag.py` | `chunks` / `chunk_embeddings` | `已实现`（既有链路） |
+| ② 检索召回 | `backend/webapp/rag.py::retrieve()` | hit：`score` / `doc_id` / `chunk_id` / `text` | `已实现` |
+| ③ 新鲜度重排 | `agent/retriever/knowledge/freshness.py::rerank()`、`backend/webapp/rag.py::_apply_freshness()` | `effective_score` + `FreshnessResult` | `已实现`（演示级，默认关闭） |
+| ④ 断言抽取 | `agent/retriever/knowledge/claims.py::extract_claims()` | `Claim[]`（含 `text` / `chunk_id` / `key`） | `已实现` |
+| ⑤ 冲突检测 | `agent/retriever/knowledge/conflicts.py::detect_conflicts()` | `Conflict[]`（未裁决） | `已实现` |
 | ⑥ 分簇与裁决 | `connected_components()` / `resolve_cluster()` | 带 `resolution` / `winner_id` / `needs_review` 的 `Conflict[]` | `已实现` |
 | ⑦ 证据记录 | `build_evidence_record()` | `EvidenceRecord` + `conflict_signal` | `已实现` |
-| ⑧ 生成层契约 | `webapp/routers_chat.py` | 显式披露 / 并列两版本 / 转人工 | `只设计`（证据已就绪，未注入 prompt） |
+| ⑧ 生成层契约 | `backend/webapp/routers_chat.py` | 显式披露 / 并列两版本 / 转人工 | `只设计`（证据已就绪，未注入 prompt） |
 | ⑨ 来源卡片 | 前端「知识治理」第 13 视图 | 开关前后排序对照、逐条 `reason` | `已实现`（演示级） |
 
 > 两条触发路径：**在线**为 ②→⑨（每次查询）；**离线入库**可复用 ④⑤ 对新文档做冲突预标记，把「待审核」挡在正式索引之前（`01-research.md` §3.2 的两阶段）——该预标记流水线本期仍属 `只设计`。
@@ -131,7 +131,7 @@ effective = base_score * (1 - blend + blend * decay)
 | `blend=0` | 任意 | `base` | 等价于只按相关性 |
 | `blend=1` | 0.10 | `base × 0.10` | 几乎完全由新鲜度决定 |
 
-> 上表为**纯算术示意算例，参数为代码默认值，非本项目实测**。**为什么乘性**：新鲜度是对相关性打折扣而非相加；`α·cos+(1−α)·w` 那类线性相加会让相关性为 0 的文档因「足够新」拿到正分被召回，乘性形式保证 `base=0 → effective=0`，**不把不相关内容硬凑进来**，与 `webapp/rag.py`「词法门禁」口径一致；`1−blend` 为保底项、`blend·decay` 为衰减项，两项之和恒在 `[1−blend, 1]`，边界可证。
+> 上表为**纯算术示意算例，参数为代码默认值，非本项目实测**。**为什么乘性**：新鲜度是对相关性打折扣而非相加；`α·cos+(1−α)·w` 那类线性相加会让相关性为 0 的文档因「足够新」拿到正分被召回，乘性形式保证 `base=0 → effective=0`，**不把不相关内容硬凑进来**，与 `backend/webapp/rag.py`「词法门禁」口径一致；`1−blend` 为保底项、`blend·decay` 为衰减项，两项之和恒在 `[1−blend, 1]`，边界可证。
 
 ### 3.4 为什么 `age` 优先用 `last_verified_at` 而不是 `created_at`
 
@@ -254,8 +254,8 @@ effective = base_score * (1 - blend + blend * decay)
 
 ## 5. 可量化验收标准（16 条）
 
-> 全部为**待执行的判定条件**，非运行结果。验证命令统一为 `pytest knowledge/tests/test_knowledge.py -q`（离线、零外部调用）；下表「验证断言」列引用该文件中真实存在的测试函数 / 断言表达式。
-> **本篇未执行测试**，23 项离线单测由主理人在 #43 统一实跑，结果见 `docs/knowledge/04-design.md` 的验收条件与 `knowledge/tests/`；本篇不产出通过 / 失败数字。
+> 全部为**待执行的判定条件**，非运行结果。验证命令统一为 `pytest agent/retriever/knowledge/tests/test_knowledge.py -q`（离线、零外部调用）；下表「验证断言」列引用该文件中真实存在的测试函数 / 断言表达式。
+> **本篇未执行测试**，23 项离线单测由主理人在 #43 统一实跑，结果见 `docs/knowledge/04-design.md` 的验收条件与 `agent/retriever/knowledge/tests/`；本篇不产出通过 / 失败数字。
 > 表中阈值一律为**演示默认经验起始值，非压测结论，需用真实语料校准**。
 
 | 编号 | 指标定义 | 阈值 / 判定 | 验证命令或断言 |
@@ -283,15 +283,15 @@ effective = base_score * (1 - blend + blend * decay)
 
 | 既有能力 | 关系（不互相打乱口径） |
 |---|---|
-| `parsing/` 三级策略（P0/P1/P2）+ 质量门禁 | `knowledge/` 在**检索之后**介入，`ChunkSpec` 下游契约零改动，P0/P1/P2 与 `needs_upgrade` 逻辑无需改动；`source_level`(L1/L2/L3) / `confidence` 是解析质量信号，与治理层 `authority` 语义不同，禁止互相顶替 |
-| 90:10 预算闸门（`VISION_ESCALATION_RATIO=0.10`） | 它是解析阶段「最贵链路最多占 10% 页」的**熔断线**；`knowledge/` 是纯标准库规则计算，**不调用任何外部模型、不消耗 P2 名额、不复用同一常量、不合并成一个「预算」**；本期无模型级冲突调用，故不存在配额冲突 |
-| 三维限流（按 IP / 用户 / 租户维度） | `knowledge/` 是纯函数，不发起网络请求、不增加限流维度；接入层若新增 API，沿用既有中间件，不改限流口径 |
+| `backend/parsing/` 三级策略（P0/P1/P2）+ 质量门禁 | `agent/retriever/knowledge/` 在**检索之后**介入，`ChunkSpec` 下游契约零改动，P0/P1/P2 与 `needs_upgrade` 逻辑无需改动；`source_level`(L1/L2/L3) / `confidence` 是解析质量信号，与治理层 `authority` 语义不同，禁止互相顶替 |
+| 90:10 预算闸门（`VISION_ESCALATION_RATIO=0.10`） | 它是解析阶段「最贵链路最多占 10% 页」的**熔断线**；`agent/retriever/knowledge/` 是纯标准库规则计算，**不调用任何外部模型、不消耗 P2 名额、不复用同一常量、不合并成一个「预算」**；本期无模型级冲突调用，故不存在配额冲突 |
+| 三维限流（按 IP / 用户 / 租户维度） | `agent/retriever/knowledge/` 是纯函数，不发起网络请求、不增加限流维度；接入层若新增 API，沿用既有中间件，不改限流口径 |
 | C33（10 具名 `data-view` + 6 具名 loader 存在性检查） | 前端「知识治理」为**第 13 个 `data-view`**（已落盘），只新增视图、不改动既有 10 个具名 view 与 6 个具名 loader 的存在性检查 |
-| 冻结区 `eval/` `demo/` `evalbench/` | **零改动**；§5 验收走 `knowledge/tests/`，不进 `eval/`，不触碰 `__TBC__` / `NOT_COMPARABLE` / `real_api` 阻断口径；金标 / 金丝雀集若将来引入，须走 `eval/config/objects/` 版本化对象新增 |
-| 低思考档（DeepSeek V4.1 Flash） | `knowledge/` 不调 LLM，与生成模型档位无关；`EvidenceRecord.conflict_signal` 只是交给生成层的结构化输入，不改变提示词档位 |
+| 冻结区 `evals/eval/` `demo/` `evals/evalbench/` | **零改动**；§5 验收走 `agent/retriever/knowledge/tests/`，不进 `evals/eval/`，不触碰 `__TBC__` / `NOT_COMPARABLE` / `real_api` 阻断口径；金标 / 金丝雀集若将来引入，须走 `evals/eval/config/objects/` 版本化对象新增 |
+| 低思考档（DeepSeek V4.1 Flash） | `agent/retriever/knowledge/` 不调 LLM，与生成模型档位无关；`EvidenceRecord.conflict_signal` 只是交给生成层的结构化输入，不改变提示词档位 |
 | P2 视觉能力（已接通、双图功能连通性实测） | 治理层不消费视觉端点、不改 `image_url` 契约；P2 仍是「功能连通性、非质量基线」，本设计篇不改该判定 |
-| `backend` 13 步去 tenant 数据模型改造 | **方案已定、代码尚未改造**（`docs/parsing/01-overview.md` §7、`report/assessment/kb-capability-checklist.md` §4.3）；本期 `knowledge/` 是独立纯函数包，不依赖、不推动、不代表该改造已落地 |
-| `docs/parsing/05` 三态图例与诚实边界 | 本篇三态是设计判断，与 `eval/` 冻结口径相互独立、不绕过；沿用「成本与延迟只做定性、不写实测数字」 |
+| `backend` 13 步去 tenant 数据模型改造 | **方案已定、代码尚未改造**（`docs/parsing/01-overview.md` §7、`docs/reports/assessment/kb-capability-checklist.md` §4.3）；本期 `agent/retriever/knowledge/` 是独立纯函数包，不依赖、不推动、不代表该改造已落地 |
+| `docs/parsing/05` 三态图例与诚实边界 | 本篇三态是设计判断，与 `evals/eval/` 冻结口径相互独立、不绕过；沿用「成本与延迟只做定性、不写实测数字」 |
 
 ## 7. 三态表
 
@@ -299,28 +299,28 @@ effective = base_score * (1 - blend + blend * decay)
 
 | 能力 | 落点 | 证据 |
 |---|---|---|
-| 数据契约（6 个数据类 + 常量） | `knowledge/contracts.py` | `FreshnessPolicy` / `DocMeta` / `FreshnessResult` / `Claim` / `Conflict` / `EvidenceRecord` |
-| 时间衰减、适用性门控、过期三档、重排、汇总、行转换 | `knowledge/freshness.py` | 7 个函数，`test_knowledge.py` 前 8 个用例 |
-| 规则级 claim 抽取、属性词典、归一化、防误报、主题相似度 | `knowledge/claims.py` | 3 条正则 + `_norm_value` + `topic_similarity` |
-| 冲突检测、并查集分簇、按簇裁决、证据记录 | `knowledge/conflicts.py` | `detect_and_build` 一步到位 |
-| 离线单测（零外部调用） | `knowledge/tests/test_knowledge.py` | 23 个测试函数（含否定不对称用例） |
-| 统一导出 | `knowledge/__init__.py` | 29 个符号 |
-| 演示场景与前端可视化 | `knowledge/samples.py`、`webapp/static/`「知识治理」视图 | `DEMO-FRESHNESS-CONFLICT-001` 合成场景（6 份文档 / 2 个冲突簇：`freshness`+`needs_review=True` 与 `authority`+`needs_review=False` 各一 / 3 条负向对照）、开关前后排序对照、逐条 `reason` |
+| 数据契约（6 个数据类 + 常量） | `agent/retriever/knowledge/contracts.py` | `FreshnessPolicy` / `DocMeta` / `FreshnessResult` / `Claim` / `Conflict` / `EvidenceRecord` |
+| 时间衰减、适用性门控、过期三档、重排、汇总、行转换 | `agent/retriever/knowledge/freshness.py` | 7 个函数，`test_knowledge.py` 前 8 个用例 |
+| 规则级 claim 抽取、属性词典、归一化、防误报、主题相似度 | `agent/retriever/knowledge/claims.py` | 3 条正则 + `_norm_value` + `topic_similarity` |
+| 冲突检测、并查集分簇、按簇裁决、证据记录 | `agent/retriever/knowledge/conflicts.py` | `detect_and_build` 一步到位 |
+| 离线单测（零外部调用） | `agent/retriever/knowledge/tests/test_knowledge.py` | 23 个测试函数（含否定不对称用例） |
+| 统一导出 | `agent/retriever/knowledge/__init__.py` | 29 个符号 |
+| 演示场景与前端可视化 | `agent/retriever/knowledge/samples.py`、`backend/webapp/static/`「知识治理」视图 | `DEMO-FRESHNESS-CONFLICT-001` 合成场景（6 份文档 / 2 个冲突簇：`freshness`+`needs_review=True` 与 `authority`+`needs_review=False` 各一 / 3 条负向对照）、开关前后排序对照、逐条 `reason` |
 
-> 讲解口径：**规则级 / 演示级已实现**，可讲「纯函数可复算、判定可解释、离线可跑、接入层可演示」；**不能讲**「生产级准确率达标、已在默认问答链路全量生效、已通过真实语料评测」——`webapp/rag.py` 新鲜度重排默认关闭。
+> 讲解口径：**规则级 / 演示级已实现**，可讲「纯函数可复算、判定可解释、离线可跑、接入层可演示」；**不能讲**「生产级准确率达标、已在默认问答链路全量生效、已通过真实语料评测」——`backend/webapp/rag.py` 新鲜度重排默认关闭。
 
 ### 7.2 已实现（演示级）与仍待设计的边界
 
 按 team-lead 最终确认，#41 接入层已全部落地、#43 实跑，以下 6 项标 `已实现（演示级）`：
 
-- `webapp/db.py`：6 个时效元数据列 + `_migrate_knowledge_columns()` 幂等迁移
-- `webapp/routers_knowledge.py`：`/api/knowledge/status|policy|scenario|detect` 四个端点，写接口仅 admin
-- `webapp/rag.py`：`_apply_freshness()` 可选叠加，hit 带 `freshness` / `effective_score`
-- `webapp/routers_chat.py`：`_source_dict()` 透传到 SSE 来源
-- `webapp/static/`：「知识治理」视图（第 13 个 `data-view`）
-- `knowledge/samples.py`：`DEMO-FRESHNESS-CONFLICT-001` 合成场景（6 份文档、2 个冲突簇、3 条负向对照）
+- `backend/webapp/db.py`：6 个时效元数据列 + `_migrate_knowledge_columns()` 幂等迁移
+- `backend/webapp/routers_knowledge.py`：`/api/knowledge/status|policy|scenario|detect` 四个端点，写接口仅 admin
+- `backend/webapp/rag.py`：`_apply_freshness()` 可选叠加，hit 带 `freshness` / `effective_score`
+- `backend/webapp/routers_chat.py`：`_source_dict()` 透传到 SSE 来源
+- `backend/webapp/static/`：「知识治理」视图（第 13 个 `data-view`）
+- `agent/retriever/knowledge/samples.py`：`DEMO-FRESHNESS-CONFLICT-001` 合成场景（6 份文档、2 个冲突簇、3 条负向对照）
 
-**两条限定（不夸大完成度）**：`webapp/rag.py` 的新鲜度重排**默认关闭**（`WEBAPP_FRESHNESS_ENABLED=1` 才开，避免打断 33 项端到端自测）；**生成层注入 `EvidenceRecord` 仍为 `只设计`**——证据记录已就绪，但尚未注入 prompt，故「显式披露 / 并列两版本 / 转人工」的生成层契约未落地。离线入库预标记流水线同属 `只设计`。**若源码已变以源码为准**（§0.3）。
+**两条限定（不夸大完成度）**：`backend/webapp/rag.py` 的新鲜度重排**默认关闭**（`WEBAPP_FRESHNESS_ENABLED=1` 才开，避免打断 33 项端到端自测）；**生成层注入 `EvidenceRecord` 仍为 `只设计`**——证据记录已就绪，但尚未注入 prompt，故「显式披露 / 并列两版本 / 转人工」的生成层契约未落地。离线入库预标记流水线同属 `只设计`。**若源码已变以源码为准**（§0.3）。
 
 ### 7.3 未做（明确点名，不写成已完成）
 
@@ -334,12 +334,12 @@ effective = base_score * (1 - blend + blend * decay)
 
 ### 7.4 口径对齐
 
-本篇三态与 `01-research.md`（调研篇专用三态）、`report/assessment/kb-capability-checklist.md`（四档：已实现 / 演示级 / 架构预留 / 未做）、`docs/parsing/05`（三态图例）**相互独立**：本篇不改写任何既有文档的状态列，引用既有能力时沿用原词。§7.2 按 team-lead 最终口径标 `已实现（演示级）`，但生成层 prompt 注入仍 `只设计`；凡 `只设计` 项一律说「留了扩展点、能讲清为什么现在不做、什么条件下才做」，不说成已落地。
+本篇三态与 `01-research.md`（调研篇专用三态）、`docs/reports/assessment/kb-capability-checklist.md`（四档：已实现 / 演示级 / 架构预留 / 未做）、`docs/parsing/05`（三态图例）**相互独立**：本篇不改写任何既有文档的状态列，引用既有能力时沿用原词。§7.2 按 team-lead 最终口径标 `已实现（演示级）`，但生成层 prompt 注入仍 `只设计`；凡 `只设计` 项一律说「留了扩展点、能讲清为什么现在不做、什么条件下才做」，不说成已落地。
 
 ## 8. 诚实边界
 
-- 本篇是**设计说明**；「已实现」含 `knowledge/` 纯函数包、23 项离线单测，以及按 team-lead 最终口径确认的 `#41 接入层（演示级）`。但 `webapp/rag.py` 新鲜度重排默认关闭、生成层注入 `EvidenceRecord` 仍 `只设计`，**不等于功能已在默认问答链路全量生效**。
-- §5 的 16 条是**判定条件**，本篇未运行 `pytest`、不产出「已通过 / 失败」数字；23 项离线单测由主理人在 #43 统一实跑，结果见 `docs/knowledge/04-design.md` 的验收条件与 `knowledge/tests/`；阈值全是演示经验起始值，非压测结论。
+- 本篇是**设计说明**；「已实现」含 `agent/retriever/knowledge/` 纯函数包、23 项离线单测，以及按 team-lead 最终口径确认的 `#41 接入层（演示级）`。但 `backend/webapp/rag.py` 新鲜度重排默认关闭、生成层注入 `EvidenceRecord` 仍 `只设计`，**不等于功能已在默认问答链路全量生效**。
+- §5 的 16 条是**判定条件**，本篇未运行 `pytest`、不产出「已通过 / 失败」数字；23 项离线单测由主理人在 #43 统一实跑，结果见 `docs/knowledge/04-design.md` 的验收条件与 `agent/retriever/knowledge/tests/`；阈值全是演示经验起始值，非压测结论。
 - 所有算术示例（§3.3）为**假设 / 代码默认参数的纯算式演示**，非本项目语料、非评测结论。
 - 引用 `01-research.md` 的公开经验值、CONFLICTS 分类、RAGAS 指标等，均按 §0.4 处理为**公开经验值 / 案例参考，非本项目实测**；未独立核实的论文结论不作依据。
 - 不写价格、接口地址、鉴权、配额、错误码、P95 / 吞吐 / 耗时等本项目未实测数字。

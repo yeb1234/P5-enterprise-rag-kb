@@ -98,8 +98,8 @@ saver = PostgresSaver(conn)
 
 **症状**：控制台有 4 条 trace、节点名也都在，但打开就是「啥都没有」，业务问答一条也看不到。
 
-**根因**：上报机制一直是通的，问题在**覆盖面**。当时只有 `agentflow/` 这条独立并行链路
-埋了点，真正在跑的 `webapp/routers_chat.py`（SSE 对话）、文档上传解析、检索调试
+**根因**：上报机制一直是通的，问题在**覆盖面**。当时只有 `agent/graphs/agentflow/` 这条独立并行链路
+埋了点，真正在跑的 `backend/webapp/routers_chat.py`（SSE 对话）、文档上传解析、检索调试
 全部零埋点。再加上一次 `graph.invoke` 只算 1 条 trace（下面挂 N 个节点 run），
 跑过两次就只剩两三条，看起来像「没动」。
 
@@ -177,7 +177,7 @@ PG 只存元数据，少一个都起不来——这是架构要求，不是性�
 **症状**：一条 trace 里 `rag.retrieve` 出现两次，耗时看起来翻倍。
 
 **根因**：`webapp.rag.retrieve` 自己已经埋了 retriever observation，
-`agentflow/runner.py` 的 `_real_retriever` 又在外层包了一次。
+`agent/graphs/agentflow/runner.py` 的 `_real_retriever` 又在外层包了一次。
 
 **修法**：只在**没有自己埋点的边界**包一层。`rag.retrieve` 有埋点就不再包；
 `llm.chat`、`guardrails.output` 打裸 HTTP / 直接调函数，才需要包。
@@ -418,7 +418,7 @@ ClickHouse ≥ 25.12、Python SDK ≥ 4.7.0。升级本身顺利，坑都在周�
 
 **1. 容器版 webapp 从来没上报过 trace**
 
-`webapp/Dockerfile` 的 pip 列表漏了 `langfuse`，启动日志只有一句
+`backend/webapp/Dockerfile` 的 pip 列表漏了 `langfuse`，启动日志只有一句
 `[tracer] langfuse init skipped: ModuleNotFoundError`，之后一切正常——安静得像在报。
 以前所有验证都是宿主机跑脚本，所以没人发现。判据：`docker logs kb-webapp | grep tracer`，
 必须是 `langfuse ready`，`skipped` 就是没装。

@@ -33,7 +33,7 @@
 | 契约槽位 | `OBJ-ADAPTER-CONTRACTS` 中预留的 `__TBC__` 接入字段 |
 | 版本化对象 | 独立可标识、带版本/生效范围/依赖/变更记录的配置单元 |
 | 统一记录 | `eval-record/v0.1` 逐用例 JSONL 记录 + manifest + summary |
-| 两端对齐 | 演示侧 `demo/out/demo_run_result.json` 与验证侧 `eval/results/` 产物逐字段一致 |
+| 两端对齐 | 演示侧 `delivery/demo/out/demo_run_result.json` 与验证侧 `evals/evals/eval/results/` 产物逐字段一致 |
 | 不静默 | 异常/评分不可用必须记录状态与原因，不得记 0 分或丢弃用例 |
 | 可比较性 | `comparable=false` 表示占位结果不得用于质量结论 |
 
@@ -61,23 +61,23 @@ flowchart LR
 
 1. Python 3.10+（本机实测 3.13.14）；**无需 pip install、无需网络、无需任何凭据**。
 2. 工作目录为项目根目录（路径含中文不影响，按文档里的相对命令执行）。
-3. 已存在 `eval/` 离线评测链路与 `demo/` 物料；若 `eval/results/` 为空，S5 会自动生成。
+3. 已存在 `evals/eval/` 离线评测链路与 `delivery/demo/` 物料；若 `evals/evals/eval/results/` 为空，S5 会自动生成。
 
 ## 5. 操作步骤与预期结果
 
 | 步 | 时间 | 操作（可复制） | 预期结果 | 观测点 |
 |---|---|---|---|---|
-| S1 | 1′ | 读 `demo/scenario.json` 场景卡 | 场景 / 目标 / 边界三者明确，9 步 12 分钟 | 场景卡 |
-| S2 | 1′ | `python demo/demo_runner.py` | 纯标准库、`network_calls=0`、`credentials_loaded=false` | 台本 S2【实际】 |
-| S3 | 1′ | `python eval/run_eval.py --check-contracts` | **35 个**契约槽位、**26 项** blocking、**9 项** optional、`ready_for_real_api=false` | 台本 S3【实际】 |
-| S4 | 1′ | `python eval/run_eval.py --list-objects` | **14 个** `object_id@version`，`config_snapshot_hash` 可见 | 台本 S4【实际】 |
-| S5 | 2′ | `python eval/run_eval.py` | **26 条**用例；`ok=23 / degraded=2 / incomplete=1`（**23 / 2 / 1**）；`OFFLINE_READY`；`determinism_pass=true`；`stage_1_pass=true` | 台本 S5【实际】 |
-| S6 | 2′ | `python demo/inspect_record.py C-001` | 六步齐全；`chunk_count=4`；`recall_at_k=1.0`；回答带 `[1]` 引用 | 台本 S6【实际】 |
-| S7 | 2′ | `python demo/inspect_record.py C-013`、`C-018`、`C-020` | 空文档 `chunk_count=0` 且拒答；超时 `degraded` 且留 `E_PLACEHOLDER_TIMEOUT`；评分不可用 `incomplete` 且 `composite_score=null` | 台本 S7【实际】 |
+| S1 | 1′ | 读 `delivery/demo/scenario.json` 场景卡 | 场景 / 目标 / 边界三者明确，9 步 12 分钟 | 场景卡 |
+| S2 | 1′ | `python delivery/demo/demo_runner.py` | 纯标准库、`network_calls=0`、`credentials_loaded=false` | 台本 S2【实际】 |
+| S3 | 1′ | `python evals/eval/run_eval.py --check-contracts` | **35 个**契约槽位、**26 项** blocking、**9 项** optional、`ready_for_real_api=false` | 台本 S3【实际】 |
+| S4 | 1′ | `python evals/eval/run_eval.py --list-objects` | **14 个** `object_id@version`，`config_snapshot_hash` 可见 | 台本 S4【实际】 |
+| S5 | 2′ | `python evals/eval/run_eval.py` | **26 条**用例；`ok=23 / degraded=2 / incomplete=1`（**23 / 2 / 1**）；`OFFLINE_READY`；`determinism_pass=true`；`stage_1_pass=true` | 台本 S5【实际】 |
+| S6 | 2′ | `python delivery/demo/inspect_record.py C-001` | 六步齐全；`chunk_count=4`；`recall_at_k=1.0`；回答带 `[1]` 引用 | 台本 S6【实际】 |
+| S7 | 2′ | `python delivery/demo/inspect_record.py C-013`、`C-018`、`C-020` | 空文档 `chunk_count=0` 且拒答；超时 `degraded` 且留 `E_PLACEHOLDER_TIMEOUT`；评分不可用 `incomplete` 且 `composite_score=null` | 台本 S7【实际】 |
 | S8 | 1′ | 见 [配套工具](03-demo-tools.md) 的变体 + 对比两条命令 | 变体 run 生成；**26 条**逐用例配对；`comparable=false` | `comparison.json` |
-| S9 | 1′ | 读 `eval/results/<run_id>/manifest.json` 与 `summary.json` | 四个复现要素齐备；两端对齐；结论 `NOT_COMPARABLE` | 台本 S9【实际】 |
+| S9 | 1′ | 读 `evals/evals/eval/results/<run_id>/manifest.json` 与 `summary.json` | 四个复现要素齐备；两端对齐；结论 `NOT_COMPARABLE` | 台本 S9【实际】 |
 
-> 最省事的演示方式：直接执行 `python demo/demo_runner.py`。它会**自动依次跑完 S1–S9**，
+> 最省事的演示方式：直接执行 `python delivery/demo/demo_runner.py`。它会**自动依次跑完 S1–S9**，
 > 逐步打印【话术 / 操作 / 预期 / 实际 / 对齐】，末尾给出 `9/9 步对齐` 的结论。
 > 上表命令用于「观众要求单独复现某一步」时手动敲。
 
@@ -123,7 +123,7 @@ flowchart LR
 | 现象 | 处理 |
 |---|---|
 | 台本出现 `✗ 存在不一致` | 直接读该步 `!` 行，里面写明「预期 / 实际」；按 [测试话术](02-demo-talktrack.md) 的应急话术说明 |
-| 命令报「找不到 run」 | 先执行 `python eval/run_eval.py` 再重跑该步 |
+| 命令报「找不到 run」 | 先执行 `python evals/eval/run_eval.py` 再重跑该步 |
 | 时间不够 | 只跑 S1、S3、S5、S6、S7、S9（约 7 分钟），S4/S8 用话术带过 |
 | 观众追问质量结论 | 统一回答：占位结果 `comparable=false`，结论 `NOT_COMPARABLE`，阈值冻结前不判 PASS |
 

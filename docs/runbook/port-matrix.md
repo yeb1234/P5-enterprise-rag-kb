@@ -10,7 +10,7 @@
 | Redis | `12605` | `6379` | `redis://127.0.0.1:12605/0`；卷 `kb-infra_redisdata` |
 | Neo4j（可选） | `17405` / `17605` | `7474` / `7687` | `http://127.0.0.1:17405/`；图检索，Bolt `17605` |
 | API 直连 | `12705` | `8765` | `http://127.0.0.1:12705/api-docs`；与主站同一 webapp 容器 |
-| 解析 API（可选 profile） | `12805` | `8766` | `http://127.0.0.1:12805/health/live`；独立 `parsing/server.py`，未启动时不占端口 |
+| 解析 API（可选 profile） | `12805` | `8766` | `http://127.0.0.1:12805/health/live`；独立 `backend/parsing/server.py`，未启动时不占端口 |
 | Langfuse | `12795` | `3000` | `http://127.0.0.1:12795/`；自托管观测台 |
 | Langfuse 依赖 | `18123` / `19005` / `19015` | `8123` / `9000` / `9001` | ClickHouse / MinIO API / MinIO Console；仅本机 |
 

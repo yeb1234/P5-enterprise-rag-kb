@@ -90,7 +90,7 @@ GET /api/settings/schema          # admin
 原来 9 个模块里散着 13 段提示词字面量。改「回答原则第 2 条」要改代码、跑测试、发版。
 搬进 PG 之后：改完即时生效、旧版可回滚、每次改动留痕（谁、什么时候、为什么）。
 
-代码里的 `DEFAULT_PROMPTS`（`webapp/prompts.py`）退化成两件事：
+代码里的 `DEFAULT_PROMPTS`（`backend/webapp/prompts.py`）退化成两件事：
 **首次启动的种子** 和 **库不可用时的兜底**。
 
 ### 2.2 13 个 key
@@ -212,6 +212,6 @@ curl -X POST -H "Authorization: Bearer $TOKEN" `
   http://127.0.0.1:12305/api/prompts/qa.answer.system/rollback/1
 ```
 
-**不要直接改 `webapp/prompts.py` 里的 `DEFAULT_PROMPTS` 来改线上行为**：
+**不要直接改 `backend/webapp/prompts.py` 里的 `DEFAULT_PROMPTS` 来改线上行为**：
 那只影响「库里没有这个 key」时的兜底，线上有 active 版本时根本不看它。
 改代码常量只该发生在「这个默认值本身要永久换掉」的时候，且改完要同步一个新的 seed 版本。

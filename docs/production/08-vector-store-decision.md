@@ -21,7 +21,7 @@
 
 这一点必须先说清，否则后面全是空谈。
 
-### 1.1 当前检索路径（`webapp/rag.py`）
+### 1.1 当前检索路径（`backend/webapp/rag.py`）
 
 ```
 _load_ready_chunks()            -- SELECT ... FROM chunks JOIN documents WHERE status='ready'（全表取文本）
@@ -51,7 +51,7 @@ Milvus 里确实有向量、也验过权限 expr，但**问答主链路一次都
 | 10,000 | 1.9 s | 0.7 s | **2.6 s** |
 | 100,000 | 18.5 s | 7.1 s | **25.6 s** |
 
-对照：**同一份 10 万条数据，numpy 批量 GEMM 是 2.57 ms/query**（公开基准 `evalfmt/publicbench` 实测）。
+对照：**同一份 10 万条数据，numpy 批量 GEMM 是 2.57 ms/query**（公开基准 `evals/evalfmt/publicbench` 实测）。
 同一份数据、同一个模型，**差 1 万倍**——差的不是算法，是「JSON 文本 + Python 循环」。
 
 > 另外 `vector(1024)` 的二进制是 `4 B × 1024 = 4096 B`，**文本形态胖 5.5 倍**，
@@ -225,7 +225,7 @@ B: connect()                → SHOW search_path  →  pg_catalog          # 拿
 **checkout 时**再补一条 `SET` 复核（`options` 只在建立连接那一刻生效，管不住会话级 `SET`）。
 复核要两次往返、约 **1.4 ms**，所以只在配置了 `WEBAPP_DB_SCHEMA` 时做。
 这就是「串库」这类 bug 的可怕之处：功能测试全绿，只有第二个借用人拿到的数据不对。
-`webapp/tests/test_pgkit_pool.py` 里有一条用例专门守它（故意污染，断言下一个借用人仍然正确）。
+`backend/webapp/tests/test_pgkit_pool.py` 里有一条用例专门守它（故意污染，断言下一个借用人仍然正确）。
 
 ## 7. 迁移步骤（2026-11-16 已执行；含实际路线）
 
@@ -296,7 +296,7 @@ SELECT e.chunk_id, 1 - (e.embedding <=> $1) AS score
 2. 计算 top-10 重合率，**目标 ≥ 99%**（不是 100%——ANN 是近似的，允许边界抖动）；
 3. 任一条重合率异常的，把两者 top-10 打出来人工看：通常是**并列分数**或**向量本身逐元素相同**
    （库里存在 5 组完全相同的向量，这是已知坑，别把「top1 不是自己」当 bug）；
-4. 再跑 `webapp/selftest.py` 33 项，确认召回不退化、引用准确率不变。
+4. 再跑 `backend/webapp/selftest.py` 33 项，确认召回不退化、引用准确率不变。
 
 这套对拍用 SQL 就能做，不需要双写、不需要新进程——这是 pgvector 相对 Milvus 的额外好处。
 

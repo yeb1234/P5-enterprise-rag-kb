@@ -39,7 +39,7 @@ WEBAPP_VECTOR_BACKEND=milvus     # 现在会降级，见第五节
 
 ## 三、接口约定
 
-`webapp/vectorstore.py` 的 `VectorStore` 只有五个方法：
+`backend/webapp/vectorstore.py` 的 `VectorStore` 只有五个方法：
 
 | 方法 | 契约 |
 |---|---|
@@ -125,13 +125,13 @@ backend=python
 
 ```bash
 # 1) 适配层契约（9 条）：三个实现注册、状态齐全、milvus 抛明确异常、pg 真表闭环
-pytest webapp/tests/test_vectorstore.py -q
+pytest backend/webapp/tests/test_vectorstore.py -q
 
 # 2) 检索链路没被重构弄坏（4 条）：pg 与 python 排序一致、分数口径、降级留痕
-pytest webapp/tests/test_rag_pgvector.py -q
+pytest backend/webapp/tests/test_rag_pgvector.py -q
 
 # 3) 全量
-pytest webapp/tests guardrails/tests agentflow/tests -q
+pytest backend/webapp/tests agent/harness/guardrails/tests agent/graphs/agentflow/tests -q
 ```
 
 实测（2026-11-30）：9 + 全量 **375 passed**。
@@ -150,10 +150,10 @@ GET /api/runtime/status
 
 | 文件 | 改动 |
 |---|---|
-| `webapp/vectorstore.py` | **新建**：`VectorStore` 抽象 + `PgVectorStore` / `PythonVectorStore` / `MilvusVectorStore` + `get_store()` / `describe_backends()` |
-| `webapp/rag.py` | `vector_backend()` 认 milvus；`_semantic_rank_pg` 的 SQL 与两处 upsert 改走适配层；新增 `_semantic_rank_milvus` 与 `_apply_vector_scores`；`_semantic_rank` 三级降级 |
-| `webapp/routers_runtime.py` | `/api/runtime/status` 增加 `vector` 段（active / backends / switch） |
-| `webapp/tests/test_vectorstore.py` | **新建**：9 条契约用例 |
+| `backend/webapp/vectorstore.py` | **新建**：`VectorStore` 抽象 + `PgVectorStore` / `PythonVectorStore` / `MilvusVectorStore` + `get_store()` / `describe_backends()` |
+| `backend/webapp/rag.py` | `vector_backend()` 认 milvus；`_semantic_rank_pg` 的 SQL 与两处 upsert 改走适配层；新增 `_semantic_rank_milvus` 与 `_apply_vector_scores`；`_semantic_rank` 三级降级 |
+| `backend/webapp/routers_runtime.py` | `/api/runtime/status` 增加 `vector` 段（active / backends / switch） |
+| `backend/webapp/tests/test_vectorstore.py` | **新建**：9 条契约用例 |
 
 **没有改的**：`settings.py`、`_semantic_rank_py`、召回与重排的参数、`chunk_embeddings` 表结构。
 pgvector 路径的行为逐字不变——这是敢在这条链路上动刀的前提。

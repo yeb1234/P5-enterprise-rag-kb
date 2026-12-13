@@ -71,7 +71,7 @@ chunk 为 800 字符 / overlap 100（共 23,617 块），指标是 Hit@k（top-k
 > 当时用的 `query_vectors.npy` 与语料块向量不是同一套实现（同文本 cos 仅 0.775–0.841，
 > 块侧 0.9994+）。用同一端点重嵌后，bge-m3 纯向量 H@1 是 **50.3%**、H@10 75.8%、MRR 0.590，
 > 已经高过表里"向量+重排"的 47.8%。BM25 行不受影响；混合、重排两行需要在新基线上重跑，
-> 重排是否还有增益目前没有有效数字。详见 `report/evaluation/multimodal-retrieval-strata.md` §9.1。
+> 重排是否还有增益目前没有有效数字。详见 `docs/reports/evaluation/multimodal-retrieval-strata.md` §9.1。
 
 | 方案 | H@1 | H@3 | H@5 | H@10 | H@20 | 延迟/题 |
 |---|---|---|---|---|---|---|

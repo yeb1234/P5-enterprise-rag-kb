@@ -15,14 +15,14 @@
 
 | 能力 | 代码/证据 | 结论 |
 |---|---|---|
-| pgvector 主链路召回 | `webapp/rag.py:439` 一条 SQL 做候选筛选（`d.status='ready'`）+ HNSW 余弦排序；143 候选 69.45ms → 2.18ms | 已落地（Milvus 退为对照）。**注意这条 SQL 不含权限过滤，权限是 G12** |
-| 解析队列 Celery + Redis | `webapp/queue.py`：`celery` 为主、Redis 不通时显式降级 `inline`，`get_busy_state()` 带 `backend` | **已落地（v1.7.0）**，07 / 01 的「只设计」已同步修正 |
-| 多副本限流 | `webapp/ratelimit_dist.py`：单次 `EVAL` 的 zset 滑动窗口；真 Redis 实测 2 副本放大 2.0× → 1.0× | 已落地 |
-| MCP 业务工具层 | `webapp/routers_mcp.py` + `webapp/toolregistry.py`，8 个工具、能力位、副作用分级、审批闸 | 已落地 |
+| pgvector 主链路召回 | `backend/webapp/rag.py:439` 一条 SQL 做候选筛选（`d.status='ready'`）+ HNSW 余弦排序；143 候选 69.45ms → 2.18ms | 已落地（Milvus 退为对照）。**注意这条 SQL 不含权限过滤，权限是 G12** |
+| 解析队列 Celery + Redis | `backend/webapp/queue.py`：`celery` 为主、Redis 不通时显式降级 `inline`，`get_busy_state()` 带 `backend` | **已落地（v1.7.0）**，07 / 01 的「只设计」已同步修正 |
+| 多副本限流 | `backend/webapp/ratelimit_dist.py`：单次 `EVAL` 的 zset 滑动窗口；真 Redis 实测 2 副本放大 2.0× → 1.0× | 已落地 |
+| MCP 业务工具层 | `backend/webapp/routers_mcp.py` + `backend/webapp/toolregistry.py`，8 个工具、能力位、副作用分级、审批闸 | 已落地 |
 | 工具调用埋点 | `toolregistry.execute()` 统一 `tool.{name}` span，已有 6 个工具实跑样本 | 已落地（2 个工具无样本） |
-| PII 三出口 + 输出流式闸 | `guardrails/`；运行时实测见 `docs/content-safety/03-runtime-verification.md` | 已落地（规则级） |
+| PII 三出口 + 输出流式闸 | `agent/harness/guardrails/`；运行时实测见 `docs/content-safety/03-runtime-verification.md` | 已落地（规则级） |
 | 提示词版本化 | 13 段提示词入库、发布/回滚/渲染 | 已落地 |
-| Langfuse 自托管 v4 | `docker-compose.langfuse.yml`；v4 迁移与埋点覆盖见 `report/observability/langfuse-health-and-coverage-2026-11-30.md` | 已落地 |
+| Langfuse 自托管 v4 | `docker-compose.langfuse.yml`；v4 迁移与埋点覆盖见 `docs/reports/observability/langfuse-health-and-coverage-2026-11-30.md` | 已落地 |
 | CI | `.github/workflows/ci.yml`，push/PR 跑 `webapp` + `guardrails` | 已落地 |
 | 数据库最小权限 | `scripts/pg_app_role.sql`，`kb_app` 角色 | 已落地（需确认生产用它） |
 
@@ -59,16 +59,16 @@
 
 **现状（半成品）**
 
-- 并发闸：`webapp/main.py:73` `MAX_INFLIGHT`，`:317` 用 `asyncio.Semaphore` —— **只在当前进程有效**，N 副本 = 上限 ×N。
-- 指标：`webapp/main.py:122` `_METRICS_LOCK` + 模块级 dict，`--workers N` 时每个 worker 各算各的，Prometheus 抓到谁算谁。
-- 台账：`webapp/observability.py:331` 写 `rate_hits`，多副本各写各库，汇总口径没定。
+- 并发闸：`backend/webapp/main.py:73` `MAX_INFLIGHT`，`:317` 用 `asyncio.Semaphore` —— **只在当前进程有效**，N 副本 = 上限 ×N。
+- 指标：`backend/webapp/main.py:122` `_METRICS_LOCK` + 模块级 dict，`--workers N` 时每个 worker 各算各的，Prometheus 抓到谁算谁。
+- 台账：`backend/webapp/observability.py:331` 写 `rate_hits`，多副本各写各库，汇总口径没定。
 
 **为什么阻断**：限流器已经用 Redis 修成共享窗口了，并发闸没修 —— 这是同一类 bug 修了一半。对外承诺「每用户 N 并发」时，实际是 N×副本数。
 
 **怎么做**
 
 1. **并发闸改 Redis 计数器**（不是滑动窗口：并发是「同时持有」，不是「单位时间次数」）。
-   新建 `webapp/inflight_dist.py`：
+   新建 `backend/webapp/inflight_dist.py`：
 
    ```python
    # 伪代码，重在语义
@@ -85,7 +85,7 @@
        redis.decr(key)                   # finally 里调用
    ```
 
-   在 `webapp/main.py` 的 `gateway_guard` 里替换 `_inflight_semaphore()`：
+   在 `backend/webapp/main.py` 的 `gateway_guard` 里替换 `_inflight_semaphore()`：
    `try/finally` 保证异常与客户端断线都释放；Redis 不可用时**回落到进程内 Semaphore**（与限流的降级策略一致，不要直接 503）。
 
 2. **指标改 multiprocess**。
@@ -109,7 +109,7 @@
 
 ### G2 把监控真正接上
 
-**现状（未做）**：`/metrics` 是合规的 Prometheus 文本格式（`webapp/main.py:186` 起，含 HELP/TYPE 与零值预置），
+**现状（未做）**：`/metrics` 是合规的 Prometheus 文本格式（`backend/webapp/main.py:186` 起，含 HELP/TYPE 与零值预置），
 `docs/production/monitoring/alerts.yml` 有 8 条规则，但**没有 Prometheus、没有 Alertmanager、没有 Grafana**，
 所有告警从未触发过。
 
@@ -184,7 +184,7 @@
 
 ### G4 入口层：网关对齐 + TLS
 
-**现状（半成品）**：`nginx/nginx.conf` 反代的是 `api:8000` + `frontend:80`（`docker-compose.yml` 那套骨架），
+**现状（半成品）**：`infra/nginx/nginx.conf` 反代的是 `api:8000` + `frontend:80`（`docker-compose.yml` 那套骨架），
 而真正在跑的业务是 `docker-compose.showcase.yml` 里的 `webapp:8765` / `showcase:8767`。
 也就是说：**网关配置与线上服务不是同一套**，且只监听 80、无 TLS。
 
@@ -256,9 +256,9 @@
 
 **现状（限制位置错了，不是没有）**
 
-- `webapp/main.py:77` 有全局闸 `MAX_BODY_BYTES`（默认 **10MB**，`WEBAPP_MAX_BODY_BYTES` 可调），
+- `backend/webapp/main.py:77` 有全局闸 `MAX_BODY_BYTES`（默认 **10MB**，`WEBAPP_MAX_BODY_BYTES` 可调），
   `_apply_guards` 只读 `Content-Length`，超了返回 413。副作用是：**一份 20MB 的正常 PDF 会被误杀**。
-- `webapp/routers_docs.py:24 upload()` 本身**不限大小、不限类型**：按 256KB 分块直写磁盘
+- `backend/webapp/routers_docs.py:24 upload()` 本身**不限大小、不限类型**：按 256KB 分块直写磁盘
   （`while chunk := file.file.read(...)`），循环里累计了 `size` 但从不校验。
   所以 chunked 上传（无 `Content-Length`）能绕过 10MB 闸，一直写到磁盘满。
 - nginx 的 `client_max_body_size 64m` 在另一套栈里，当前业务入口（8765 直连）用不到。
@@ -327,9 +327,9 @@
 
 **现状（参数已配齐，缺演练与兜底）**
 
-- `webapp/celery_app.py:68-73` 已设 `task_acks_late=True`、`task_reject_on_worker_lost=True`、
+- `backend/webapp/celery_app.py:68-73` 已设 `task_acks_late=True`、`task_reject_on_worker_lost=True`、
   `task_time_limit=1800`、`task_soft_time_limit=1500`、`visibility_timeout=3600`（大于硬超时，关系正确）。
-- `webapp/tasks.py:27-45` 有 `max_retries=3` + `default_retry_delay=30`，
+- `backend/webapp/tasks.py:27-45` 有 `max_retries=3` + `default_retry_delay=30`，
   失败按 `30/60/120s` 指数退避（封顶 300s），超限写 `mark_failed` 再抛出。
 - **缺的三件**：死信队列（超限只是标 failed，没有可重放入口）；幂等键（同一文件重复上传会重复解析）；
   `kill -9` 实测（配置对不对，没验过）。
@@ -351,12 +351,12 @@
 ### G10 健康检查与优雅停机
 
 **现状（未做）**：`/health/live` 与 `/health/ready` 只在 `backend/app/api/v1/health.py:17/22`；
-`parsing/server.py:25` 有个 `/health/live`；**`webapp` 一个都没有** ——
+`backend/parsing/server.py:25` 有个 `/health/live`；**`webapp` 一个都没有** ——
 `Dockerfile` 的 HEALTHCHECK 只能打 `/`（注释里也写着「webapp 无独立 health 路由」）。
 
 **怎么做**
 
-1. `webapp/main.py` 加两个端点：
+1. `backend/webapp/main.py` 加两个端点：
    - `/health/live`：进程活着就 200，不查任何依赖；
    - `/health/ready`：查 PG（`SELECT 1`）、Redis（`PING`）、磁盘余量，任一失败返回 503。
 2. Dockerfile `HEALTHCHECK` 改打 `/health/live`；网关 upstream 用 `/health/ready`。
@@ -366,7 +366,7 @@
 
 ### G11 SSO / OIDC
 
-**现状（未做）**：只有本地账号密码（`webapp/security.py`），无 OIDC/SAML/SCIM。
+**现状（未做）**：只有本地账号密码（`backend/webapp/security.py`），无 OIDC/SAML/SCIM。
 
 **怎么做**
 
@@ -386,7 +386,7 @@
 ### G12 权限：文档级没有，段落级更没有
 
 **现状（只设计，且底子比文档里写的更薄）**：检索 SQL 只过滤 `d.status='ready'`
-（`webapp/rag.py:439`、`:457`），**没有 owner / department / role 条件** ——
+（`backend/webapp/rag.py:439`、`:457`），**没有 owner / department / role 条件** ——
 也就是任何登录用户都能召回任何人的文档。`decide()` 只存在于 `backend/app/services/permission.py:110`
 与 `showcase/llm_router.py:453`，都不在 8765 链路。`chunks` 表只有 `id / doc_id / idx / text`，没有可见性字段。
 
@@ -411,7 +411,7 @@
 
 ### G13 标注集与质量数值
 
-**现状（未做）**：runner 齐了但没有真值。`eval/run_eval.py`、`eval/benchmarks/multimodal_retrieval/eval_table_retrieval.py`
+**现状（未做）**：runner 齐了但没有真值。`evals/eval/run_eval.py`、`evals/eval/benchmarks/multimodal_retrieval/eval_table_retrieval.py`
 都能跑，缺的是人工标注的 gold；所以「表格 F1」「hit@5」只有定义没有数。
 
 **怎么做**
@@ -422,7 +422,7 @@
 3. 算指标：表格召回/F1 用 `eval_table_retrieval.py`；hit@5 与 MRR 用 `run_eval.py`；
    置信区间用 bootstrap 1000 次，别只报点估计。
 4. 一致性：两人各标 30 条重叠，算 Cohen's kappa；低于 0.6 先改标注规范再扩量（否则扩的是噪声）。
-5. 结果写 `report/evaluation/`，与既有 `evaluation-report.md` 并列，**不覆盖历史数字**。
+5. 结果写 `docs/reports/evaluation/`，与既有 `evaluation-report.md` 并列，**不覆盖历史数字**。
 
 **验收**：200 条 gold 落成 jsonl；报告里每个指标带 95% CI；同一份 gold 重跑两次指标完全一致。
 
@@ -438,13 +438,13 @@ VersionDiff / Login + 布局）与 showcase 演示页都没做过读屏与键盘
    记录三件事：焦点是否可见、顺序是否跟视觉一致、Esc 能否关弹层。
 3. NVDA 听检索结果与引用列表：`aria-live` 播报「找到 N 条」，引用编号要能读出来源文件名。
 4. 高频修法：`<div onclick>` 换 `<button>`；图标按钮补 `aria-label`；模态框加焦点 trap 与 `aria-modal="true"`。
-5. 留证：走查录屏/截图存 `report/`，别只写「已优化」。
+5. 留证：走查录屏/截图存 `docs/reports/`，别只写「已优化」。
 
 **验收**：5 个主页面 Lighthouse Accessibility ≥ 90；键盘可独立完成上传与提问；NVDA 能读出引用来源。
 
 ### G15 Milvus 接入与命名口径
 
-**现状（是「预留位」，不是「债」）**：`webapp/vectorstore.py:199` 的 `MilvusVectorStore` 是空壳，
+**现状（是「预留位」，不是「债」）**：`backend/webapp/vectorstore.py:199` 的 `MilvusVectorStore` 是空壳，
 `available()` 恒 `False`，但配置与 SDK 都就绪（`.env` 有 `MILVUS_URI`、venv 有 pymilvus），
 类注释里已写好 **6 步接入清单**。真正用旧 ORM 风格（`connections` / `Collection`）的是
 `backend/app/integrations/milvus_client.py`，而 `backend/` 不在 8765 链路。
@@ -461,7 +461,7 @@ VersionDiff / Login + 布局）与 showcase 演示页都没做过读屏与键盘
 3. `upsert()` 主键拼 `f"{model}:{chunk_id}"` —— 同一 chunk 在不同 embedding 模型下必须是两条，否则切模型互相覆盖。
 4. `search()` 的 `expr` 写 `model == "..." and id in [...]`，候选范围下推到引擎，别拉回 Python 过滤。
 5. `available()` 改成 `self.configured() and self._ping()`；`rag` 侧不用动，它只认这个布尔值。
-6. 跑 `webapp/tests/test_vectorstore.py` 契约用例 + `test_rag_pgvector.py` 双路对拍。
+6. 跑 `backend/webapp/tests/test_vectorstore.py` 契约用例 + `test_rag_pgvector.py` 双路对拍。
 7. 灰度：`WEBAPP_VECTOR_BACKEND=milvus` 只对 10% 流量开，比对同一 query 的 top-10 顺序，不一致率 > 1% 回滚。
 
 **怎么做（只统一命名）**
@@ -474,13 +474,13 @@ VersionDiff / Login + 布局）与 showcase 演示页都没做过读屏与键盘
 
 ### G16 按 token 的 TPM 限流
 
-**现状（半成品，不是「只设计」）**：`webapp/ratelimit_dist.py` 的 Lua 脚本已支持 `cost`（`ARGV[4]`），
+**现状（半成品，不是「只设计」）**：`backend/webapp/ratelimit_dist.py` 的 Lua 脚本已支持 `cost`（`ARGV[4]`），
 `MemoryLimiter` / `RedisLimiter.check(..., cost=1)` 都有这个参数；但唯一业务调用点
 `:214` 用的是默认值，**实际永远按「1 次请求」计费**。
 
 **怎么做**
 
-1. 规则表加 `tpm` 维度（现三维是 user / endpoint / model，见 `webapp/db.py:199` 注释），窗口 60s。
+1. 规则表加 `tpm` 维度（现三维是 user / endpoint / model，见 `backend/webapp/db.py:199` 注释），窗口 60s。
 2. 请求进入时估 token：`ceil(len(prompt)/2) + max_tokens`，作为 `cost` 传给 `check(...)`。
    宁可估高：估低等于没限。
 3. 流式结束后按 provider 的 `usage.total_tokens` 写一条 `usage_events`（表已有），

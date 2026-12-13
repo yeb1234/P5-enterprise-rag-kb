@@ -104,8 +104,8 @@ GROUP BY d.owner_id, u.username, u.department, d.status
 ## 5. 验证（实跑）
 
 ```
-python -m pytest -q webapp/tests              → 109 passed（新增 8 项）
-python webapp/selftest.py                     → 33/33 DEMO_READY，报告按字节还原
+python -m pytest -q backend/webapp/tests              → 109 passed（新增 8 项）
+python backend/webapp/selftest.py                     → 33/33 DEMO_READY，报告按字节还原
 ```
 
 新增 8 项覆盖：

@@ -2,7 +2,7 @@
 
 > 定位：**教程与方案**，不是已落地能力。本项目当前没有真实备份任务、没有异地副本、没有演练记录。
 > 读者假设：没做过灾备，但需要工程精度。全文用「一句话结论 + 表格 + 类比」推进，每个类比后都回到工程定义。
-> 事实源（本次实读）：`webapp/recovery.py`、`cache/recovery.py`、`webapp/db.py`。
+> 事实源（本次实读）：`backend/webapp/recovery.py`、`backend/cache/recovery.py`、`backend/webapp/db.py`。
 > 三态纪律：本系列文档统一标 `已实现` / `只设计` / `未做`。本文绝大部分是 `只设计` 与 `未做`，逐节注明。
 
 ## 0. 三句话结论
@@ -104,7 +104,7 @@
 
 ### 3.2 SQLite 的正确做法（含本项目实查）
 
-**实查结论**：`webapp/db.py` 只有 `PRAGMA foreign_keys = ON`（第 279 行），**没有任何 `journal_mode` 设置**，`grep -c journal_mode webapp/db.py` 返回 0。因此本项目 SQLite 使用**默认回滚日志模式（DELETE）**，事务期间存在 `app.db-journal`，**不是 WAL**。
+**实查结论**：`backend/webapp/db.py` 只有 `PRAGMA foreign_keys = ON`（第 279 行），**没有任何 `journal_mode` 设置**，`grep -c journal_mode webapp/db.py` 返回 0。因此本项目 SQLite 使用**默认回滚日志模式（DELETE）**，事务期间存在 `app.db-journal`，**不是 WAL**。
 
 | 做法 | 命令 | 是否需要停机 | 一致性 | 适用 |
 |---|---|---|---|---|
@@ -235,7 +235,7 @@ echo "restored_to=$DST  # 记得记录耗时并销毁"
 
 ### 7.1 `recovery.py` 解决什么、不解决什么
 
-**实查**：`webapp/recovery.py` 的 `startup()` 调用 `cache/recovery.py::run_startup_checks()`，产出 7 项检查：
+**实查**：`backend/webapp/recovery.py` 的 `startup()` 调用 `backend/cache/recovery.py::run_startup_checks()`，产出 7 项检查：
 
 | # | check id | 分类 | 解决什么 | **不解决什么** |
 |---|---|---|---|---|
@@ -299,7 +299,7 @@ echo "restored_to=$DST  # 记得记录耗时并销毁"
 |---|---|---|
 | `recovery.py` 启动自检 7 项 | **已实现** | 解决「重启后状态自洽」，不解决数据丢失 |
 | `simulate_restart()` 重启演练 | **已实现** | 只清 L1 内存缓存，非灾备演练 |
-| `webapp/db.py` 的 `DB_PATH` 与连接参数 | **已实现** | `WEBAPP_DB_PATH` 可注入；仅 `PRAGMA foreign_keys = ON`，未开 WAL |
+| `backend/webapp/db.py` 的 `DB_PATH` 与连接参数 | **已实现** | `WEBAPP_DB_PATH` 可注入；仅 `PRAGMA foreign_keys = ON`，未开 WAL |
 | 真实备份任务 / 定时任务 | **未做** | 无 cron、无备份脚本、无对象存储上传 |
 | 异地副本 / 不可变备份 | **未做** | 无跨区、无对象锁 |
 | 加密与密钥管理 | **未做** | 无 KMS、无密钥轮换 |

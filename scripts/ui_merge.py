@@ -11,8 +11,8 @@
   docai.*     → 归属某一组，两组都改则冲突
 
 用法：
-  python scripts/ui_merge.py --base work/ui/base --out work/ui/dist \
-      --groups g1=work/ui/g1,g2=work/ui/g2,g3=work/ui/g3
+  python scripts/ui_merge.py --base runtime/work/ui/base --out runtime/work/ui/dist \
+      --groups g1=runtime/work/ui/g1,g2=runtime/work/ui/g2,g3=runtime/work/ui/g3
 
 退出码：0 合并成功；1 有冲突（不会写半成品到 --out）。
 """

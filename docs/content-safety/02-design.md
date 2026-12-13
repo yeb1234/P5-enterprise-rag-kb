@@ -2,7 +2,7 @@
 
 > 文档路径：`docs/content-safety/02-design.md`｜编制：`pii-researcher`｜日期：2026-11-14
 > 性质：**本仓实现对照设计说明**。逐处对照 `01-research.md` 的工业调研结论与当前代码，说明「哪些已落地、哪些仍是设计、哪些明确未做」。
-> 事实源：**本轮逐文件实读 `guardrails/` 纯函数包、`webapp/` 四出口接入点与两组测试**，全部以代码为准；不沿用 `01-research.md` 编制时「未做」的旧口径。
+> 事实源：**本轮逐文件实读 `agent/harness/guardrails/` 纯函数包、`backend/webapp/` 四出口接入点与两组测试**，全部以代码为准；不沿用 `01-research.md` 编制时「未做」的旧口径。
 > 项目定位：企业内部知识库 RAG「开发框架骨架 + 可运行演示切片」，用于工程演示，**不是上线交付版**。
 > 变更范围：本次只新增本文件；未改任何源码、未动任何既有文件。
 
@@ -14,18 +14,18 @@
 
 | 状态 | 含义 |
 |---|---|
-| `已实现` | 仓库里有可运行代码 / 表结构 / 接口支撑且已在链路中生效。**本文凡标 `已实现`，均指 `webapp/` 演示切片的规则级实现（含演示替身），不等于生产骨架实现，更不等于企业级内容安全达标**。 |
+| `已实现` | 仓库里有可运行代码 / 表结构 / 接口支撑且已在链路中生效。**本文凡标 `已实现`，均指 `backend/webapp/` 演示切片的规则级实现（含演示替身），不等于生产骨架实现，更不等于企业级内容安全达标**。 |
 | `只设计` | 有字段、注释、设计文档、架构预留位或配置项，但无可运行的该功能逻辑。 |
 | `未做` | 代码与设计里都没有落地，或明确标注不做。 |
 
-两套体系必须分开看：`backend/` 是生产骨架（FastAPI + PG/Milvus/Redis + 七节点编排），`webapp/` 是可运行演示切片（PostgreSQL + 进程内队列）。**本轮 PII 防护全部落在 `webapp/` 与 `guardrails/`；`backend/app/agent/orchestrator.py` 仍是两条正则 + `verify_node()` 输出替换，未接本包**（`pipeline.py:144` 的 `status()["integration"]["backend_skeleton"]` 如实标注「未接本包」）。混写即失真。
+两套体系必须分开看：`backend/` 是生产骨架（FastAPI + PG/Milvus/Redis + 七节点编排），`backend/webapp/` 是可运行演示切片（PostgreSQL + 进程内队列）。**本轮 PII 防护全部落在 `backend/webapp/` 与 `agent/harness/guardrails/`；`backend/app/agent/orchestrator.py` 仍是两条正则 + `verify_node()` 输出替换，未接本包**（`pipeline.py:144` 的 `status()["integration"]["backend_skeleton"]` 如实标注「未接本包」）。混写即失真。
 
 ### 0.2 01 与 02 的边界声明
 
 - `01-research.md` 是 **2026-11-14 的工业调研**：6 次 WebSearch、29 条可核实 URL，按当时实查把 PII 全流程脱敏标为 `未做`，并给「四级判定链 / 四个出口 / 四种动作 / 工程要点」的建议。**它记录的是编制时状态，不是当前状态**。
-- `02-design.md`（本文）是 **本仓实现对照**：用户新指令「内容安全 PII 也做一层」之后，主理人已在 `webapp/` 演示切片真正落地了规则级 PII 防护。本文以当前代码为唯一事实源，逐条说明 01 的哪些结论被采纳、哪些仍留白。
+- `02-design.md`（本文）是 **本仓实现对照**：用户新指令「内容安全 PII 也做一层」之后，主理人已在 `backend/webapp/` 演示切片真正落地了规则级 PII 防护。本文以当前代码为唯一事实源，逐条说明 01 的哪些结论被采纳、哪些仍留白。
 - 本文**不重复** 01 的外部来源清单与法规梳理，也不引用其中的实测数字、价格、阈值；所有阈值一律注明「演示默认值，需真实语料校准」。
-- 仍遵守 01 §C.3 的口径：**做就做四处一致，不做半套**。本轮正是按这个判断把四个出口一次性接齐（`guardrails/contracts.py:26-30` 的 `GATES` 是单点定义）。
+- 仍遵守 01 §C.3 的口径：**做就做四处一致，不做半套**。本轮正是按这个判断把四个出口一次性接齐（`agent/harness/guardrails/contracts.py:26-30` 的 `GATES` 是单点定义）。
 
 ### 0.3 01 的 A–F 结论逐条对照（哪些被采纳 / 哪些明确未做）
 
@@ -44,7 +44,7 @@
 | C.1 前中后置三段式 | 不另立框架，挂进既有三段式 | `已实现`（webapp 侧）：作为数据变换叠加，不改 `DEFAULT_ORDER`、不改「先按权限过滤 → 再重排 → 再进模型」红线；**backend 骨架未接** | `status()["integration"]` |
 | C.2 parsing / knowledge / cache 关系 | 「缓存里不能存未脱敏内容」 | `已实现`（webapp 侧）：`chunks.text` 是脱敏文本，`chunk_embeddings` 由脱敏文本派生；**旁路原文、删除/改版的失效事件传播未做** | `rag.py:94-100,143-180` |
 | C.3 C09 裁决 | 用户新指令覆盖方向，四处一致不做半套 | `已实现`：四出口全部接入 `Guardrails.protect()` 同一实现 | `pipeline.py:83-96` |
-| C.4 11 项既有不变量 | 冻结区、C33、三维限流、90:10、`eval/` 阻断口径、缓存、静态 `ORG_NAMESPACE`、PG 真值、`chunk_embeddings.cache_key`、`WEBAPP_`/`PARSING_` 前缀、三态 | `已实现`（保持）：本包用独立的 `GUARDRAILS_*` 命名空间，不新增 `WEBAPP_` 键、不动冻结区、不改限流维度 | `pipeline.py:20-39` |
+| C.4 11 项既有不变量 | 冻结区、C33、三维限流、90:10、`evals/eval/` 阻断口径、缓存、静态 `ORG_NAMESPACE`、PG 真值、`chunk_embeddings.cache_key`、`WEBAPP_`/`PARSING_` 前缀、三态 | `已实现`（保持）：本包用独立的 `GUARDRAILS_*` 命名空间，不新增 `WEBAPP_` 键、不动冻结区、不改限流维度 | `pipeline.py:20-39` |
 | D 工程要点 10 条 | 每条错误答法 + 正确答法 | 本文 §8 另给 **9 组**实现版问答（含 01 未涉及的 SSE 契约、演示盐、断线重连边界） | §8 |
 | E 落地建议 8 条 | 1–7「需补齐 / 已具备基础」，8「本期不建议做」 | 1–7 大部分已 `已实现`；**第 8 条 A/B 档上线级仍 `未做`/`只设计`** | §9 |
 | F 来源清单 29 条 | 可核实 URL + 标题 | 02 不重复外部调研；只引用项目内实读代码与既有验收结论 | 附录 |
@@ -57,7 +57,7 @@
 
 ### 1.1 包结构与数据契约
 
-`guardrails/` 是**独立纯函数包**（`__init__.py:1-8` 自述「规则级检测（正则 + 校验位 + 上下文门控），不是模型级 NER，也不是合规审计」），不依赖 webapp / backend 的既有键：
+`agent/harness/guardrails/` 是**独立纯函数包**（`__init__.py:1-8` 自述「规则级检测（正则 + 校验位 + 上下文门控），不是模型级 NER，也不是合规审计」），不依赖 webapp / backend 的既有键：
 
 | 文件 | 职责 | 关键标识 |
 |---|---|---|
@@ -113,10 +113,10 @@
 
 | 出口 | 文件 / 函数 | 时机 | fail-closed 行为 | 台账 |
 |---|---|---|---|---|
-| ① `ingest` 入库前 | `webapp/rag.py::analyze_document`（:80-93） | `extract_text()` 之后、`chunk_text()` 与 `chunks` 落库之前；命中记 `upload:{doc_id[:8]}` | **有**：`try/except` 包住 `g.ingest()`，异常 → `_set_error(..., "内容安全脱敏不可用，已阻断本次入库（fail-closed）")` 并 `return`，整份不入库 | `db.record_safety_event(ingest_result, …)` |
-| ② `context` 进模型前 | `webapp/routers_chat.py::chat_stream`（:71-81） | `rag.retrieve()` 之后、送 LLM 与 `_persist()` 之前；`g.context(question)` + `g.sources(sources_raw)` | **无独立 fail-closed 包裹**：`guardrails` 调用异常会冒泡并中断该次请求（诚实边界，见 §9） | 问题命中与每个来源片段命中均 `db.record_safety_event(..., f"chat:{conv_id[:8]}")` |
+| ① `ingest` 入库前 | `backend/webapp/rag.py::analyze_document`（:80-93） | `extract_text()` 之后、`chunk_text()` 与 `chunks` 落库之前；命中记 `upload:{doc_id[:8]}` | **有**：`try/except` 包住 `g.ingest()`，异常 → `_set_error(..., "内容安全脱敏不可用，已阻断本次入库（fail-closed）")` 并 `return`，整份不入库 | `db.record_safety_event(ingest_result, …)` |
+| ② `context` 进模型前 | `backend/webapp/routers_chat.py::chat_stream`（:71-81） | `rag.retrieve()` 之后、送 LLM 与 `_persist()` 之前；`g.context(question)` + `g.sources(sources_raw)` | **无独立 fail-closed 包裹**：`guardrails` 调用异常会冒泡并中断该次请求（诚实边界，见 §9） | 问题命中与每个来源片段命中均 `db.record_safety_event(..., f"chat:{conv_id[:8]}")` |
 | ③ `output` 输出前 | `routers_chat.py::chat_stream::gen()`（:97-129） | SSE 逐 token，`sr.push(item["token"])`；收尾 `sr.flush()` | **无独立 fail-closed 包裹**（同上） | `db.record_safety_counts("output", sr.by_kind, …, rule_version=RULE_VERSION)`（:126-129） |
-| ④ `audit` 日志与导出前 | `webapp/db.py::log_action`（:323-357）、`webapp/routers_badcase.py`（:27-38 `_safe_fields`、:174-219 `/export`）、`guardrails/pipeline.py::export_rows` | 写 `audit_logs` / `badcases` 采集·回显·改状态 / CSV·JSON 导出之前 | **有**：`log_action` 异常 → `target, detail = "[脱敏失败:字段已丢弃]"`（:341-343），宁可丢字段不写原文 | `log:{action}` / `badcase:*` 前缀写 `safety_events` |
+| ④ `audit` 日志与导出前 | `backend/webapp/db.py::log_action`（:323-357）、`backend/webapp/routers_badcase.py`（:27-38 `_safe_fields`、:174-219 `/export`）、`agent/harness/guardrails/pipeline.py::export_rows` | 写 `audit_logs` / `badcases` 采集·回显·改状态 / CSV·JSON 导出之前 | **有**：`log_action` 异常 → `target, detail = "[脱敏失败:字段已丢弃]"`（:341-343），宁可丢字段不写原文 | `log:{action}` / `badcase:*` 前缀写 `safety_events` |
 
 补充事实：
 - `badcases` 是**采集即脱敏**（`routers_badcase.py:99-104` 注释「库里就不该存明文」），`list_badcases`（:131-142）再过一次以兼容升级前已落库的明文数据；`/export` 用 `export_rows(..., fields=_TEXT_FIELDS)`，CSV/JSON 走同一份规则（:185-196）。
@@ -167,7 +167,7 @@
 
 ### 4.1 表结构与写入口
 
-`webapp/db.py:256-268`：
+`backend/webapp/db.py:256-268`：
 
 | 字段 | 含义 |
 |---|---|
@@ -219,9 +219,9 @@
 
 ## 6. 前端呈现（简述）
 
-`webapp/static/index.html:717-778` 的 `view-safety` 页：四级判定链说明、当前策略与四出口台账（`sf-policy` / `sf-integration` / `sf-rules`）、一键演示、任意文本四出口检测、admin 策略开关；:775 的边界文字逐字写明「规则级检测不是模型级 NER；中文姓名、工号、护照靠字段名词定位；可逆 token 默认关闭；关闭启用仅限对照演示；台账只存类别与数量」。
+`backend/webapp/static/index.html:717-778` 的 `view-safety` 页：四级判定链说明、当前策略与四出口台账（`sf-policy` / `sf-integration` / `sf-rules`）、一键演示、任意文本四出口检测、admin 策略开关；:775 的边界文字逐字写明「规则级检测不是模型级 NER；中文姓名、工号、护照靠字段名词定位；可逆 token 默认关闭；关闭启用仅限对照演示；台账只存类别与数量」。
 
-`webapp/static/app.js`：`loadSafety()`（:1606-1638）渲染状态/台账/规则表，`runSafetyDemo()`（:1640-1661）、`runSafetyCheck()`（:1663-1677）、`saveSafetyPolicy()`（:1679-1694）分别对应 `/demo`、`/check`、`PUT /policy`；SSE 侧的 `done.tail` 追加见 §3.2。
+`backend/webapp/static/app.js`：`loadSafety()`（:1606-1638）渲染状态/台账/规则表，`runSafetyDemo()`（:1640-1661）、`runSafetyCheck()`（:1663-1677）、`saveSafetyPolicy()`（:1679-1694）分别对应 `/demo`、`/check`、`PUT /policy`；SSE 侧的 `done.tail` 追加见 §3.2。
 
 ---
 
@@ -239,7 +239,7 @@
 | 6 | 四出口结果一致 | `len({r.text for r in results}) == 1`；`/check` 的 `total_hits == 8`（2 命中 × 4 出口）；`run_demo()["chain"]` 4 项文本相同 | `test_guardrails.py:197-206`；`test_safety_api.py:95-103`；`pipeline.py:164-171` |
 | 7 | 台账不存原文 | `ID_OK not in json.dumps(ledger)`；`audit_logs.target/detail`、badcase 采集/列表/CSV/JSON 导出、`chat_logs`/`chat_sources` 均不含原文 | `test_safety_api.py:137-150,155-181,197-242` |
 | 8 | SSE 包索引契约不破 | `all(t["index"] == i)`；`resume_from=12` 时首包 `index==12` | `test_safety_api.py:155-192` |
-| 9 | 全量回归 | `guardrails/tests/test_guardrails.py` **27 项**、`webapp/tests/test_safety_api.py` **11 项**（已实读源码确认）；全量 **248 项单测 + 33/33 e2e DEMO_READY** 为团队验收结论（含主理人后续补跑的 backend 检索契约对拍 10 项），本文未重新执行全量 | 两组测试文件；团队交付结论 |
+| 9 | 全量回归 | `agent/harness/guardrails/tests/test_guardrails.py` **27 项**、`backend/webapp/tests/test_safety_api.py` **11 项**（已实读源码确认）；全量 **248 项单测 + 33/33 e2e DEMO_READY** 为团队验收结论（含主理人后续补跑的 backend 检索契约对拍 10 项），本文未重新执行全量 | 两组测试文件；团队交付结论 |
 
 > 合成样本里的证件号 / 手机号 / 卡号均按校验位算法合成的教学用号码（`routers_safety.py:65-68` 的 `samples_note`），不是任何真实个人信息；`run_demo()["note"]`（`pipeline.py:194`）也自述「仅验证规则连通性与防误报，不是质量基线」。
 
@@ -278,7 +278,7 @@
 
 **本轮新增的、同样明确留白的边界**（来自 01 但本轮未做）：准标识符组合 / k-匿名 / 泛化（A.3）、原文旁路存储 + admin 可回溯 + 带类型稳定序号占位符（B.2）、`trace_id` 与台账关联（B.4）、误报反馈闭环与规则回放（B.6）、删除/改版的旁路失效事件传播（C.2）、`context`/`output` 出口的独立 fail-closed 包裹（§2.1）、生产密钥管理（§5.1）、断线重连的安全输出字节偏移游标（§3.3）。
 
-> 讲解口径：以上一律按「`未做` / `只设计`」表述；任何「已实现企业级内容安全」「已通过合规审计」「backend 已接入」的说法都与本仓代码冲突。本轮成果的准确说法是：**`webapp/` 演示切片已实现规则级、四出口一致的 PII 脱敏骨架**。
+> 讲解口径：以上一律按「`未做` / `只设计`」表述；任何「已实现企业级内容安全」「已通过合规审计」「backend 已接入」的说法都与本仓代码冲突。本轮成果的准确说法是：**`backend/webapp/` 演示切片已实现规则级、四出口一致的 PII 脱敏骨架**。
 
 ---
 
@@ -286,17 +286,17 @@
 
 | 主题 | 文件 / 位置 |
 |---|---|
-| 契约与常量 | `guardrails/contracts.py`；`guardrails/__init__.py` |
-| 检测规则与校验位 | `guardrails/detectors.py`（`RULES` / `scan` / `_valid_id18` / `_luhn` / `_valid_ipv4` / `_has_context`） |
-| 动作与流式闸 | `guardrails/redact.py`（`_mask` / `_hash` / `_replace` / `redact_text` / `StreamRedactor` / `TokenVault`） |
-| 四出口统一入口 | `guardrails/pipeline.py`（`_env_policy` / `Guardrails` / `status` / `run_demo` / `export_rows` / `DEMO_SAMPLES`） |
-| 入库前出口 | `webapp/rag.py::analyze_document` / `_load_ready_chunks` / `retrieve` / `_lexical_terms` / `stream_answer` |
-| 进模型前 / 输出前 / 落库 | `webapp/routers_chat.py::chat_stream` / `_persist` / `_source_dict` |
-| 审计出口与台账 | `webapp/db.py::log_action` / `record_safety_counts` / `record_safety_event` / `safety_events` 表 |
-| 采集 / 列表 / 导出 | `webapp/routers_badcase.py`（`_safe_fields` / `create` / `list` / `patch` / `export`） |
-| 安全 API | `webapp/routers_safety.py`（`_ledger` / `status` / `events` / `check` / `demo` / `put_policy`） |
-| 前端 | `webapp/static/index.html` `view-safety`（:717-778）；`webapp/static/app.js` SSE 循环（:469-510）、`loadSafety`（:1606-1694） |
-| 测试 | `guardrails/tests/test_guardrails.py`（27 项）；`webapp/tests/test_safety_api.py`（11 项） |
-| 上游调研与既有口径 | `docs/content-safety/01-research.md`；`docs/security/llm-safety-positions.md`；`docs/knowledge/02-candidates.md` C09；`report/assessment/kb-capability-checklist.md` F4/F5 |
+| 契约与常量 | `agent/harness/guardrails/contracts.py`；`agent/harness/guardrails/__init__.py` |
+| 检测规则与校验位 | `agent/harness/guardrails/detectors.py`（`RULES` / `scan` / `_valid_id18` / `_luhn` / `_valid_ipv4` / `_has_context`） |
+| 动作与流式闸 | `agent/harness/guardrails/redact.py`（`_mask` / `_hash` / `_replace` / `redact_text` / `StreamRedactor` / `TokenVault`） |
+| 四出口统一入口 | `agent/harness/guardrails/pipeline.py`（`_env_policy` / `Guardrails` / `status` / `run_demo` / `export_rows` / `DEMO_SAMPLES`） |
+| 入库前出口 | `backend/webapp/rag.py::analyze_document` / `_load_ready_chunks` / `retrieve` / `_lexical_terms` / `stream_answer` |
+| 进模型前 / 输出前 / 落库 | `backend/webapp/routers_chat.py::chat_stream` / `_persist` / `_source_dict` |
+| 审计出口与台账 | `backend/webapp/db.py::log_action` / `record_safety_counts` / `record_safety_event` / `safety_events` 表 |
+| 采集 / 列表 / 导出 | `backend/webapp/routers_badcase.py`（`_safe_fields` / `create` / `list` / `patch` / `export`） |
+| 安全 API | `backend/webapp/routers_safety.py`（`_ledger` / `status` / `events` / `check` / `demo` / `put_policy`） |
+| 前端 | `backend/webapp/static/index.html` `view-safety`（:717-778）；`backend/webapp/static/app.js` SSE 循环（:469-510）、`loadSafety`（:1606-1694） |
+| 测试 | `agent/harness/guardrails/tests/test_guardrails.py`（27 项）；`backend/webapp/tests/test_safety_api.py`（11 项） |
+| 上游调研与既有口径 | `docs/content-safety/01-research.md`；`docs/security/llm-safety-positions.md`；`docs/knowledge/02-candidates.md` C09；`docs/reports/assessment/kb-capability-checklist.md` F4/F5 |
 
 > 本文不含代码改动、不含实测数字与价格、不含新增外部 URL；「248 单测 + 33/33 e2e」为团队验收结论（含主理人后续补跑的 backend 契约对拍 10 项），本文未重新执行全量。

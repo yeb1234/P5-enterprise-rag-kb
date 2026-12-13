@@ -1,0 +1,180 @@
+{
+  "schema": "bom-api-smoke/v1",
+  "generated_at": "2026-12-10T13:36:40",
+  "base_url": "http://127.0.0.1:12305",
+  "runs_per_case": 3,
+  "summary": {
+    "case_count": 8,
+    "passed_count": 8,
+    "stable_count": 8,
+    "all_passed": true
+  },
+  "cases": [
+    {
+      "case": "cn_hierarchical_bom.csv",
+      "http_pages": 1,
+      "http_blocks": 2,
+      "detected": true,
+      "item_count": 5,
+      "expected_item_count": 5,
+      "confidence": 0.95,
+      "checks_passed": 7,
+      "checks_total": 7,
+      "stable_3_runs": true,
+      "run_hashes": [
+        "1dd86ef216226ba6",
+        "1dd86ef216226ba6",
+        "1dd86ef216226ba6"
+      ],
+      "notes": [
+        "识别 BOM 表 1 张、物料行 5 条、最低置信度 0.95"
+      ],
+      "passed": true
+    },
+    {
+      "case": "cn_hierarchical_bom.xlsx",
+      "http_pages": 1,
+      "http_blocks": 1,
+      "detected": true,
+      "item_count": 5,
+      "expected_item_count": 5,
+      "confidence": 0.95,
+      "checks_passed": 7,
+      "checks_total": 7,
+      "stable_3_runs": true,
+      "run_hashes": [
+        "1dd86ef216226ba6",
+        "1dd86ef216226ba6",
+        "1dd86ef216226ba6"
+      ],
+      "notes": [
+        "识别 BOM 表 1 张、物料行 5 条、最低置信度 0.95"
+      ],
+      "passed": true
+    },
+    {
+      "case": "jlc_style_bom.csv",
+      "http_pages": 1,
+      "http_blocks": 1,
+      "detected": true,
+      "item_count": 4,
+      "expected_item_count": 4,
+      "confidence": 0.95,
+      "checks_passed": 7,
+      "checks_total": 7,
+      "stable_3_runs": true,
+      "run_hashes": [
+        "8ccc2ccc6f391190",
+        "8ccc2ccc6f391190",
+        "8ccc2ccc6f391190"
+      ],
+      "notes": [
+        "识别 BOM 表 1 张、物料行 4 条、最低置信度 0.95"
+      ],
+      "passed": true
+    },
+    {
+      "case": "ladx_flat_bom.csv",
+      "http_pages": 1,
+      "http_blocks": 1,
+      "detected": true,
+      "item_count": 30,
+      "expected_item_count": 30,
+      "confidence": 0.95,
+      "checks_passed": 7,
+      "checks_total": 7,
+      "stable_3_runs": true,
+      "run_hashes": [
+        "82e0b8c7ad4aa5d9",
+        "82e0b8c7ad4aa5d9",
+        "82e0b8c7ad4aa5d9"
+      ],
+      "notes": [
+        "识别 BOM 表 1 张、物料行 30 条、最低置信度 0.95"
+      ],
+      "passed": true
+    },
+    {
+      "case": "markdown_bom.md",
+      "http_pages": 1,
+      "http_blocks": 2,
+      "detected": true,
+      "item_count": 3,
+      "expected_item_count": 3,
+      "confidence": 0.95,
+      "checks_passed": 7,
+      "checks_total": 7,
+      "stable_3_runs": true,
+      "run_hashes": [
+        "ae1b12c8828c67f8",
+        "ae1b12c8828c67f8",
+        "ae1b12c8828c67f8"
+      ],
+      "notes": [
+        "识别 BOM 表 1 张、物料行 3 条、最低置信度 0.95"
+      ],
+      "passed": true
+    },
+    {
+      "case": "negative_narrative_bom.txt",
+      "http_pages": 1,
+      "http_blocks": 17,
+      "detected": false,
+      "item_count": 0,
+      "expected_item_count": 0,
+      "confidence": 0,
+      "checks_passed": 0,
+      "checks_total": 0,
+      "stable_3_runs": true,
+      "run_hashes": [
+        "no-bom",
+        "no-bom",
+        "no-bom"
+      ],
+      "notes": [],
+      "passed": true
+    },
+    {
+      "case": "stockflow_multilevel_bom.csv",
+      "http_pages": 1,
+      "http_blocks": 1,
+      "detected": true,
+      "item_count": 9,
+      "expected_item_count": 9,
+      "confidence": 0.95,
+      "checks_passed": 7,
+      "checks_total": 7,
+      "stable_3_runs": true,
+      "run_hashes": [
+        "29d9437d0377208a",
+        "29d9437d0377208a",
+        "29d9437d0377208a"
+      ],
+      "notes": [
+        "识别 BOM 表 1 张、物料行 9 条、最低置信度 0.95"
+      ],
+      "passed": true
+    },
+    {
+      "case": "whitespace_bom.txt",
+      "http_pages": 1,
+      "http_blocks": 3,
+      "detected": true,
+      "item_count": 4,
+      "expected_item_count": 4,
+      "confidence": 0.95,
+      "checks_passed": 7,
+      "checks_total": 7,
+      "stable_3_runs": true,
+      "run_hashes": [
+        "2f4a2b42547c406e",
+        "2f4a2b42547c406e",
+        "2f4a2b42547c406e"
+      ],
+      "notes": [
+        "识别 BOM 表 1 张、物料行 4 条、最低置信度 0.95"
+      ],
+      "passed": true
+    }
+  ]
+}

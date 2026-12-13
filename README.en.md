@@ -1,13 +1,13 @@
 # P5 — Enterprise Knowledge Base & RAG Q&A
 
 <p align="center">
-  <a href="README.md">中文</a> · <a href="README.en.md">English</a> · <a href="report/review/architecture-review.md">Architecture</a> · <a href="docs/README.md">Docs index</a>
+  <a href="README.md">中文</a> · <a href="README.en.md">English</a> · <a href="docs/reports/review/architecture-review.md">Architecture</a> · <a href="docs/README.md">Docs index</a>
 </p>
 
 **A multi-department enterprise knowledge base: document ingestion → parsing and chunking → retrieval and reranking → grounded answers with citations. Permissions, audit, graceful degradation and evaluation stay on the main path.**
 
 ![version](https://img.shields.io/badge/version-v1.7.1-2563EB?style=flat-square)
-![tests](https://img.shields.io/badge/tests-667%20passed-16A34A?style=flat-square)
+![tests](https://img.shields.io/badge/tests-681%20passed-16A34A?style=flat-square)
 ![python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
@@ -24,8 +24,8 @@ P5 is a runnable enterprise knowledge base / RAG system. It covers the full loop
 
 Two runtime shapes are provided:
 
-- **Single-process webapp slice** — `webapp/` runs the complete UI in one process, intended for quick demos and end-to-end debugging.
-- **Full service stack** — `frontend/` + `nginx/` + `backend/` + Celery + PostgreSQL/Redis/MinIO, matching a multi-replica, asynchronous production layout.
+- **Single-process webapp slice** — `backend/webapp/` runs the complete UI in one process, intended for quick demos and end-to-end debugging.
+- **Full service stack** — `frontend/` + `docker/nginx/` + `backend/` + Celery + PostgreSQL/Redis/MinIO, matching a multi-replica, asynchronous production layout.
 
 Positioning: a **runnable enterprise knowledge-base prototype and engineering base**, not a turnkey production product. Implemented features, demo-grade features and explicit gaps are separated in this README and under `docs/`.
 
@@ -34,7 +34,7 @@ Positioning: a **runnable enterprise knowledge-base prototype and engineering ba
 | Capability | Where it lives | Key constraint |
 |---|---|---|
 | Document ingestion | Chunked upload, resumable transfer, batch aggregation, instant deduplication | Fixed 8 MiB request size; large files never enter API memory; task state is persisted in PostgreSQL |
-| Parsing and chunking | `parsing/` three-level strategy (in-house / paid OCR / multimodal fallback) | Per-page quality gate escalates gradually; budget gate caps the most expensive path |
+| Parsing and chunking | `backend/parsing/` three-level strategy (in-house / paid OCR / multimodal fallback) | Per-page quality gate escalates gradually; budget gate caps the most expensive path |
 | Retrieval | Vector retrieval + optional graph / LLM Wiki routes, RRF fusion, reranking | Vector route is on by default; a failed optional route is absent, not fatal |
 | Q&A | SSE streaming, citations back to page/paragraph, explicit refusal on empty retrieval | No fabrication; degradation is visible and recorded |
 | Multi-turn | Coreference rewrite ("that mouse" → the full question with model number), history injection, resume after a dropped stream | The rewrite is shown as a chip; the original question is never silently replaced |
@@ -46,10 +46,10 @@ Positioning: a **runnable enterprise knowledge-base prototype and engineering ba
 | Parsing | Local MinerU service (3070 Ti / DirectML): layout, tables, formulas to LaTeX, scanned OCR; falls back to pypdf | 1.7 s for 3 pages; every document records its parse path and degradation reason |
 | Ingest queue | Celery + Redis, `auto/celery/inline` backends; Redis ZSET tracks queued and active jobs, `SET NX EX` idempotency lock | `documents` stays the single source of truth; a failed enqueue degrades to inline immediately |
 | Organization and permissions | JWT refresh rotation, RBAC, department tree, explicit ACL grants, append-only audit | Permission decisions converge on a single `decide()` function |
-| Evaluation | `eval/` offline contracts + `evalbench/` live-API workbench + layered public benchmarks | Frozen areas stay diff-free; incomparable results are marked `NOT_COMPARABLE` |
+| Evaluation | `evals/eval/` offline contracts + `evals/evalbench/` live-API workbench + layered public benchmarks | Frozen areas stay diff-free; incomparable results are marked `NOT_COMPARABLE` |
 | External interface | Read-only MCP gateway (JSON-RPC 2.0) with per-client scope | P5 remains responsible for ingestion, permissions and index maintenance |
 | Tool layer | 8 tools (4 retrieval + ticket create/status + reparse + sandboxed execution); each must declare `input_schema` / `required_role` / `timeout_s` / `side_effect` | Permission check precedes argument validation; write tools sit behind an approval gate, retries never duplicate a ticket |
-| Code sandbox | `sandbox/` runs `python_interpreter` in a restricted container: no egress, read-only root, CPU/memory/time quotas | Tool output is tagged as data, never treated as system instructions |
+| Code sandbox | `backend/sandbox/` runs `python_interpreter` in a restricted container: no egress, read-only root, CPU/memory/time quotas | Tool output is tagged as data, never treated as system instructions |
 | Prompts and parameters | 22 parameters exposed as a structured catalog; 13 prompts versioned in PostgreSQL, editable and rollback-able from the settings page | Call sites resolve a prompt by key; prompts are no longer scattered string literals |
 
 ## Architecture
@@ -85,7 +85,7 @@ Five design constraints:
 | PostgreSQL | `12505` | container-internal port stays `5432` |
 | Redis | `12605` | container-internal port stays `6379` |
 | Direct API | `12705` | same webapp container; `/api`, `/api-docs` |
-| Parser API (optional) | `12805` | standalone `parsing/server.py`; only with `--profile parsing` |
+| Parser API (optional) | `12805` | standalone `backend/parsing/server.py`; only with `--profile parsing` |
 | Langfuse | `12795` | self-hosted observability, loopback only |
 
 ## Retrieval pipeline
@@ -97,8 +97,8 @@ Five design constraints:
 Only the vector route is on by default. Set `WEBAPP_RAG_ROUTE_GRAPH` / `WEBAPP_RAG_ROUTE_WIKI` to enable the other two routes.
 
 - **Vector route** — a lexical gate only decides whether there is a relevant signal; hits are ranked by cosine similarity in pgvector. Lightweight candidates are fetched first, then text is loaded by id, so the full corpus is never pulled into the process.
-- **Graph route** — `kgraph/` builds a term co-occurrence graph. Neo4j stores relationships, not raw text. Multi-hop results come back as clues and are re-checked in PostgreSQL by `chunk_id`. Text2Cypher passes a keyword allowlist, an `EXPLAIN` precheck and a read-only session; failures fall back to a template and record `fallback_reason`.
-- **Wiki route** — `llmwiki/` passes scenario/source/freshness gates, filters sources by scenario, and writes Markdown pages with claim-level evidence. A source fingerprint change invalidates the corresponding conclusions.
+- **Graph route** — `agent/retriever/kgraph/` builds a term co-occurrence graph. Neo4j stores relationships, not raw text. Multi-hop results come back as clues and are re-checked in PostgreSQL by `chunk_id`. Text2Cypher passes a keyword allowlist, an `EXPLAIN` precheck and a read-only session; failures fall back to a template and record `fallback_reason`.
+- **Wiki route** — `agent/retriever/llmwiki/` passes scenario/source/freshness gates, filters sources by scenario, and writes Markdown pages with claim-level evidence. A source fingerprint change invalidates the corresponding conclusions.
 - **Fusion** — results hit by multiple routes rank first; within a group, RRF (Σ 1/(60+rank)) is used. Cosine scores, hop decay and page-match scores are not added across different scales.
 - **Reranking** — cross-encoder or LLM reranking. When top-1 leads top-2 by ≥ 0.05, reranking is skipped adaptively; failures degrade gracefully and leave a trace.
 
@@ -145,6 +145,9 @@ cp .env.example .env
 # 3) Start the service (Python 3.11+)
 pip install "fastapi>=0.115" "uvicorn>=0.30" "psycopg[binary]>=3.2" \
             "SQLAlchemy>=2.0,<2.1" "pypdf>=5.0" "Pillow>=10.0" "python-multipart>=0.0.9"
+#    the webapp slice uses both layers (guardrails / agentflow live under agent/), so PYTHONPATH must include them
+#    macOS / Linux:  export PYTHONPATH="backend:agent/graphs:agent/retriever:agent/harness"
+#    Windows:        $env:PYTHONPATH="backend;agent\graphs;agent\retriever;agent\harness"
 python -m uvicorn webapp.main:app --host 127.0.0.1 --port 12305
 ```
 
@@ -181,30 +184,55 @@ docker compose -f docker-compose.infra.yml --profile graphrag up -d neo4j
 
 ## Repository layout
 
+The root is split into `frontend` / `backend` / `agent` so the three layers are visible at a glance:
+
 ```text
-backend/            FastAPI service: core / db / models / schemas / api / services / integrations / tasks / agent
-frontend/           React admin UI (Vite + AntD)
-webapp/             Single-process full slice: routes, retrieval, providers, cache, evaluation, static pages
-agentflow/          Stateful agent orchestration (LangGraph): retrieval, rewrite retry, human approval, cross-process resume
-parsing/            Document parsing: page metadata, quality gate, budget gate, multimodal fallback
-knowledge/          Knowledge governance: freshness, fact-conflict detection and arbitration
-kgraph/             Graph retrieval: term co-occurrence graph, multi-hop queries, Text2Cypher guards
-llmwiki/            LLM Wiki: three gates, pages and claim-level evidence chains
-guardrails/         Content safety: PII rules, checksum validation, four-egress redaction
-cache/              Cache and recovery: L1/L2, 13-segment keys, startup checks
-eval/               Offline evaluation contracts (frozen objects, metrics, incomparability marker)
-eval/benchmarks/    Public and self-built sets: FailureSensorIQ sample, industrial instructions, multimodal strata
-evalbench/          Live-API evaluation workbench: prompts / params / models, iterative convergence
-evalfmt/            Evaluation result formatting and comparison
-showcase/           Parser workbench (standalone page + contract tests)
-nginx/              Reverse proxy, SSE buffering off, security headers
-scripts/            DDL, initialization and operations scripts; run_all_tests.ps1 / .sh is the test entry
-docs/               Design, review, delivery and operations documents
-docs/assets/        Architecture diagrams, retrieval diagram and UI screenshots
-demo/               Frozen demo scenario
+frontend/                   React admin UI (Vite + AntD): pages, components, API client
+backend/                    Business logic and runtime base
+  app/                      FastAPI service: core / db / models / schemas / api / services / integrations / tasks
+  webapp/                   Single-process demo slice: routes, retrieval, providers, cache, evaluation, static pages
+  parsing/                  Document parsing: page metadata, quality gate, budget gate, multimodal fallback
+  cache/                    Cache and recovery: L1/L2, 13-segment keys, startup checks
+  sandbox/                  Restricted python_interpreter execution service
+  tests/                    Cross-package backend tests
+  pgkit.py / shared_infra.py Shared PostgreSQL and infrastructure helpers
+  Dockerfile requirements.txt alembic.ini migrations/
+
+agent/                      Agent orchestration, retrieval and safety
+  graphs/agentflow/         Stateful agent orchestration (LangGraph): retrieval, rewrite retry, human approval, resume
+  retriever/kgraph/         Graph retrieval: term co-occurrence graph, multi-hop queries, Text2Cypher guards
+  retriever/llmwiki/        LLM Wiki: three gates, pages and claim-level evidence chains
+  retriever/knowledge/      Knowledge governance: freshness, fact-conflict detection and arbitration
+  harness/guardrails/       Content safety: PII rules, checksum validation, four-egress redaction
+
+docker/                     Deployment material
+  nginx/nginx.conf          Reverse proxy, SSE buffering off, security headers
+  Dockerfile.parse          Parser service image
+  Dockerfile.sandbox        Sandbox execution service image
+
+evals/                      Offline and live evaluation system
+  eval/                     Offline evaluation contracts (frozen objects, metrics, incomparability marker)
+  eval/benchmarks/          Public and self-built sets: FailureSensorIQ sample, industrial instructions, multimodal strata
+  evalbench/                Live-API evaluation workbench: prompts / params / models, iterative convergence
+  evalfmt/                  Evaluation result formatting and comparison
+
+docs/                       Design, review, delivery and operations documents (single documentation entry)
+  README.md                 Documentation index and placement rules
+  reports/                  Acceptance, review, evaluation, verification and readiness evidence
+  assets/                   Architecture diagrams, retrieval diagram and UI screenshots
+  runbook/ architecture/ retrieval/ quality/ security/ parsing/ production/ … topic folders
+
+delivery/                   Demo and delivery material
+  README.md                 Delivery package index: acceptance commands, evidence, external-sharing boundary
+  showcase/                 Parser workbench (standalone page + contract tests)
+  demo/                     Frozen demo scenario and talk track
+  career/                   Personal interview material (gitignored, not published)
+
+scripts/                    DDL, initialization, operations and test scripts; run_all_tests.ps1 / .sh is the test entry
+runtime/                    Local runtime output (uploaded blobs, screenshots, scratch; gitignored)
 ```
 
-Root files: `pytest.ini` (the single test entry), four `docker-compose*.yml` stacks (main / infra / langfuse / showcase), `pgkit.py` and `shared_infra.py` (early shared modules still imported by several test suites), and the two Dockerfiles referenced by compose by path.
+The root keeps only engineering entry files: `README.md` / `README.en.md`, `pytest.ini`, `requirements.txt`, `run-demo.sh` and the four `docker-compose*.yml` stacks. `backend/`, `agent/graphs/`, `agent/retriever/`, `agent/harness/`, `evals/` and `delivery/` are on `PYTHONPATH`, so top-level Python imports (`webapp` / `parsing` / `agentflow` / `kgraph` / `eval` / `showcase`) stay unchanged.
 
 ## Tests
 
@@ -223,13 +251,13 @@ WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:12505/kb \
 LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 ```
 
-Two settings make the single process work: `--import-mode=importlib` (`agentflow`, `backend`, `eval` and `evalbench` all ship an `__init__.py` inside `tests/`, so the default `prepend` mode lets same-named packages shadow each other) and `pythonpath = . backend` (`backend/tests` imports `from app.*`).
+Two settings make the single process work: `--import-mode=importlib` (`agentflow`, `backend`, `eval` and `evalbench` all ship an `__init__.py` inside `tests/`, so the default `prepend` mode lets same-named packages shadow each other) and `pythonpath = . backend agent/graphs agent/retriever agent/harness evals delivery` (`backend/tests` imports `from app.*`).
 
-**Measured on 2026-11-30: 667 passed / 0 failed** (single process, 35.84s). The per-suite breakdown is in the Chinese README.
+**Measured on 2026-12-08: 680 passed / 0 failed** (single process, ~35s; full regression after the three-layer reorg). The per-suite breakdown is in the Chinese README.
 
 ## Evaluation
 
-Public retrieval benchmark (`evalbench/`, nDCG@10 on a 100k-passage corpus):
+Public retrieval benchmark (`evals/evalbench/`, nDCG@10 on a 100k-passage corpus):
 
 | Configuration | nDCG@10 |
 |---|---:|
@@ -244,16 +272,16 @@ The 2026-11-27 dual-pool review used 200 queries on 3k and 12k document pools wi
 | 3,000 docs | 0.6747 | 0.7419 | 625 ms | 29.0% |
 | 12,000 docs | 0.5547 | 0.6086 | 850 ms | 24.5% |
 
-The converged defaults are `top_k=5`, `rerank_depth=20`, `rerank=external`, `margin=0.05`. Details and limitations: [`report/review/retrieval-param-review-2026-11-27.md`](report/review/retrieval-param-review-2026-11-27.md).
+The converged defaults are `top_k=5`, `rerank_depth=20`, `rerank=external`, `margin=0.05`. Details and limitations: [`docs/reports/review/retrieval-param-review-2026-11-27.md`](docs/reports/review/retrieval-param-review-2026-11-27.md).
 
 ## Documentation
 
-The full documentation map is [`docs/README.md`](docs/README.md). Most design documents are written in Chinese; the index gives the topic and status of each page. **All reports (acceptance, review, evaluation, verification, readiness, observability checks) live in [`report/README.md`](report/README.md).** Common entry points:
+The full documentation map is [`docs/README.md`](docs/README.md). Most design documents are written in Chinese; the index gives the topic and status of each page. **All reports (acceptance, review, evaluation, verification, readiness, observability checks) live in [`docs/reports/README.md`](docs/reports/README.md).** Common entry points:
 
-- [`report/review/architecture-review.md`](report/review/architecture-review.md) — architecture boundaries and current scope
-- [`report/acceptance/acceptance-report.md`](report/acceptance/acceptance-report.md) — final acceptance and test report
+- [`docs/reports/review/architecture-review.md`](docs/reports/review/architecture-review.md) — architecture boundaries and current scope
+- [`docs/reports/acceptance/acceptance-report.md`](docs/reports/acceptance/acceptance-report.md) — final acceptance and test report
 - [`docs/quality/evaluation-plan.md`](docs/quality/evaluation-plan.md) — evaluation plan
-- [`report/evaluation/retrieval-param-convergence.md`](report/evaluation/retrieval-param-convergence.md) — historical parameter convergence
+- [`docs/reports/evaluation/retrieval-param-convergence.md`](docs/reports/evaluation/retrieval-param-convergence.md) — historical parameter convergence
 - [`docs/runbook/deployment-guide.md`](docs/runbook/deployment-guide.md) — deployment guide
 - [`docs/runbook/operations.md`](docs/runbook/operations.md) — operations, security and high-availability boundaries
 - [`docs/retrieval/mcp.md`](docs/retrieval/mcp.md) — read-only MCP gateway
@@ -271,4 +299,5 @@ The full documentation map is [`docs/README.md`](docs/README.md). Most design do
 
 ## Version
 
-Current **v1.7.1** (2026-11-30): on top of the v1.7.0 Celery ingest queue, the whole test suite now runs as one command (667 passed) and CI runs the full suite. Version coordinates and per-item changes are in `docs/archive/CHANGELOG.md`; measured performance and parameter convergence are in `report/evaluation/retrieval-param-convergence.md`.
+Current **v1.7.1** (2026-11-30): on top of the v1.7.0 Celery ingest queue, the whole test suite now runs as one command (680 passed, including 10 BOM tests) and CI runs the full suite. Version coordinates and per-item changes are in `docs/archive/CHANGELOG.md`; measured performance and parameter convergence are in `docs/reports/evaluation/retrieval-param-convergence.md`.
+

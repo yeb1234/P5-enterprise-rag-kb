@@ -9,7 +9,7 @@
 #
 # 说明：
 # - 与项目根 docker-compose.yml 的 11 服务主干**互不影响**，这是独立的最小演示单元。
-# - 只绑 127.0.0.1，不对外暴露；上公网需自行改绑定并加反代与鉴权。
+# - 12305 主站对局域网开放；12705 API 直连仍只绑本机。上公网需自行加反代与鉴权。
 # - 密钥不写入本文件；如需真实模型，用 `-e` 或 `.env` 注入到对应服务。
 name: kb-showcase-demo
 
@@ -21,7 +21,7 @@ services:
   webapp:
     build:
       context: .
-      dockerfile: webapp/Dockerfile
+      dockerfile: backend/webapp/Dockerfile
       args:
         BASE_IMAGE: ${BASE_IMAGE:-docker.m.daocloud.io/library/python:3.11-slim}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
@@ -34,7 +34,7 @@ services:
     # /api/system/latency 只能看到单个 worker 的样本——这是刻意的取舍，不是 bug。
     command: python -m uvicorn webapp.main:app --host 0.0.0.0 --port 8765 --workers ${WEBAPP_WORKERS:-2}
     ports:
-      - "127.0.0.1:12305:8765"
+      - "0.0.0.0:12305:8765"
       # 同一容器再暴露一个 API 直连口；前端仍走 12305 的相对 /api，
       # 12705 只给外部集成 / 调试直接调 /api 与 /api-docs。
       - "127.0.0.1:12705:8765"
@@ -99,6 +99,9 @@ services:
       WEBAPP_SANDBOX_TIMEOUT_S: ${WEBAPP_SANDBOX_TIMEOUT_S:-10}
     volumes:
       - kb-webapp-data:/app/.data
+      # 静态页挂进容器：加导航入口 / 改样式后刷新即可，不必重建镜像。
+      # 只挂 static，Python 代码仍走镜像，避免误改运行时。
+      - ./backend/webapp/static:/app/backend/webapp/static:ro
     networks:
       - default
       - kb-infra
@@ -113,7 +116,7 @@ services:
   showcase:
     build:
       context: .
-      dockerfile: showcase/Dockerfile
+      dockerfile: delivery/showcase/Dockerfile
       args:
         BASE_IMAGE: ${BASE_IMAGE:-docker.m.daocloud.io/library/python:3.11-slim}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
@@ -139,7 +142,7 @@ services:
   worker:
     build:
       context: .
-      dockerfile: webapp/Dockerfile
+      dockerfile: backend/webapp/Dockerfile
       args:
         BASE_IMAGE: ${BASE_IMAGE:-docker.m.daocloud.io/library/python:3.11-slim}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
@@ -152,7 +155,7 @@ services:
     command: python -m celery -A webapp.celery_app worker -Q ingest -c 4 -l info --max-tasks-per-child=50
     environment:
       # 双保险：即便启动方式再变，/app 也一定在导入路径里
-      PYTHONPATH: /app
+      PYTHONPATH: /app/backend:/app/agent/graphs:/app/agent/retriever:/app/agent/harness:/app/evals
       # 必须显式 celery：worker 自己不需要探测，探测逻辑是给 webapp 用的
       WEBAPP_QUEUE_BACKEND: celery
       WEBAPP_REDIS_URL: redis://p5-kb-infra-redis-1:6379/0
@@ -203,7 +206,7 @@ services:
   sandbox:
     build:
       context: .
-      dockerfile: Dockerfile.sandbox
+      dockerfile: docker/Dockerfile.sandbox
       args:
         BASE_IMAGE: ${BASE_IMAGE:-docker.m.daocloud.io/library/python:3.12-slim}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}

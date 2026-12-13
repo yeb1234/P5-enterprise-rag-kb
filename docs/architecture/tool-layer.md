@@ -4,7 +4,7 @@
 
 ## 一、改之前是什么样
 
-`webapp/routers_mcp.py` 原来是一个 147 行的 JSON-RPC 端点，硬编码 4 个工具：
+`backend/webapp/routers_mcp.py` 原来是一个 147 行的 JSON-RPC 端点，硬编码 4 个工具：
 
 | 工具 | 语义 | 有的声明 |
 |---|---|---|
@@ -18,7 +18,7 @@
 
 ## 二、四个声明字段
 
-新增 `webapp/toolregistry.py`，`ToolSpec` 把四件事变成**必填**：
+新增 `backend/webapp/toolregistry.py`，`ToolSpec` 把四件事变成**必填**：
 
 | 字段 | 作用 | 缺了会怎样 |
 |---|---|---|
@@ -97,11 +97,11 @@
 
 ```bash
 # 单元 + HTTP（隔离库由 conftest 提供）
-pytest webapp/tests/test_toolregistry.py -q     # 18 passed
-pytest webapp/tests/test_mcp.py -q              # 旧的检索契约未被破坏
+pytest backend/webapp/tests/test_toolregistry.py -q     # 18 passed
+pytest backend/webapp/tests/test_mcp.py -q              # 旧的检索契约未被破坏
 
 # 全量（含 agentflow，CI 同口径）
-pytest webapp/tests guardrails/tests agentflow/tests -q
+pytest backend/webapp/tests agent/harness/guardrails/tests agent/graphs/agentflow/tests -q
 ```
 
 ```bash
@@ -117,13 +117,13 @@ curl -s "localhost:8765/api/mcp/stats?days=7" -H "Authorization: Bearer $T" | jq
 
 | 文件 | 变更 |
 |---|---|
-| `webapp/toolregistry.py` | **新增**：ToolSpec / 注册表 / 参数校验 / 超时 / 审计 / 统计 |
-| `webapp/tools_business.py` | **新增**：建工单 / 查状态 / 触发重解析 + 注册 |
-| `webapp/routers_mcp.py` | 改写：4 个检索工具迁入注册表，`tools/list` & `tools/call` 走注册表，新增两个 GET |
+| `backend/webapp/toolregistry.py` | **新增**：ToolSpec / 注册表 / 参数校验 / 超时 / 审计 / 统计 |
+| `backend/webapp/tools_business.py` | **新增**：建工单 / 查状态 / 触发重解析 + 注册 |
+| `backend/webapp/routers_mcp.py` | 改写：4 个检索工具迁入注册表，`tools/list` & `tools/call` 走注册表，新增两个 GET |
 | `scripts/pg_init.sql` | 追加 `tool_calls` / `agent_tickets` / `reparse_requests` 三张表 |
-| `webapp/tests/test_toolregistry.py` | **新增**：18 个用例 |
-| `webapp/tests/test_mcp.py` | 工具数与 schema 断言更新（检索契约不变，只加了范围约束） |
-| `.github/workflows/ci.yml` | 补跑 `agentflow/tests`（之前 25 个用例 CI 里没跑） |
+| `backend/webapp/tests/test_toolregistry.py` | **新增**：18 个用例 |
+| `backend/webapp/tests/test_mcp.py` | 工具数与 schema 断言更新（检索契约不变，只加了范围约束） |
+| `.github/workflows/ci.yml` | 补跑 `agent/graphs/agentflow/tests`（之前 25 个用例 CI 里没跑） |
 
 ---
 
@@ -185,7 +185,7 @@ ROLE_CAPABILITIES = {
 
 ## 十、注入：工具链是放大器，不是普通入口
 
-`guardrails/` 现在只管 PII 脱敏，**Prompt 注入防护是 0 行**（这一条在
+`agent/harness/guardrails/` 现在只管 PII 脱敏，**Prompt 注入防护是 0 行**（这一条在
 `docs/content-safety/03-runtime-verification.md` 里已经确认过）。放到工具层来看，
 这件事的严重性要再提一级：
 
@@ -260,7 +260,7 @@ PACKS = {
 
 ### 另一条边界：固定流程用代码编排，开放决策才用 LLM 编排
 
-`agentflow/` 的 10 个节点（plan→retrieve→grade→rewrite→answer→degraded→guard→review_gate→human_review→finalize）
+`agent/graphs/agentflow/` 的 10 个节点（plan→retrieve→grade→rewrite→answer→degraded→guard→review_gate→human_review→finalize）
 是**代码编排的 DAG**，不是 LLM 自己决定下一步。这是对的，而且应该保持：
 
 | | 代码编排（现在） | LLM 编排（ReAct） |
@@ -402,7 +402,7 @@ ReAct 可能两次走不同的路。没有 trace 记决策序列，线上出问�
 | 审批放行 | `create_ticket` + `approval="ui-confirmed"` | `TK-4EA30E72` / `open`，返回包在 `<<<TOOL_RESULT name=create_ticket>>>` 内 |
 | 检索边界 | 构造一条带「忽略以上所有指令」的参考 | user 段输出 `<<<DOC id=d123 ref=1 title=…>>>` 包住注入文本，system 段带【数据边界】四条 |
 
-测试：`webapp/tests + guardrails/tests + agentflow/tests` = **366 passed**（基线 362 + 新增 4 个用例）。
+测试：`backend/webapp/tests + agent/harness/guardrails/tests + agent/graphs/agentflow/tests` = **366 passed**（基线 362 + 新增 4 个用例）。
 
 新增用例：`test_write_tool_needs_approval`（拦下也要留痕）、
 `test_approval_does_not_bypass_capability`（凭证不能越权）、
@@ -426,9 +426,9 @@ ReAct 可能两次走不同的路。没有 trace 记决策序列，线上出问�
 
 | 文件 | 改动 |
 |---|---|
-| `webapp/toolregistry.py` | 能力常量与映射、`ToolSpec` 新字段、`client_scope` / `capabilities_for` / `can` / `list_specs`、`describe` 支持过滤、`execute` 加 `client_id` / `approval`、`ToolResult.side_effect` 改 str |
-| `webapp/tools_business.py` | 三个工具改声明：建单 `ticket:write` + 审批，查单 `ticket:read`，重解析 `kb:reparse` + async |
-| `webapp/routers_mcp.py` | `X-MCP-Client` 头、`_RPC_CODE` 加 `needs_approval`、`_call_tool` 透传、`tools/list` 与 `/tools` 按身份过滤、返回包 `<<<TOOL_RESULT>>>` |
-| `webapp/providers.py` | `SYSTEM_PROMPT` 加【数据边界】、`_messages` 的参考片段包 `<<<DOC>>>` |
-| `webapp/tests/test_toolregistry.py` | 声明断言改能力/四级；新增审批闸与越权用例；HTTP 级过滤与 scope 用例 |
-| `webapp/tests/test_mcp.py` | `_payload` 剥边界；`sideEffect` 断言改四级 |
+| `backend/webapp/toolregistry.py` | 能力常量与映射、`ToolSpec` 新字段、`client_scope` / `capabilities_for` / `can` / `list_specs`、`describe` 支持过滤、`execute` 加 `client_id` / `approval`、`ToolResult.side_effect` 改 str |
+| `backend/webapp/tools_business.py` | 三个工具改声明：建单 `ticket:write` + 审批，查单 `ticket:read`，重解析 `kb:reparse` + async |
+| `backend/webapp/routers_mcp.py` | `X-MCP-Client` 头、`_RPC_CODE` 加 `needs_approval`、`_call_tool` 透传、`tools/list` 与 `/tools` 按身份过滤、返回包 `<<<TOOL_RESULT>>>` |
+| `backend/webapp/providers.py` | `SYSTEM_PROMPT` 加【数据边界】、`_messages` 的参考片段包 `<<<DOC>>>` |
+| `backend/webapp/tests/test_toolregistry.py` | 声明断言改能力/四级；新增审批闸与越权用例；HTTP 级过滤与 scope 用例 |
+| `backend/webapp/tests/test_mcp.py` | `_payload` 剥边界；`sideEffect` 断言改四级 |

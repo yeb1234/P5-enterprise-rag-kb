@@ -10,7 +10,7 @@
 > PG 建表与迁移脚本 **已实现且已在本机真 PG 上跑通**（2026-11-15，PG 16-alpine，
 > `--apply` 903 行、逐表比对 20/20 一致、时间戳逐字节相同）；**Milvus 向量迁移已实测**
 > （真 Milvus 2.5.10 standalone，83 条向量、幽灵 0 / 漏迁 0、20/20 回查命中自己、权限 expr 收窄生效）；
-> Celery 解析队列 **已落地**（2026-11-30：`webapp/queue.py` 以 Celery + Redis 为主、不通时降级 inline），
+> Celery 解析队列 **已落地**（2026-11-30：`backend/webapp/queue.py` 以 Celery + Redis 为主、不通时降级 inline），
 > `backend/` 那 13 个任务骨架仍只是骨架。
 > 本文不编造任何「迁移耗时」「QPS 提升」数字。**没跑过的一律标「未验证」。**
 
@@ -115,7 +115,7 @@ runtime_state              3   key=boot_count, value=2, updated_at=2026-11-15T11
 
 | 层 | 实现 | 状态 |
 |---|---|---|
-| `webapp/` | SQLite 表 `chunk_embeddings(chunk_id, model, dim, vec TEXT, updated_at)`，`vec` 是 **JSON 数组字符串** | **已实现**，是 Milvus 的替身 |
+| `backend/webapp/` | SQLite 表 `chunk_embeddings(chunk_id, model, dim, vec TEXT, updated_at)`，`vec` 是 **JSON 数组字符串** | **已实现**，是 Milvus 的替身 |
 | `backend/` | `backend/app/integrations/milvus_client.py` 的 `MilvusVectorStore.ensure_collection()` | **骨架已实现，未连真实集群** |
 
 `backend/` 侧的 collection schema（`milvus_client.py:34-53`）：
@@ -217,7 +217,7 @@ Milvus 的 `upsert` 内部是 delete + insert，所以重跑一次后 `num_entit
 
 ## 6. Celery 映射：进程内队列换真队列
 
-`webapp/queue.py` 是**进程内 `deque` + 单 worker 协程**，重启即丢（这是刻意的，见 `docs/architecture/async-upload.md`）。
+`backend/webapp/queue.py` 是**进程内 `deque` + 单 worker 协程**，重启即丢（这是刻意的，见 `docs/architecture/async-upload.md`）。
 `backend/app/tasks/ingest.py` 是 Celery 版本骨架，**13 个任务**：
 
 | 阶段 | 任务名 | 作用 |
@@ -447,7 +447,7 @@ python scripts/verify_infra.py \
 
 ### 8.5 边界（必须知道）
 
-- `pg_init.sql` 里的**种子值与 `webapp/db.py::_seed` 逐字对齐**（user 1200 / endpoint 900 / model 600 / ip 600）。
+- `pg_init.sql` 里的**种子值与 `backend/webapp/db.py::_seed` 逐字对齐**（user 1200 / endpoint 900 / model 600 / ip 600）。
   这两处一旦不同，迁移后会出现「PG 里的限流配额比 SQLite 严 10 倍」这种诡异现象，
   且由于 `rate_rules` 是运行时读的，改代码不会自愈。
 - **`department` 不建 `rate_rules` 行**。按部门限流是明确**不做**的，`department` 只作成本归因。
@@ -461,7 +461,7 @@ python scripts/verify_infra.py \
 
 | 坑 | 现象 | 原因 | 处置 |
 |---|---|---|---|
-| `pg_init.sql` 漏 `cache_entries` / `runtime_state` | `--apply` 迁这两张表时报 `relation does not exist` | 翻译时只看了 `webapp/db.py` 的 `SCHEMA`，漏了 `cache/store.py::_SCHEMA`（缓存包自己的表） | 已补；并加**列集合自动比对**（见下） |
+| `pg_init.sql` 漏 `cache_entries` / `runtime_state` | `--apply` 迁这两张表时报 `relation does not exist` | 翻译时只看了 `backend/webapp/db.py` 的 `SCHEMA`，漏了 `backend/cache/store.py::_SCHEMA`（缓存包自己的表） | 已补；并加**列集合自动比对**（见下） |
 | `rate_rules` 种子写错 | 迁移后配额比原来严 10 倍 | 凭印象写 120/600，实际 `db.py` 里是 1200/900/600/600 | 已改为对齐代码；本文档记录口径 |
 | 两个嵌入命名空间 | 检索不报错但结果无意义 | 同维度不同模型的向量不在同一空间 | 见 §5.2；迁移只取一个，另一个待重算 |
 | `--dry-run` 参数不存在 | `unrecognized arguments: --dry-run` | docstring 写了但 `argparse` 没注册 | 已补该 flag，且与 `--apply` 冲突时按只读处理 |
@@ -490,7 +490,7 @@ python scripts/verify_infra.py \
 
 - [x] `docker compose -f docker-compose.infra.yml config -q` 通过
 - [x] `pg_init.sql` 与源 `SCHEMA` **列集合差异 = 0**（20 张表，含 `cache_entries` / `runtime_state`）
-- [x] `pg_init.sql` 种子值 = `webapp/db.py::RATE_RULE_DEFAULTS`（1200/900/600/600 + 预算 + 6 项 eval_configs）
+- [x] `pg_init.sql` 种子值 = `backend/webapp/db.py::RATE_RULE_DEFAULTS`（1200/900/600/600 + 预算 + 6 项 eval_configs）
 - [x] dry-run 行数 = 903
 - [x] `--apply` 后逐表 `COUNT(*)` 与源库一致（**20/20**）
 - [x] `audit_logs` / `chat_logs` / `usage_events` 的 `MAX(时间)` 与源库**逐字节相同**（无 8 小时偏移）
@@ -501,7 +501,7 @@ python scripts/verify_infra.py \
 - [x] 对账跑过：幽灵向量 = 0，漏迁 = 0
 - [x] 权限 expr 反证：错 tenant 命中 0 条；按 `doc_id` 收窄后文档数从 46 → 1
 - [ ] 影子读阶段的两库结果比对不一致率 < 0.1% ← **未做**（需应用侧双读改造）
-- [ ] `webapp/rag.py` 真正改走 Milvus 召回 ← **未做**（本次只迁数据 + 验 expr，主链路仍用 SQLite 向量）
+- [ ] `backend/webapp/rag.py` 真正改走 Milvus 召回 ← **未做**（本次只迁数据 + 验 expr，主链路仍用 SQLite 向量）
 - [ ] 回滚判据写进值班文档 ← 判据已写在 §7，**尚未进值班文档**
 
 ---
@@ -528,7 +528,7 @@ python scripts/verify_infra.py \
 **诚实边界**：`--apply` 已在真 PG 上跑通（903 行 / 20 表一致 / 时间逐字节对齐），
 向量迁移也已在真 Milvus 上跑通（83 条 / 幽灵 0 / 漏迁 0 / 回查 20-20 命中 / expr 收窄生效）。
 但 **Celery 映射只落了 `webapp` 这一侧（v1.7.0），`backend/` 的 13 个任务骨架仍未接**，**影子读双跑未做**（需应用侧改造），
-**`webapp/rag.py` 主链路仍从 PG 的 `chunk_embeddings` 文本列读向量、没有真正切到 Milvus 召回**。
+**`backend/webapp/rag.py` 主链路仍从 PG 的 `chunk_embeddings` 文本列读向量、没有真正切到 Milvus 召回**。
 **说清楚哪一步没做，比把设计说成实现更值钱。**
 
 **再加一条能立刻分辨真假的**：问他「Milvus 里有多少条向量」。
@@ -539,7 +539,7 @@ python scripts/verify_infra.py \
 
 ## 12. 彻底移除 SQLite（2026-11-15 完成）
 
-上一节之前，`webapp/` 的运行时代码仍然依赖 SQLite——「迁到 PG」只是把数据搬过去了，
+上一节之前，`backend/webapp/` 的运行时代码仍然依赖 SQLite——「迁到 PG」只是把数据搬过去了，
 代码还在读写 `.db` 文件。这一节记录把它**连根拔掉**的全过程。
 
 ### 12.1 改造规模（先量再动）
@@ -547,8 +547,8 @@ python scripts/verify_infra.py \
 | 项 | 数量 |
 |---|---|
 | `conn.execute(...)` 调用点 | **138 处 / 19 个文件** |
-| `webapp/db.py` | 508 行（SCHEMA + 3 段「补列」迁移 + 种子） |
-| `cache/store.py` | 317 行（L2 持久化） |
+| `backend/webapp/db.py` | 508 行（SCHEMA + 3 段「补列」迁移 + 种子） |
+| `backend/cache/store.py` | 317 行（L2 持久化） |
 | 依赖临时 `.db` 文件的测试 | 134 项（webapp）+ 19 项（cache） |
 | SQLite 专有语法 | `INSERT OR REPLACE` ×6、`PRAGMA table_info` ×8、`sqlite_master` ×3、隐式 `rowid` ×4 |
 
@@ -586,7 +586,7 @@ SQLite 是动态类型：`timestamptz` 读出来是 ISO 字符串、`numeric` �
 
 原来 `conftest` 用一个临时 `.db` 文件；现在每个 pytest 进程建一个 `kb_test_<uuid8>` schema，
 `search_path` 指过去，`public` 完全看不见，结束时 `DROP SCHEMA ... CASCADE`。
-`cache/tests` 更进一步：**每个用例一个 schema**，比「共用一个库再清表」可靠。
+`backend/cache/tests` 更进一步：**每个用例一个 schema**，比「共用一个库再清表」可靠。
 
 **DDL 不另抄一份**：新 schema 里直接执行 `scripts/pg_init.sql`——它同时是容器 initdb
 与 `db.init_db()` 的事实源。测试库结构与生产结构不一致是最隐蔽的一种假绿。
@@ -600,7 +600,7 @@ SQLite 是动态类型：`timestamptz` 读出来是 ISO 字符串、`numeric` �
 | 3 | 隐式 `rowid` 不存在 | `column "rowid" does not exist` | SQLite 每表自带 rowid，PG 没有 | 4 处改为主键 `id` / `run_id` 作 tiebreaker；否则同秒记录分页顺序会抖 |
 | 4 | `SUM(boolean)` 不存在 | `function sum(boolean) does not exist` | SQLite 能对 0/1 求和 | 改 `SUM(CASE WHEN x THEN 1 ELSE 0 END)`（2 处） |
 | 5 | 夹具写非法时间 | `invalid input syntax for type timestamp with time zone: "test"` | SQLite 什么字符串都收 | 夹具改真实 ISO 时间；**夹具必须写合法值，否则测的是夹具不是业务** |
-| 6 | `INSERT OR REPLACE` / `PRAGMA` / `sqlite_master` | 语法错误 | SQLite 专有 | 测试加 `webapp/tests/_dbutil.py`（`upsert_*` / `columns()`）；`PRAGMA table_info` → `information_schema.columns` |
+| 6 | `INSERT OR REPLACE` / `PRAGMA` / `sqlite_master` | 语法错误 | SQLite 专有 | 测试加 `backend/webapp/tests/_dbutil.py`（`upsert_*` / `columns()`）；`PRAGMA table_info` → `information_schema.columns` |
 | 7 | `CacheStore(db_path)` 语义变了 | `TypeError: str expected, not WindowsPath` | 第一个参数从「文件路径」变成「schema 名」 | 加正则校验，传路径时直接报「参数语义已变更」，而不是抛一条看不懂的 PG 错 |
 | 8 | 过时测试 | `AttributeError: _migrate_knowledge_columns` | 被测函数已随 SQLite 一起删除 | 删 12 项：`test_department_migration.py` 整文件（测三段补列迁移）+1 项补列幂等 |
 
@@ -611,10 +611,10 @@ SQLite 是动态类型：`timestamptz` 读出来是 ISO 字符串、`numeric` �
 ### 12.4 结果
 
 ```bash
-$ python -m pytest webapp/tests parsing/tests knowledge/tests cache/tests guardrails/tests showcase/tests -q
+$ python -m pytest backend/webapp/tests backend/parsing/tests agent/retriever/knowledge/tests backend/cache/tests agent/harness/guardrails/tests delivery/showcase/tests -q
 231 passed
 
-$ python webapp/selftest.py          # 打的是容器里的真服务
+$ python backend/webapp/selftest.py          # 打的是容器里的真服务
 {"total": 33, "passed": 33, "failed": 0, "verdict": "DEMO_READY"}
 
 $ docker exec kb-webapp python -c "import pgkit; print(pgkit.dsn())"

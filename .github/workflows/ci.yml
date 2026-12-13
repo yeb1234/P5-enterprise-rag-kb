@@ -3,12 +3,12 @@ name: CI
 # 这个仓库之前一条 CI 都没有：单测只能靠人记得在本地跑。
 # 补上之后，push 和 PR 都会自动验一遍，避免"改完忘了跑"。
 #
-# 测试范围：根 pytest.ini 的 testpaths 列了全部 13 个 tests/ 目录（667 条），
+# 测试范围：根 pytest.ini 的 testpaths 列了全部 13 个 tests/ 目录（681 条），
 # 所以这里直接 pytest 一条命令，不再手写目录列表——列表会跟代码脱节。
 #
 # 设计上的三个取舍：
 #   1. 只起 PostgreSQL 一个 service —— 单测把 Redis/Neo4j/MinerU 全部显式关掉了
-#      （见 webapp/tests/conftest.py 顶部），多起容器只是慢。
+#      （见 backend/webapp/tests/conftest.py 顶部），多起容器只是慢。
 #   2. 不用 matrix —— 这个项目只承诺一套运行时，铺多个 Python 版本是给自己找红叉。
 #   3. 不跑 lint —— 仓库没有 ruff 配置，硬加规则会把历史代码全标红，
 #      那是另一次重构，不塞进"补 CI"这件事里。
@@ -44,9 +44,9 @@ jobs:
           --health-retries 12
 
     env:
-      # 本地模块（shared_infra / kgraph / guardrails / parsing）都在仓库根，
+      # 本地模块（webapp / shared_infra / kgraph / guardrails / parsing）分布在 backend/ 与 agent/，
       # 靠这一条让 import 找得到；conftest 不会替我们补。
-      PYTHONPATH: ${{ github.workspace }}
+      PYTHONPATH: ${{ github.workspace }}/backend:${{ github.workspace }}/agent/graphs:${{ github.workspace }}/agent/retriever:${{ github.workspace }}/agent/harness:${{ github.workspace }}/evals:${{ github.workspace }}/delivery
       WEBAPP_DATABASE_URL: postgresql://kb:kb_demo_only@127.0.0.1:5432/kb
       LANGFUSE_TRACING: '0'
       PARSING_OFFLINE: '1'

@@ -2,8 +2,8 @@
 
 > **定位**：本文是「生产化第 3 项」的实现说明 + 落地教程，**代码已合入、生产未部署**。
 > **三态纪律**：逐条标注 `已实现` / `只设计` / `未做`，不把单机演示说成分布式生产。
-> **配套文件**：`webapp/ratelimit_dist.py`（限流抽象与 Redis 实现）、`webapp/main.py::gateway_guard`（接入）、
-> `webapp/tests/test_dist_ratelimit.py`（6 项验收）。
+> **配套文件**：`backend/webapp/ratelimit_dist.py`（限流抽象与 Redis 实现）、`backend/webapp/main.py::gateway_guard`（接入）、
+> `backend/webapp/tests/test_dist_ratelimit.py`（6 项验收）。
 > **与 04 的分工**：本文负责「**限流怎么算、指标怎么产生**」；`docs/production/04-monitoring.md` 负责「**指标怎么抓取、告警怎么配**」。指标名以 04 的契约为准，本文不另起名字。
 
 ---
@@ -155,9 +155,9 @@ docker stop kb-redis
 ## 8. 测试证据
 
 ```bash
-python -m pytest -q webapp/tests/test_dist_ratelimit.py   # 7 passed
-python -m pytest -q webapp/tests                          # 134 passed（含既有项零回归）
-python webapp/selftest.py                                 # 33/33 DEMO_READY
+python -m pytest -q backend/webapp/tests/test_dist_ratelimit.py   # 7 passed
+python -m pytest -q backend/webapp/tests                          # 134 passed（含既有项零回归）
+python backend/webapp/selftest.py                                 # 33/33 DEMO_READY
 ```
 
 覆盖：默认内存后端 / 窗口内超限与窗口外放行 / Redis 不可用回退 + WARN / `check_rate` 结构兼容 / `/metrics` 形状与无敏感值 / 动态 path 归一 / **`model` 空值不共桶的 HTTP 级回归**。

@@ -26,7 +26,7 @@
 
 ## 二、入库出口（GATE_INGEST）
 
-调用点：`webapp/rag.py:368-373`（分块之前一次性脱敏）、`webapp/kb_routes.py:301-303`（Wiki 构建前）。
+调用点：`backend/webapp/rag.py:368-373`（分块之前一次性脱敏）、`backend/webapp/kb_routes.py:301-303`（Wiki 构建前）。
 
 ### 2.1 九类 PII 逐项结果
 
@@ -54,7 +54,7 @@
 
 ## 三、上下文出口（GATE_CONTEXT）
 
-调用点：`webapp/routers_chat.py:148-158`。
+调用点：`backend/webapp/routers_chat.py:148-158`。
 
 ```python
 q_result = g.context(body.question or "")
@@ -82,7 +82,7 @@ sources, src_report = g.sources(sources_raw)
 
 ## 四、输出出口（GATE_OUTPUT）
 
-调用点：`webapp/routers_chat.py:185-194`，`sr = g.stream()` + 每个 token 过 `sr.push()`。
+调用点：`backend/webapp/routers_chat.py:185-194`，`sr = g.stream()` + 每个 token 过 `sr.push()`。
 
 设计上有个容易被忽略的细节：**流式输出是按 token 切片的，一个手机号可能被切成两半跨在两个 SSE 包里**。`StreamRedactor` 因此要「扣住可能构成标识符的尾部」，等下一包到了再一起判，`done` 时用 `tail` 补齐。
 
@@ -98,7 +98,7 @@ sources, src_report = g.sources(sources_raw)
 
 ## 五、审计出口（GATE_AUDIT）
 
-调用点：`webapp/db.py:114-120`（`log_action` 的 target/detail）、`routers_badcase.py:151`（创建）、`:185`（更新）、`:215`（导出）。
+调用点：`backend/webapp/db.py:114-120`（`log_action` 的 target/detail）、`routers_badcase.py:151`（创建）、`:185`（更新）、`:215`（导出）。
 
 ### 5.1 台账结构
 
@@ -169,9 +169,9 @@ UNION ALL SELECT 'badcases', count(*) FROM badcases WHERE question ~ '1[3-9][0-9
 
 ### 7.1 Prompt 注入防护：0 行
 
-`webapp/` / `guardrails/` / `kgraph/` / `agentflow/` 全量 grep `injection|jailbreak|ignore previous|prompt_inject|注入`，12 条命中**全部无关**：「依赖注入」「日志注入」「参数白名单防注入未知路由名」。
+`backend/webapp/` / `agent/harness/guardrails/` / `agent/retriever/kgraph/` / `agent/graphs/agentflow/` 全量 grep `injection|jailbreak|ignore previous|prompt_inject|注入`，12 条命中**全部无关**：「依赖注入」「日志注入」「参数白名单防注入未知路由名」。
 
-**`guardrails/` 是 PII 脱敏包，不是注入防护包**。这两件事在之前的任务清单里被混为一谈过，必须分开记账：
+**`agent/harness/guardrails/` 是 PII 脱敏包，不是注入防护包**。这两件事在之前的任务清单里被混为一谈过，必须分开记账：
 
 - 已做：用户输入的 PII 不让它进模型、不让它出输出、不让它进日志
 - 未做：用户输入的指令不许它劫持系统提示、检索到的文档不许它冒充指令、工具返回的内容不许它改任务目标

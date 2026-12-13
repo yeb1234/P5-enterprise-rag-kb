@@ -11,19 +11,19 @@
 
 | 项 | 裁决值 | 理由 / 口径 |
 |---|---|---|
-| `chunk_size_chars` | `800` | 沿用 `webapp/rag.py::CHUNK_SIZE`，项目既有口径，便于讲解对照 |
-| `chunk_overlap_chars` | `80` | 沿用 `webapp/rag.py::CHUNK_OVERLAP` |
-| `confidence_min` | `0.75` | 沿用 `parsing/config.py` 默认；质量门禁阈值，非实测 |
-| `vision_escalation_ratio` | `0.10` | 沿用 `parsing/config.py`；**熔断上限，不是随机分流** |
-| `vision_min_slots` | `1` | 沿用 `parsing/config.py` |
+| `chunk_size_chars` | `800` | 沿用 `backend/webapp/rag.py::CHUNK_SIZE`，项目既有口径，便于讲解对照 |
+| `chunk_overlap_chars` | `80` | 沿用 `backend/webapp/rag.py::CHUNK_OVERLAP` |
+| `confidence_min` | `0.75` | 沿用 `backend/parsing/config.py` 默认；质量门禁阈值，非实测 |
+| `vision_escalation_ratio` | `0.10` | 沿用 `backend/parsing/config.py`；**熔断上限，不是随机分流** |
+| `vision_min_slots` | `1` | 沿用 `backend/parsing/config.py` |
 | `PAGE_REF` | `20` | 页数归一化参考，演示起始值 |
 | `CELLS_REF` | `100` | 表格单元格归一化参考，演示起始值 |
-| 难度权重 `w_i` | `no_text_layer_ratio 0.30` / `ocr_needed 0.25` / `1−min_confidence 0.20` / `table_cells_total 0.10` / `page_count 0.10` / `1−budget_remaining_ratio 0.05` | Σ = 1.00；把「无文本层 / 需要 OCR / 低置信」设为最难信号，与 `parsing/` 质量门禁一致 |
+| 难度权重 `w_i` | `no_text_layer_ratio 0.30` / `ocr_needed 0.25` / `1−min_confidence 0.20` / `table_cells_total 0.10` / `page_count 0.10` / `1−budget_remaining_ratio 0.05` | Σ = 1.00；把「无文本层 / 需要 OCR / 低置信」设为最难信号，与 `backend/parsing/` 质量门禁一致 |
 | `θ_enter` / `θ_exit` | `0.60` / `0.40` | 带宽 δ = 0.20 ≥ 0.15，满足架构 §6.2 滞回要求 |
 | `k`（连续命中次数） | `2` | 升档/降档各需连续 2 次，避免抖动 |
 | Pro 档模型 id / 单价 | **空占位** | 未选定供应商、未开通凭证，按用户原话「没有就空占位」；不写猜测型号/价格 |
 | `as_of` 默认 | `2026-11-15T00:00:00Z` | **固定逻辑时间常量**，绝不用 `datetime.utcnow()`；保证同参双跑逐字节一致 |
-| `MAX_BYTES` | `8 MiB` | 沿用 `parsing/server.py` |
+| `MAX_BYTES` | `8 MiB` | 沿用 `backend/parsing/server.py` |
 | 端口 | `8767` | 与 webapp `8765`、独立 parse 服务 `8766` 分离 |
 | 离线开关 | 默认 `PARSING_OFFLINE=1` | 外部请求计数必须为 0 |
 
@@ -55,7 +55,7 @@
 6. **收费适配器只描述、不调用**：`showcase/adapters/` 为静态 profile，
    `available=False`、未填字段 `__TBC__`。Reducto / 阿里云 profile 的 `price_hint`
    可用 2026-11-15 联网调研到的公开价，但必须标「公开价、非账单、以控制台实时价为准」。
-   **不得修改 `parsing/strategies/ocr_api.py::_call()`**（保持 `__TBC__`）。
+   **不得修改 `backend/parsing/strategies/ocr_api.py::_call()`**（保持 `__TBC__`）。
 7. **滞回状态与 Pro 触发（集成阶段新增裁决）**。实跑证据：
    `complex.png` 难度 `0.735 ≥ θ_enter=0.60`，但 `TierState` 要求连续 `k=2` 次命中，
    因此**每次新建状态的单次 A5 恒为 `standard`（hits=1）**；同一状态连续第 2 次才 `pro`（hits=2）。
@@ -91,7 +91,7 @@
 
 ## 2. 模块接口契约（并行实现必须逐字遵守）
 
-> 依赖方向单向：`showcase/` → `parsing/` / `guardrails/` / `cache/` / `knowledge/`；
+> 依赖方向单向：`showcase/` → `backend/parsing/` / `agent/harness/guardrails/` / `backend/cache/` / `agent/retriever/knowledge/`；
 > 纯函数包**禁止**反向 import。以下签名是成员之间的唯一约定，不得擅自改名或改参数。
 
 ```python
@@ -184,10 +184,10 @@ def vendor_profiles() -> list[dict]:
 |---|---|
 | `backend-engineer` | `showcase/__init__.py`、`params.py`、`server.py`、`api.py`、`README.md`、`Dockerfile`、`adapters/__init__.py`、`adapters/base.py`、`adapters/reducto.py`、`adapters/aliyun_docmind.py`、`adapters/local_free.py` |
 | `agent-app-engineer` | `showcase/llm_router.py`、`showcase/snapshot.py` |
-| `data-engineer` | `showcase/ingest_preview.py`、`showcase/guard.py`、`showcase/tests/test_contracts.py`、`showcase/out/.gitkeep` |
+| `data-engineer` | `showcase/ingest_preview.py`、`showcase/guard.py`、`delivery/showcase/tests/test_contracts.py`、`showcase/out/.gitkeep` |
 | `frontend-engineer` | `showcase/static/index.html`、`app.js`、`style.css` |
 | 主理人（本人） | `showcase/samples/*`（已落盘）、录像 mp4、`interview/index.html` 新增章节、`docs/showcase/03-phase2-spec.md`、最终汇编与提交 |
-| 只读/明确不动 | `parsing/`、`guardrails/`、`cache/`、`knowledge/`、`webapp/`、`backend/`、`eval/`、`demo/`、`.env`、`docs/showcase/01-scope.md`、`02-architecture.md`、`aliyun-guide.html` |
+| 只读/明确不动 | `backend/parsing/`、`agent/harness/guardrails/`、`backend/cache/`、`agent/retriever/knowledge/`、`backend/webapp/`、`backend/`、`evals/eval/`、`demo/`、`.env`、`docs/showcase/01-scope.md`、`02-architecture.md`、`aliyun-guide.html` |
 
 ---
 
@@ -232,7 +232,7 @@ def vendor_profiles() -> list[dict]:
 | V6 `ocr_api` 降级不静默 | `backend-engineer`（A4 + 错误码） |
 | V7 快照单文件、空占位 | `agent-app-engineer`（`RouteSnapshot` + `snapshot.py`） |
 | V8 录像 / V9 主解释页 / V11 三态标注 / V10 上线指导 | 主理人 + `devops-engineer`（后者已完成） |
-| V12 冻结区零 diff、V13 `webapp/` 零 diff、V14 改动面、V15 无编造数字 | 主理人最终核验 |
+| V12 冻结区零 diff、V13 `backend/webapp/` 零 diff、V14 改动面、V15 无编造数字 | 主理人最终核验 |
 
 成员自测下限：`python -m py_compile <自己文件>` 全过；
 不要求成员启动完整服务（同伴文件未齐时必然 ImportError），集成测试由主理人汇总后跑，
@@ -242,7 +242,7 @@ def vendor_profiles() -> list[dict]:
 
 ## 7. 三态纪律（写进代码注释与 README）
 
-- `已实现`：`parsing/` 三级策略与质量门禁、`guardrails/` 四出口、真实样本与解析产物、
+- `已实现`：`backend/parsing/` 三级策略与质量门禁、`agent/harness/guardrails/` 四出口、真实样本与解析产物、
   `docs/showcase/01–02`、`aliyun-guide.html`、本机 ffmpeg/PIL/pypdf。
 - `只设计`：收费 API 适配器 profile（`available=False`、`__TBC__`）、在线填真值的 LLM 快照字段、
   Pro 档真实模型与单价、阿里云实际部署。

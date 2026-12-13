@@ -23,9 +23,9 @@ BASE_IMAGE="${BASE_IMAGE:-docker.m.daocloud.io/library/python:3.11-slim}"
 PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
 
 echo "==> 构建镜像（基础镜像 $BASE_IMAGE）"
-docker build -f webapp/Dockerfile -t kb-webapp:dev \
+docker build -f backend/webapp/Dockerfile -t kb-webapp:dev \
   --build-arg BASE_IMAGE="$BASE_IMAGE" --build-arg PIP_INDEX_URL="$PIP_INDEX_URL" . | tail -n 3
-docker build -f showcase/Dockerfile -t kb-showcase:dev \
+docker build -f delivery/showcase/Dockerfile -t kb-showcase:dev \
   --build-arg BASE_IMAGE="$BASE_IMAGE" --build-arg PIP_INDEX_URL="$PIP_INDEX_URL" . | tail -n 3
 
 echo "==> 重建容器"

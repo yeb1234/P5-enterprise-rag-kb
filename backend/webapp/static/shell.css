@@ -1,0 +1,75 @@
+/* 子页面外壳补丁：只补 style.css 没有的少量类。
+ * 颜色一律走 style.css 的令牌（--surface / --border / --primary ...），
+ * 子页面自己不要再定义调色板，否则一换主题色就露馅。
+ */
+
+/* 侧栏里用 <a> 表达的导航项，active 态与 <button.active> 一致 */
+.nav a.nav-item.active { background:var(--primary); color:var(--on-primary); }
+.nav a.nav-item.active .nav-tag.soft { background:rgba(255,255,255,.2); color:var(--on-primary); }
+
+/* 长标签（部门权限那一条）不能把侧栏撑出横向滚动：
+   grid 列用 minmax(0,1fr) 允许收缩，文字用省略号，完整标题交给 title */
+.nav { grid-template-columns:minmax(0,1fr); }
+.nav a.nav-item { min-width:0; }
+.nav a.nav-item > span:not(.nav-tag) { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+
+/* 子页面侧栏项与主应用一样多（20 项），这里改用 flex 分配高度，
+   让列表自己滚、页脚固定在底部；沿用 style.css 的 calc(100vh-150px)
+   会把最后一项压到"系统运行中"底下。 */
+.sidebar .nav { flex:1 1 auto; min-height:0; max-height:none; }
+.sidebar .side-foot { flex:0 0 auto; }
+
+/* 顶栏返回按钮：文字比箭头重要，别做成图标谜题 */
+.tb-back {
+  display:inline-flex; align-items:center; gap:6px; flex:0 0 auto;
+  padding:6px 11px 6px 9px; border-radius:8px; border:1px solid var(--border);
+  background:var(--surface-2); color:var(--text-2); font-size:var(--fs-sm); font-weight:600;
+  transition:all var(--tr-fast); white-space:nowrap;
+}
+.tb-back:hover { border-color:var(--primary); color:var(--primary); background:var(--surface); }
+.tb-back svg { width:14px; height:14px; }
+.topbar .tb-head { min-width:0; }
+.topbar .tb-head h3 { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.topbar .tb-head .crumb a { color:var(--muted); }
+.topbar .tb-head .crumb a:hover { color:var(--primary); }
+.topbar .tb-user {
+  display:inline-flex; align-items:center; gap:7px; padding:3px 4px 3px 3px;
+  border:1px solid var(--border); border-radius:999px; background:var(--surface-2);
+  font-size:var(--fs-sm); color:var(--text-2); white-space:nowrap;
+}
+.topbar .tb-user .avatar { width:24px; height:24px; flex:0 0 24px; font-size:10px; }
+.topbar .tb-user .name { font-weight:600; padding-right:8px; }
+
+/* 分段控件：替代子页面自带的页签，视觉与主应用一致 */
+.seg {
+  display:inline-flex; gap:3px; padding:3px; border-radius:10px;
+  background:var(--surface-3); border:1px solid var(--border); flex-wrap:wrap;
+}
+.seg button {
+  border:0; background:transparent; color:var(--muted); font-weight:600;
+  font-size:var(--fs-md); padding:6px 14px; border-radius:7px; transition:all var(--tr-fast);
+}
+.seg button:hover { color:var(--text); }
+.seg button.active { background:var(--surface); color:var(--primary); box-shadow:var(--shadow-sm); }
+
+/* 子页面内容区：普通页留白，画布类页满幅 */
+.content--flush { padding:0; overflow:hidden; display:flex; flex-direction:column; }
+
+/* 面板 / 分栏：给子页面复用，避免各自写一套卡片 */
+.panel { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); min-width:0; }
+.panel-head {
+  display:flex; align-items:center; gap:var(--sp-2); padding:12px 14px;
+  border-bottom:1px solid var(--border); flex-wrap:wrap;
+}
+.panel-head h3 { margin:0; font-size:var(--fs-sm); font-weight:700; color:var(--text-2); letter-spacing:.02em; }
+.panel-head .tail { margin-left:auto; font-size:var(--fs-sm); color:var(--muted); }
+.panel-head .tail b { color:var(--text); font-variant-numeric:tabular-nums; }
+
+/* 空态与骨架 */
+.sub-empty { padding:26px 16px; color:var(--muted); font-size:var(--fs-md); text-align:center; }
+.sub-skel { padding:30px; text-align:center; color:var(--muted); font-size:var(--fs-md); }
+
+/* 小圆点（敏感度 / 类型分布） */
+.dotline { display:inline-flex; gap:3px; align-items:center; }
+.dotline i { width:7px; height:7px; border-radius:50%; background:var(--surface-3); display:block; }
+.dotline i.on { background:var(--warn); }

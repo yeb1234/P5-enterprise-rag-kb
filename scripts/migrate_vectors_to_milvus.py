@@ -41,9 +41,10 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BACKEND = ROOT / "backend"
-# 直接 `python scripts/xxx.py` 时 sys.path[0] 是 scripts/，项目根不可见
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+# 直接 `python scripts/xxx.py` 时 sys.path[0] 是 scripts/，项目根与 backend/ 都不可见
+for _p in (ROOT, BACKEND):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 DEFAULT_MODEL = "external:BAAI/bge-m3"
 

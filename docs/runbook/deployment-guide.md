@@ -1,10 +1,10 @@
 # 部署与上线指引（开发骨架 / 可运行演示切片）
 
 > **性质与三态**：本文是**编排复核 + 上线建议方案**，不是上线记录。全文严格区分「**已实现 / 只设计 / 未做**」。
-> 本轮**未执行** `docker compose up`、未申请域名/证书、未采购任何云资源、未发起任何外部 LLM 调用、未修改任何 Python/JS 源码、未改动 `eval/`、`demo/`、`evalbench/`、`docs/archive/CHANGELOG.md`。
+> 本轮**未执行** `docker compose up`、未申请域名/证书、未采购任何云资源、未发起任何外部 LLM 调用、未修改任何 Python/JS 源码、未改动 `evals/eval/`、`demo/`、`evals/evalbench/`、`docs/archive/CHANGELOG.md`。
 > 文中所有命令均为**可复现的操作文本（建议 / 演示 / 未实际执行）**，执行前须按自身环境替换占位符。
 >
-> **事实源（本轮实读）**：`docker-compose.yml`、`backend/Dockerfile`、`frontend/Dockerfile`、`frontend/nginx.conf`、`frontend/vite.config.ts`、`nginx/nginx.conf`、`.env.example`、`.gitignore`、`backend/requirements.txt`、`backend/app/main.py`、`backend/app/api/v1/health.py`、`webapp/README.md`、`webapp/main.py`、`docs/runbook/operations.md`、`docs/architecture/org-model-change-plan.md`、`README.md`，以及 `git branch -avv` / `git tag -l` / `git log --all --oneline` 实查结果。
+> **事实源（本轮实读）**：`docker-compose.yml`、`backend/Dockerfile`、`frontend/Dockerfile`、`frontend/nginx.conf`、`frontend/vite.config.ts`、`infra/nginx/nginx.conf`、`.env.example`、`.gitignore`、`backend/requirements.txt`、`backend/app/main.py`、`backend/app/api/v1/health.py`、`backend/webapp/README.md`、`backend/webapp/main.py`、`docs/runbook/operations.md`、`docs/architecture/org-model-change-plan.md`、`README.md`，以及 `git branch -avv` / `git tag -l` / `git log --all --oneline` 实查结果。
 
 ---
 
@@ -75,9 +75,9 @@ $ ls -la backend/Dockerfile frontend/Dockerfile frontend/index.html frontend/src
 配套：`/health/ready`（`health.py:22-49`）检查 PG / Redis / Milvus，Milvus 允许 `degraded` 不判失败，PG 或 Redis 挂了返回 503；`docs/runbook/operations.md:50` 的「liveness 与 readiness 分离、依赖未就绪不重启实例」与代码一致。
 > 注意：§1.3 中唯一标【待验证】的是 **minio 的 `mc ready local`**（`mc` 客户端是否在镜像内），**与 curl 无关**；不得把该条串读成「curl healthcheck 必然失败」。
 
-**（2）`nginx/nginx.conf` 的 upstream 与 compose 服务名是否一致 → 一致；且本轮未改 upstream。**
-`nginx/nginx.conf:2-6` 为 `upstream api_upstream { server api:8000 ...; }`；compose 服务名正是 `api`、容器内端口 8000，`location /` 转发 `frontend:80`——**`frontend` 服务在 compose 中是存在的**（`docker-compose.yml:127-134`），且带 `expose: ["80"]`，两者一致。nginx 由 compose 在同一默认网络内按服务名解析 → **判定有效**。nginx 已为 SSE 配置 `proxy_buffering off` + `proxy_read_timeout 3600s`（`:27-32`），上线切 TLS 时**必须保留这两行**。
-> 判定依据是「`frontend` 存在且 `expose: ["80"]`」，**不是**「`frontend` 不存在」。本轮 `nginx/nginx.conf` 与 `frontend/nginx.conf` 均零改动（见 §3 逐条复核、§7 复核记录）。
+**（2）`infra/nginx/nginx.conf` 的 upstream 与 compose 服务名是否一致 → 一致；且本轮未改 upstream。**
+`infra/nginx/nginx.conf:2-6` 为 `upstream api_upstream { server api:8000 ...; }`；compose 服务名正是 `api`、容器内端口 8000，`location /` 转发 `frontend:80`——**`frontend` 服务在 compose 中是存在的**（`docker-compose.yml:127-134`），且带 `expose: ["80"]`，两者一致。nginx 由 compose 在同一默认网络内按服务名解析 → **判定有效**。nginx 已为 SSE 配置 `proxy_buffering off` + `proxy_read_timeout 3600s`（`:27-32`），上线切 TLS 时**必须保留这两行**。
+> 判定依据是「`frontend` 存在且 `expose: ["80"]`」，**不是**「`frontend` 不存在」。本轮 `infra/nginx/nginx.conf` 与 `frontend/nginx.conf` 均零改动（见 §3 逐条复核、§7 复核记录）。
 
 **（3）两个 Dockerfile 的构建上下文是否正确 → 正确。**
 - `backend`：`build.context: ./backend` + `dockerfile: Dockerfile`；`backend/Dockerfile` 内 `COPY requirements.txt .`，而 `backend/requirements.txt` 存在；`COPY . .` 覆盖 migrations / app / tests。上下文正确。
@@ -102,7 +102,7 @@ $ ls -la backend/Dockerfile frontend/Dockerfile frontend/index.html frontend/src
 | `milvus` → etcd/minio | `depends_on: [etcd, minio]`，等价 `service_started` | **不足**：etcd 无 healthcheck，Milvus 可能在元数据/对象存储未就绪时反复重连；建议显式化并给 etcd 补探活 |
 | 三个 worker / beat → `[api]` | `service_started` | **不足**：worker 实际依赖 PG / Redis / Milvus / MinIO，却只**间接**依赖 api；api 起来不等于基础设施就绪。建议直接声明 4 个基础设施 `service_healthy`（本轮**未改**，理由见 §2） |
 | `frontend` → `[api]` | `service_started` | 弱相关（静态资源不依赖 api），可接受 |
-| `nginx` → `[api, frontend]` | `service_started` | **不足**：可能在 api 未 ready 时接流量；现有 `max_fails=3 fail_timeout=15s` 被动摘除（`nginx/nginx.conf:3`）可作兜底 |
+| `nginx` → `[api, frontend]` | `service_started` | **不足**：可能在 api 未 ready 时接流量；现有 `max_fails=3 fail_timeout=15s` 被动摘除（`infra/nginx/nginx.conf:3`）可作兜底 |
 
 ### 1.5 卷与数据持久化
 
@@ -151,7 +151,7 @@ $ ls -la backend/Dockerfile frontend/Dockerfile frontend/index.html frontend/src
 
 | 项 | 结论 | 理由 | 是否落地到 `docker-compose.yml` |
 |---|---|---|---|
-| ① **webapp 演示切片未进 compose** | **仍不纳入 compose，但已独立成镜像** | **2026-11-16 更新**：`webapp/Dockerfile` 已存在，`run-demo.sh` 用 `docker build` + `docker run --network p5-kb-infra_default` 独立起容器（`127.0.0.1:12305`），不再依赖宿主 `uvicorn` 临时装依赖；运行时已是**真 PostgreSQL**（SQLite 已从运行时移除），数据卷 `kb-webapp-data`。**仍不进 `docker-compose.yml` 的理由变了**：不是「没 Dockerfile / 会联网装依赖」，而是①演示替身与 `backend/` 生产骨架混编会让「哪个是上线件」讲不清；②它需要独立卷与一整套 `WEBAPP_*` 配置，塞进总编排会污染 `backend` 的 `EMBEDDING_PROVIDER` 等同名键 | **否**（§2.1 的旧片段已过期，以 `run-demo.sh` 为准） |
+| ① **webapp 演示切片未进 compose** | **仍不纳入 compose，但已独立成镜像** | **2026-11-16 更新**：`backend/webapp/Dockerfile` 已存在，`run-demo.sh` 用 `docker build` + `docker run --network p5-kb-infra_default` 独立起容器（`127.0.0.1:12305`），不再依赖宿主 `uvicorn` 临时装依赖；运行时已是**真 PostgreSQL**（SQLite 已从运行时移除），数据卷 `kb-webapp-data`。**仍不进 `docker-compose.yml` 的理由变了**：不是「没 Dockerfile / 会联网装依赖」，而是①演示替身与 `backend/` 生产骨架混编会让「哪个是上线件」讲不清；②它需要独立卷与一整套 `WEBAPP_*` 配置，塞进总编排会污染 `backend` 的 `EMBEDDING_PROVIDER` 等同名键 | **否**（§2.1 的旧片段已过期，以 `run-demo.sh` 为准） |
 | ② **资源限制 / restart policy / 日志轮转** | **补齐** | 三者均为**纯增量字段**：不删服务、不改服务名与端口、不改变启动顺序；`restart: unless-stopped` 覆盖宿主机重启与异常退出；日志轮转防止默认 `json-file` 无限增长撑爆磁盘；资源上限防止单服务打满宿主机 | **是**（§3 逐条） |
 | ③ **`.env` 密钥注入与 `.env.example` 对齐** | **补齐一处参数化；其余不动** | 实查：`api` / 三个 worker / `beat` 用 `env_file: .env` 注入容器；compose 变量的 `${VAR:-default}` 插值则是**解析期**机制（自动读项目根 `.env`），两者不同。唯一不对齐点是 `frontend.build.args.VITE_API_BASE_URL` 被**硬编码**为 `/api/v1`，而 `.env.example:89` 已有同名键 → 改为 `${VITE_API_BASE_URL:-/api/v1}`，默认值不变、纯参数化。密钥本身**不新增、不外泄、不入库**（`.gitignore:1` 排除 `.env`）。**并发注记**：本轮核对时 `.env.example` 已由其他成员扩展出第 91 行起的 `WEBAPP_` 演示切片配置段（含「`WEBAPP_` 前缀不可去掉、与 backend `EMBEDDING_PROVIDER` 枚举互斥」的说明），这正是命名空间隔离约定的落地佐证；该文件**本轮未改动**，且其新增键均为 webapp 进程自行读取的 `WEBAPP_*`，不参与 compose 插值，故与本轮 1 行参数化改动无冲突 | **是**（仅 1 行） |
 | ④ **生产与开发的 profile 分离** | **只给方案，不落地** | 需要 `compose.override.yaml`（开发：bind mount / 暴露调试端口 / DEBUG）与 `compose.prod.yaml`（生产：去掉 bind mount、改用镜像 tag、加 TLS 卷、资源与日志策略、G1 端口收口）。这属于**新增文件**，本轮纪律限定「只改 `docker-compose.yml` 一个文件」，故不落地；给出可复制片段与落地步骤 | **否**（§2.2） |
@@ -172,8 +172,8 @@ $ ls -la backend/Dockerfile frontend/Dockerfile frontend/index.html frontend/src
     ports: ["127.0.0.1:12305:12305"]
     restart: unless-stopped
 ```
-> **这段已过期，保留仅为记录编制时的判断**（编制时 `webapp/` 还没有 Dockerfile、且跑在 SQLite 上）。
-> 现状：走 `webapp/Dockerfile` + `run-demo.sh` 的 `docker build` / `docker run` 路线，容器连 `kb-pg`（真 PG），
+> **这段已过期，保留仅为记录编制时的判断**（编制时 `backend/webapp/` 还没有 Dockerfile、且跑在 SQLite 上）。
+> 现状：走 `backend/webapp/Dockerfile` + `run-demo.sh` 的 `docker build` / `docker run` 路线，容器连 `kb-pg`（真 PG），
 > 数据落 `kb-webapp-data` 卷。多副本时真正的冲突点已从「SQLite 文件争用」变成**进程内队列与进程内限流闸**，
 > 所以仍然只适合单副本；要多副本必须先把 Celery 与 Redis 限流接上（见 `production/07-remaining-work.md` §3–§4）。
 
@@ -216,12 +216,12 @@ $ ls -la backend/Dockerfile frontend/Dockerfile frontend/index.html frontend/src
 
 #### 3.1 改动理由逐条复核（应主理人要求，本轮重做）
 
-主理人特别点名核对 **nginx upstream 的改前/改后值与真实依据**。复核结论：**本轮从未改过 upstream，`nginx/nginx.conf` 与 `frontend/nginx.conf` 均零改动**；`frontend` 服务在 compose 中存在且带 `expose: ["80"]`，本轮所有判断都基于这一事实，不存在「假设 frontend 不存在」的情况。
+主理人特别点名核对 **nginx upstream 的改前/改后值与真实依据**。复核结论：**本轮从未改过 upstream，`infra/nginx/nginx.conf` 与 `frontend/nginx.conf` 均零改动**；`frontend` 服务在 compose 中存在且带 `expose: ["80"]`，本轮所有判断都基于这一事实，不存在「假设 frontend 不存在」的情况。
 
 | 对象 | 改前值 | 改后值 | 是否改动 | 真实依据 |
 |---|---|---|---|---|
-| `nginx/nginx.conf` 的 upstream | `upstream api_upstream { server api:8000 max_fails=3 fail_timeout=15s; keepalive 32; }` | **完全相同** | **未改** | `git status --short -- nginx/nginx.conf frontend/nginx.conf` 返回空；原文件 `:2-6` 实读 |
-| `nginx` 服务的 `location /` 目标 | `proxy_pass http://frontend:80` | **完全相同** | 未改 | `nginx/nginx.conf:41`；compose `frontend.expose: ["80"]` 实读 |
+| `infra/nginx/nginx.conf` 的 upstream | `upstream api_upstream { server api:8000 max_fails=3 fail_timeout=15s; keepalive 32; }` | **完全相同** | **未改** | `git status --short -- nginx/nginx.conf frontend/nginx.conf` 返回空；原文件 `:2-6` 实读 |
+| `nginx` 服务的 `location /` 目标 | `proxy_pass http://frontend:80` | **完全相同** | 未改 | `infra/nginx/nginx.conf:41`；compose `frontend.expose: ["80"]` 实读 |
 | `frontend` 服务本体 | `build.context: ./frontend`、`expose: ["80"]`、`depends_on: [api]` | 服务名/端口/expose/depends_on **全部原样** | 仅加 `restart`/资源/日志 3 类增量字段 | `git diff -- docker-compose.yml` 中 frontend 段仅有增量字段 + 1 行 `VITE_API_BASE_URL` 参数化 |
 | `frontend.build.args.VITE_API_BASE_URL` | `/api/v1`（硬编码） | `${VITE_API_BASE_URL:-/api/v1}` | **改**（唯一实质改动） | `.env.example:89` 已有同名键；`frontend/Dockerfile:2-3` 有 `ARG`/`ENV` 接该值；默认值不变 |
 
@@ -275,7 +275,7 @@ $ ls -la backend/Dockerfile frontend/Dockerfile frontend/index.html frontend/src
    - **Let's Encrypt + certbot**：HTTP-01（需先有 80 端口可达）或 DNS-01（用 DNSPod API 凭证，可在证书签发时不依赖公网 80）；配 `certbot renew` 定时续期。
 3. **nginx 终止 TLS**：证书与私钥落到宿主 `./tls/`，compose 给 nginx 增加只读卷 `./tls:/etc/nginx/tls:ro`（**本轮未改**，属 §2.2 生产 override）。
 4. **HTTP → HTTPS 301** 与 **HSTS**：HSTS 建议先 `max-age=31536000`（不含 `includeSubDomains`），确认全站 HTTPS 稳定后再考虑追加子域。
-5. **必须保留 SSE 配置**：`proxy_buffering off; proxy_cache off; proxy_read_timeout 3600s; chunked_transfer_encoding on;`（现有 `nginx/nginx.conf:27-32`），否则上传进度流在 TLS 终止后被缓冲。
+5. **必须保留 SSE 配置**：`proxy_buffering off; proxy_cache off; proxy_read_timeout 3600s; chunked_transfer_encoding on;`（现有 `infra/nginx/nginx.conf:27-32`），否则上传进度流在 TLS 终止后被缓冲。
 
 配置片段（**示例，未写入任何项目文件**）：
 
@@ -399,7 +399,7 @@ docker compose exec api python -c \
 5. `reconcile_vectors` 对账通过；
 6. 冻结区复核 `git diff --exit-code -- eval/ demo/` 返回 0。
 
-**明确不可逆清单**：破坏性 DDL 之后的数据语义；`docker compose down -v` 删除的具名卷；覆盖式 `pg_restore` 丢失的备份点之后数据；已被误改的 `eval/` / `demo/` / `evalbench/` 冻结对象（只能从版本库恢复，视为交付事故）。
+**明确不可逆清单**：破坏性 DDL 之后的数据语义；`docker compose down -v` 删除的具名卷；覆盖式 `pg_restore` 丢失的备份点之后数据；已被误改的 `evals/eval/` / `demo/` / `evals/evalbench/` 冻结对象（只能从版本库恢复，视为交付事故）。
 
 ---
 
@@ -471,7 +471,7 @@ $ ls -la backend/Dockerfile frontend/Dockerfile
 
 ### 7.3 nginx upstream 与改动面复核
 
-- **改前 = 改后**：`nginx/nginx.conf` 的 `server api:8000` 与 `location /` 的 `proxy_pass http://frontend:80` 均**零改动**（`git status --short -- nginx/nginx.conf frontend/nginx.conf` 返回空）。
+- **改前 = 改后**：`infra/nginx/nginx.conf` 的 `server api:8000` 与 `location /` 的 `proxy_pass http://frontend:80` 均**零改动**（`git status --short -- nginx/nginx.conf frontend/nginx.conf` 返回空）。
 - `frontend` 服务在 `docker-compose.yml` 中存在且 `expose: ["80"]`；本轮对它的改动只有 3 类增量字段 + 1 行 `VITE_API_BASE_URL` 参数化（`git diff` 实证），**没有任何基于「frontend 不存在」的假设或改动**。
 - 5 项 compose 改动逐条复核见 **§3.1**，均不依赖被推翻的两条结论 → **不回退**。
 
@@ -490,9 +490,9 @@ $ ls -la backend/Dockerfile frontend/Dockerfile
 |---|---|
 | `docs/runbook/deployment-guide.md` | 改 §1.2（重写 + 立场声明 + 一手证据块）、§1.3 minio 行、§1.6 G4 + 排除声明、新增 §1.7、§3 新增 §3.1 复核表、§6 拆分 `curl`/`mc` 待确认项、新增本 §7 |
 | `docker-compose.yml` | **本轮零改动**（上一轮 5 项改动复核后保留，未回退） |
-| Python / JS 源码、`eval/`、`demo/`、`evalbench/`、`docs/archive/CHANGELOG.md`、`docs/conventions/git-conventions.md` | **未改动** |
+| Python / JS 源码、`evals/eval/`、`demo/`、`evals/evalbench/`、`docs/archive/CHANGELOG.md`、`docs/conventions/git-conventions.md` | **未改动** |
 
-> 全部校验复跑：`docker compose config -q` PASS；`git diff --exit-code -- eval/ demo/` 返回 0；`nginx/nginx.conf`、`frontend/nginx.conf` 零改动。
+> 全部校验复跑：`docker compose config -q` PASS；`git diff --exit-code -- eval/ demo/` 返回 0；`infra/nginx/nginx.conf`、`frontend/nginx.conf` 零改动。
 
 ---
 
@@ -508,7 +508,7 @@ docker compose --profile parsing up -d --build parser     # 额外拉起解析�
 curl http://127.0.0.1:12805/health/live
 ```
 
-为什么不塞进 `api` 或 `worker-*`：`parsing/` 是**纯函数包**（零 PG / Milvus / Celery 依赖），单独一个进程/镜像才能独立扩容、独立跑单测、独立替换供应商；把演示替身（`webapp/` 的真 PG + 进程内队列）和它混编会讲不清边界。
+为什么不塞进 `api` 或 `worker-*`：`backend/parsing/` 是**纯函数包**（零 PG / Milvus / Celery 依赖），单独一个进程/镜像才能独立扩容、独立跑单测、独立替换供应商；把演示替身（`backend/webapp/` 的真 PG + 进程内队列）和它混编会讲不清边界。
 
 | 项 | 值 | 理由 |
 |---|---|---|
@@ -541,7 +541,7 @@ P2 虽已接通，但**上线前仍必须补**以下四件事（当前未做，�
                           chunks 表 / Milvus / citation 契约（不变）
 ```
 
-`parsing/` 只替换「原始字节 → 结构化文本」这一步，**不改下游任何契约**。这也是换供应商时不需要动数据库迁移和向量库 schema 的原因。
+`backend/parsing/` 只替换「原始字节 → 结构化文本」这一步，**不改下游任何契约**。这也是换供应商时不需要动数据库迁移和向量库 schema 的原因。
 
 ### 8.4 校验
 
@@ -549,7 +549,7 @@ P2 虽已接通，但**上线前仍必须补**以下四件事（当前未做，�
 docker compose config -q                         # PASS
 docker compose config --services | wc -l          # 11
 docker compose --profile parsing config --services | wc -l   # 12
-python -m pytest parsing/tests -q                 # 18 passed（零外部调用）
+python -m pytest backend/parsing/tests -q                 # 18 passed（零外部调用）
 ```
 
 > 本节的 compose 改动是**纯增量**：未删服务、未改服务名/端口/卷/depends_on，默认 `up` 行为与上一轮完全一致。

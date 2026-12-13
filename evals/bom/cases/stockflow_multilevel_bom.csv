@@ -1,0 +1,10 @@
+Parent_SKU,Parent_Name,Level,Component_SKU,Component_Name,Quantity_Per,UOM,Scrap_Percent,Unit_Cost,Extended_Cost,Supplier,Notes
+FG-2001,Workbench 1800mm,1,SA-3010,Frame subassembly,1,ea,0,64.10,64.10,,Subassembly - see level 2 rows
+FG-2001,Workbench 1800mm,1,RM-1120,Beech worktop 1800x600,1,ea,2,72.00,73.44,Nordic Timber,Allow 2% for edge damage
+FG-2001,Workbench 1800mm,1,RM-1145,Adjustable foot M10,4,ea,0,1.15,4.60,Acme Fasteners,
+FG-2001,Workbench 1800mm,1,RM-1160,Coach bolt M8x60,12,ea,3,0.09,1.11,Acme Fasteners,
+FG-2001,Workbench 1800mm,1,PK-1900,Flat-pack carton 1850mm,1,ea,0,3.40,3.40,BoxLine,
+SA-3010,Frame subassembly,2,RM-1101,Steel tube 40x40x2 3m,2,ea,5,18.50,38.85,MetalWorks,Cut list: 2x 1740mm + 2x 560mm
+SA-3010,Frame subassembly,2,RM-1102,Steel plate 120x120x5,4,ea,0,4.25,17.00,MetalWorks,
+SA-3010,Frame subassembly,2,RM-1133,Powder coat black,0.4,kg,8,15.00,6.48,FinishPro,Consumable - by weight
+SA-3010,Frame subassembly,2,RM-1150,MIG wire 0.8mm,0.12,kg,0,14.80,1.78,MetalWorks,

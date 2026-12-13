@@ -1,0 +1,43 @@
+{
+  "mode": "legacy_generic_extract_tables",
+  "cases": [
+    {
+      "case": "cn_hierarchical_bom.csv",
+      "generic_tables": 0,
+      "generic_rows": [],
+      "plain_chars": 250
+    },
+    {
+      "case": "jlc_style_bom.csv",
+      "generic_tables": 0,
+      "generic_rows": [],
+      "plain_chars": 172
+    },
+    {
+      "case": "ladx_flat_bom.csv",
+      "generic_tables": 0,
+      "generic_rows": [],
+      "plain_chars": 2028
+    },
+    {
+      "case": "markdown_bom.md",
+      "generic_tables": 1,
+      "generic_rows": [
+        4
+      ],
+      "plain_chars": 9
+    },
+    {
+      "case": "stockflow_multilevel_bom.csv",
+      "generic_tables": 0,
+      "generic_rows": [],
+      "plain_chars": 1004
+    },
+    {
+      "case": "whitespace_bom.txt",
+      "generic_tables": 0,
+      "generic_rows": [],
+      "plain_chars": 384
+    }
+  ]
+}

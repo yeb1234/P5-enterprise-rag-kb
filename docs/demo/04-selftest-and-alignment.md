@@ -1,7 +1,7 @@
 # 第四部分 · 自测结果与对齐说明
 
-**物料编号**：`DEMO-KBQA-EVAL-001` ｜ 自测方式：`python demo/selftest.py`
-**产物**：`demo/out/selftest_report.json`（结构化）、`demo/out/demo_run_result.json`（演示侧）
+**物料编号**：`DEMO-KBQA-EVAL-001` ｜ 自测方式：`python delivery/demo/selftest.py`
+**产物**：`delivery/demo/out/selftest_report.json`（结构化）、`delivery/demo/out/demo_run_result.json`（演示侧）
 **本轮结论**：`DEMO_READY` — **16 / 16** 项检查通过；演示 **9 / 9** 步对齐；逐项核对 **42 / 42** 全过。
 
 ---
@@ -11,16 +11,16 @@
 自测不是「再看一遍文档」，而是把三方拉到同一张桌子上对账：
 
 ```
-demo/scenario.json（事实源）
+delivery/demo/scenario.json（事实源）
    ├─ 校验 01/02/03/04 四份文档：数字、话术、用例 ID、对象 ID、命令、术语
-   ├─ 实跑 demo_runner.py（演示侧）→ demo/out/demo_run_result.json
-   ├─ 读 eval/results/<run_id>/（验证侧）→ manifest / summary / records.jsonl
+   ├─ 实跑 demo_runner.py（演示侧）→ delivery/demo/out/demo_run_result.json
+   ├─ 读 evals/eval/results/<run_id>/（验证侧）→ manifest / summary / records.jsonl
    └─ 逐字段比对两端 → 输出 selftest_report.json
 ```
 
-自测脚本会**再跑一次** `demo_runner.py` 验证幂等，并扫描 `demo/` 与 `docs/demo/`
+自测脚本会**再跑一次** `demo_runner.py` 验证幂等，并扫描 `delivery/demo/` 与 `docs/demo/`
 确认没有真实 API 地址、鉴权、模型名或配额数值泄漏。
-（扫描会排除 `demo/selftest.py` 自身，因为该文件包含检测正则的字面量，否则会自命中。）
+（扫描会排除 `delivery/demo/selftest.py` 自身，因为该文件包含检测正则的字面量，否则会自命中。）
 
 ## 2. 逐项检查结果（本轮实测）
 
@@ -45,12 +45,12 @@ demo/scenario.json（事实源）
 
 ## 3. 两端对齐矩阵（核心）
 
-**演示侧** = `demo/out/demo_run_result.json`；**验证侧** = `eval/results/<run_id>/` 的
+**演示侧** = `delivery/demo/out/demo_run_result.json`；**验证侧** = `evals/evals/eval/results/<run_id>/` 的
 `manifest.json` / `summary.json` / `records.jsonl`。
 
 | 字段 | 演示侧 | 验证侧 | 一致 |
 |---|---|---|---|
-| `run_id` | `RUN-095a2a4a40c6` | `RUN-095a2a4a40c6` | ✅ |
+| `run_id` | `RUN-10b534c124e1` | `RUN-10b534c124e1` | ✅ |
 | `config_snapshot_hash` | `65f1c17c7b07…` | `65f1c17c7b07…` | ✅ |
 | `code_hash` | `c9ca4d21de88…` | `c9ca4d21de88…` | ✅ |
 | `dataset_hash` | `a5bceccc657a…` | `a5bceccc657a…` | ✅ |
@@ -69,7 +69,7 @@ demo/scenario.json（事实源）
 | S5 全量批次 | 5/5 | 26 条 / 23 / 2 / 1 / `OFFLINE_READY` / 双跑 true / Stage1 true |
 | S6 单用例六链路 | 5/5 | `C-001` 六步 / `chunk_count=4` / `recall_at_k=1.0` / `[1]` |
 | S7 边界情况 | 9/9 | `C-013`=0 分块且拒答 / `C-018`=`degraded` / `C-020`=`incomplete` 且 `composite_score=null` |
-| S8 对比实验 | 3/3 | 变体 `RUN-c01cb40ec128` / 26 条配对 / `comparable=false` |
+| S8 对比实验 | 3/3 | 变体 `RUN-ab7215fea410` / 26 条配对 / `comparable=false` |
 | S9 结果确认 | 8/8 | 四个哈希 + 14 个对象版本 + 0 网络 + 两个 verdict |
 
 ## 4. 三方一致性证据（术语 / 流程 / 数据 / 预期）
@@ -99,15 +99,15 @@ demo/scenario.json（事实源）
 - 不接真实 API：占位 embedding 无语义能力，质量指标 `comparable=false`，结论 `NOT_COMPARABLE`。
 - 不做 UI、并发压测、质量基线、监控告警、生产级错误处理。
 - 演示时长按 12 分钟编排，`demo_runner.py` 实际执行约 10 秒；**快的是工具，慢的是讲解**。
-- 若改动 `demo/scenario.json`、任一版本化对象、评测代码或数据集，
+- 若改动 `delivery/demo/scenario.json`、任一版本化对象、评测代码或数据集，
   `run_id` 会变化，需重跑自测并同步更新本文档第 3 节的哈希与 run_id。
 
 ## 7. 复现命令
 
 ```bash
-python demo/demo_runner.py     # 演示侧：9 步台本 + 对齐
-python demo/selftest.py        # 校验侧：16 项检查 + 报告
+python delivery/demo/demo_runner.py     # 演示侧：9 步台本 + 对齐
+python delivery/demo/selftest.py        # 校验侧：16 项检查 + 报告
 ```
 
-**验收判定**：`demo/out/selftest_report.json` 中 `summary.verdict == "DEMO_READY"`
+**验收判定**：`delivery/demo/out/selftest_report.json` 中 `summary.verdict == "DEMO_READY"`
 且 `summary.all_passed == true`，即为「拿来即可演示」。本轮实测满足。

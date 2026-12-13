@@ -7,8 +7,8 @@
  *
  * 用法：
  *   node scripts/ui_shot.js --url http://127.0.0.1:12305/ \
- *        --views docs,search,tasks --out-dir work/ui/shots/g1 --width 1440 --height 900
- *   可选：--dark  --lang en  --theme teal  --full（整页）  --wait 900  --json work/ui/shots/g1.json
+ *        --views docs,search,tasks --out-dir runtime/work/ui/shots/g1 --width 1440 --height 900
+ *   可选：--dark  --lang en  --theme teal  --full（整页）  --wait 900  --json runtime/work/ui/shots/g1.json
  *
  * 输出：每个视图一张 <out-dir>/<view>-<width>.png，并把版面自检结果打到 stdout（JSON）。
  * 自检字段：docOverflowX（页面级横向溢出）、offenders（越界元素，最多 6 个）、navOverflow（侧栏是否还能滚）。
@@ -43,7 +43,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 const URL_BASE = String(args.url || 'http://127.0.0.1:12305/');
 const VIEWS = String(args.views || '').split(',').map(s => s.trim()).filter(Boolean);
-const OUT_DIR = path.resolve(String(args['out-dir'] || 'report/ui'));
+const OUT_DIR = path.resolve(String(args['out-dir'] || 'docs/reports/ui'));
 const WIDTH = parseInt(args.width || '1440', 10);
 const HEIGHT = parseInt(args.height || '900', 10);
 const MOBILE = String(args.mobile || '') === '1';

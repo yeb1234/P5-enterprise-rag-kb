@@ -16,7 +16,7 @@ P5 跑的是 5.26.34 **community**，只有一个业务库。若硬要多库，�
 与「开发框架骨架 + 可运行演示切片」的定位不符。
 
 所以在 community 上能落地的隔离只有一条路：**同一个库里，所有节点自带归属属性
-`kb='p5kb'`**（`kgraph/contracts.py:GRAPH_NAMESPACE`），查询必须显式按 `$kb` 过滤。
+`kb='p5kb'`**（`agent/retriever/kgraph/contracts.py:GRAPH_NAMESPACE`），查询必须显式按 `$kb` 过滤。
 过去的做法是「靠约定」——模板和 Text2Cypher 提示词里都写了 `{kb: $kb}`，
 但谁来写漏了，脚本照样能跑、静默读到别的项目数据，没人拦得住。
 
@@ -33,9 +33,9 @@ P5 跑的是 5.26.34 **community**，只有一个业务库。若硬要多库，�
 
 | 防线 | 位置 | 管什么 | 拦什么 |
 |---|---|---|---|
-| ① 数据层：节点 `kb` 属性 | `kgraph/builder.py:apply()`；每条写入都带 `{kb: $kb, ...}` | 给每条数据打归属标记 | 让「按项目过滤」有据可依；不同项目的数据即使同库也不混 |
-| ② 存储层：入口静态检查 | `kgraph/store.py` 的 `read()` / `run()` / `explain()` → `kgraph/cypher.py:assert_namespaced()` | **所有**被执行的 Cypher（模板、写入、LLM 生成、内省） | 没带 `$kb`、或 `:(Entity\|Chunk\|Document)` 模式没带 `kb` 的语句，连库前拒 |
-| ③ 生成层：三关 | `kgraph/cypher.py:validate_readonly()` + `kgraph/retriever.py:_text2cypher()` | LLM 生成的 Cypher | 关键词白名单（写操作/ CALL 全拒）→ EXPLAIN 预检（不碰数据）→ 只读会话（驱动层再拒写） |
+| ① 数据层：节点 `kb` 属性 | `agent/retriever/kgraph/builder.py:apply()`；每条写入都带 `{kb: $kb, ...}` | 给每条数据打归属标记 | 让「按项目过滤」有据可依；不同项目的数据即使同库也不混 |
+| ② 存储层：入口静态检查 | `agent/retriever/kgraph/store.py` 的 `read()` / `run()` / `explain()` → `agent/retriever/kgraph/cypher.py:assert_namespaced()` | **所有**被执行的 Cypher（模板、写入、LLM 生成、内省） | 没带 `$kb`、或 `:(Entity\|Chunk\|Document)` 模式没带 `kb` 的语句，连库前拒 |
+| ③ 生成层：三关 | `agent/retriever/kgraph/cypher.py:validate_readonly()` + `agent/retriever/kgraph/retriever.py:_text2cypher()` | LLM 生成的 Cypher | 关键词白名单（写操作/ CALL 全拒）→ EXPLAIN 预检（不碰数据）→ 只读会话（驱动层再拒写） |
 
 ②是关键升级：它不区分语句来源，模板漏了、模型写歪了、后人加了新查询忘了带 kb，
 都在同一个入口被拦。①和③是原有机制，②把「约定」变成了「强制」。
@@ -46,7 +46,7 @@ P5 跑的是 5.26.34 **community**，只有一个业务库。若硬要多库，�
 
 ### 3.1 规则
 
-`assert_namespaced()`（`kgraph/cypher.py`）的规则：
+`assert_namespaced()`（`agent/retriever/kgraph/cypher.py`）的规则：
 
 1. **放行**纯 schema / introspection：`CALL db.` / `CALL dbms.` 前缀（如探针的
    `CALL dbms.components()`、`_has_typed()` 的 `CALL db.relationshipTypes()`），

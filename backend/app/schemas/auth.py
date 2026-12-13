@@ -7,7 +7,11 @@ from pydantic import BaseModel, EmailStr, Field
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    # 登录用宽松字符串而不是 EmailStr：
+    # /auth/bootstrap 造的演示账号是 admin@demo.local，.local 属于保留域名，
+    # EmailStr 会直接 422，导致「初始化成功却登不进去」。
+    # 注册/建用户（UserCreate）仍然保留 EmailStr 的严格校验。
+    email: str = Field(min_length=3, max_length=255)
     password: str
     tenant_slug: str | None = None  # 多租户入口；单租户部署可省略
 

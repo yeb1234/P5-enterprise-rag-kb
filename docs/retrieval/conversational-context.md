@@ -158,5 +158,5 @@ system（固定）
 | 改写成功样例 | 「这个怎么配对」→「PRO WIRELESS 鼠标怎么配对」 |
 | 改写耗时 | 成功约 5~12 s，超时 15 s 后降级 |
 | 首轮额外开销 | 0（不触发改写、历史为空） |
-| 单测 | `webapp/tests/test_conversational.py` 18 条 |
+| 单测 | `backend/webapp/tests/test_conversational.py` 18 条 |
 | 全量 | 241 passed |

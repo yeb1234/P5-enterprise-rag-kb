@@ -1,20 +1,20 @@
 # showcase 架构与选型（Phase 1 实现 spec 事实源）
 
 > 编制：系统架构师 梁承宇 ｜ 适用：`P5企业级知识库项目` 的 `showcase/` 独立演示站点
-> **性质**：Phase 1 架构与技术选型 spec，供 Phase 2 前后端实现直接采用。本轮**只新增本文件**，不改源码、不改既有文件、不动 `webapp/` 行为、不动冻结区 `eval/` 与 `demo/`。
+> **性质**：Phase 1 架构与技术选型 spec，供 Phase 2 前后端实现直接采用。本轮**只新增本文件**，不改源码、不改既有文件、不动 `backend/webapp/` 行为、不动冻结区 `evals/eval/` 与 `demo/`。
 > **配套**：`docs/showcase/01-scope.md`（需求范围、两档剧本、7 类参数、验收与未做清单，scenario-product-manager 产出）。本文不改写其业务结论，只补架构、选型、契约与 schema。
-> **事实源**：主理人 2026-11-15 收费解析 API 横向对比（直接采信，不重复检索）；本次实读 `parsing/{contracts,router,config,server}.py`、`parsing/strategies/{base,ocr_api,multimodal}.py`、`guardrails/{contracts,pipeline}.py`、`cache/keys.py`、`knowledge/contracts.py`、`docs/showcase/01-scope.md`。
+> **事实源**：主理人 2026-11-15 收费解析 API 横向对比（直接采信，不重复检索）；本次实读 `backend/parsing/{contracts,router,config,server}.py`、`backend/parsing/strategies/{base,ocr_api,multimodal}.py`、`agent/harness/guardrails/{contracts,pipeline}.py`、`backend/cache/keys.py`、`agent/retriever/knowledge/contracts.py`、`docs/showcase/01-scope.md`。
 > **三态纪律**：逐项标 `已实现` / `只设计` / `未做`；`已实现` 必须有可运行代码或落盘资产，演示替身、离线兜底、回放产物注明档次。
 > **数字纪律**：阈值、权重、时长、单价均标「调研口径」「建议起始值」或「待 Phase 2 回填」，与 `01-scope.md` §4.3 一致；本轮 `wc -l -c` 与 `git status` 实测只在回传消息里报，不写进正文冒充功能指标。
 > **编制时点**：其他成员并行产出可能在本文定稿后落盘，逐条状态以 Phase 2 汇总为准。
 
 ## 0. 结论摘要
 
-1. **站点边界**：新建 `showcase/`（FastAPI + 同源静态单页，端口建议 8767），**同进程 import `parsing/` 纯函数包**，不 import `webapp/` / `backend/`、不转发 `parsing/server.py`；依赖单向。
+1. **站点边界**：新建 `showcase/`（FastAPI + 同源静态单页，端口建议 8767），**同进程 import `backend/parsing/` 纯函数包**，不 import `backend/webapp/` / `backend/`、不转发 `backend/parsing/server.py`；依赖单向。
 2. **解析层裁决**：默认演示路径用**免费/已有能力自搭**（P0 `local` + P2 离线回放），因离线可跑、零付费、可复现；**收费对照档首选 Reducto**（质量 92 分、复杂表格最强）；**国内阿里云上线首选阿里云文档解析（大模型版）**（境内可达、无数据出境、人民币结算）。两路共用一个 `OcrApiStrategy` 槽位。
 3. **视觉与路由**：复用已实测跑通的 P2 多模态 `deepseek-v4.1-flash-1017` + 低思考档，实时在线不作演示默认；新增 `showcase/llm_router.py` 以 `QualitySignals` / `VisionBudget` 为难度输入，三档 `standard` / `pro` / `fallback` + 双阈值滞回。
 4. **单文件快照**：每次调用生成**一个** `showcase/out/<run_id>.manifest.json`，与入库 JSON 同批落盘、双向摘要互引；换模型/提示词/参数即换 `snapshot_version`。
-5. **确定性**：`run_id` 由源文件 sha256 + 参数快照 + route 快照派生；`created_at` 取 `as_of` 固定逻辑时间，挂钟时间不进 JSON，保证 `01-scope.md` G5 双跑逐字节一致。四出口 PII 复用 `guardrails/`，密钥只留服务端，manifest 只回 `*_configured` 布尔。
+5. **确定性**：`run_id` 由源文件 sha256 + 参数快照 + route 快照派生；`created_at` 取 `as_of` 固定逻辑时间，挂钟时间不进 JSON，保证 `01-scope.md` G5 双跑逐字节一致。四出口 PII 复用 `agent/harness/guardrails/`，密钥只留服务端，manifest 只回 `*_configured` 布尔。
 6. **录像与上线**：ffmpeg 程序化渲染帧 → mp4 → 嵌入 `interview/index.html`；阿里云只出指导 HTML 与脚本，注册/实名/备案/支付由用户本人完成。
 
 ## 1. 总体架构与依赖方向
@@ -56,12 +56,12 @@ flowchart TB
 
 | 层 | 允许 import | 禁止 import | 判据 |
 |---|---|---|---|
-| `showcase/` | `parsing/`、`guardrails/`、`cache/`、`knowledge/`、标准库、FastAPI/uvicorn | `webapp/`、`backend/`、`parsing.server` | 可独立 `uvicorn showcase.server:app` 启动，不拉起 SQLite / 鉴权 / 生产骨架 |
-| `parsing/` | 标准库 + 可选 pypdf / Pillow | `showcase/`、`webapp/`、`backend/` | 纯函数包，`python -m parsing.vision_probe` 可独立运行 |
-| `guardrails/` / `cache/` / `knowledge/` | 标准库 | `showcase/`、`webapp/` | 现有单测不依赖站点 |
-| `parsing/server.py` | `parsing/` | `showcase/` | 保持 Docker 独立服务语义不变 |
+| `showcase/` | `backend/parsing/`、`agent/harness/guardrails/`、`backend/cache/`、`agent/retriever/knowledge/`、标准库、FastAPI/uvicorn | `backend/webapp/`、`backend/`、`parsing.server` | 可独立 `uvicorn showcase.server:app` 启动，不拉起 SQLite / 鉴权 / 生产骨架 |
+| `backend/parsing/` | 标准库 + 可选 pypdf / Pillow | `showcase/`、`backend/webapp/`、`backend/` | 纯函数包，`python -m parsing.vision_probe` 可独立运行 |
+| `agent/harness/guardrails/` / `backend/cache/` / `agent/retriever/knowledge/` | 标准库 | `showcase/`、`backend/webapp/` | 现有单测不依赖站点 |
+| `backend/parsing/server.py` | `backend/parsing/` | `showcase/` | 保持 Docker 独立服务语义不变 |
 
-**裁决：同进程 import 而非转发 `parsing/server.py`（8766）**。该文件已是独立 FastAPI 外壳（`/health/live`、`/parse/status`、`PUT /parse/strategy`、`POST /parse/probe`、`/parse/traces`，`MAX_BYTES = 8 MiB`），用于 `Dockerfile.parse` 场景。被否决的 HTTP 转发会引入第二个进程、跨服务超时、两份错误码与端口编排，与「简单演示」冲突；`parsing/` 零第三方依赖即可导入，同进程最简且保留该服务不动。`showcase/` 与 `webapp/` 端口分离（8767 / 8765）。既有资产状态：`parsing/` 三级策略 / `QualitySignals` / `VisionBudget` / `ParseTrace`、`strategies/local.py`、`strategies/multimodal.py`、`guardrails/` 四出口、`interview/index.html` 为**已实现**；`strategies/ocr_api.py`（`available()=False`、`__TBC__`）为**只设计**；`showcase/` 站点本体、manifest、录像、上线指导 HTML 为**未做**。
+**裁决：同进程 import 而非转发 `backend/parsing/server.py`（8766）**。该文件已是独立 FastAPI 外壳（`/health/live`、`/parse/status`、`PUT /parse/strategy`、`POST /parse/probe`、`/parse/traces`，`MAX_BYTES = 8 MiB`），用于 `Dockerfile.parse` 场景。被否决的 HTTP 转发会引入第二个进程、跨服务超时、两份错误码与端口编排，与「简单演示」冲突；`backend/parsing/` 零第三方依赖即可导入，同进程最简且保留该服务不动。`showcase/` 与 `backend/webapp/` 端口分离（8767 / 8765）。既有资产状态：`backend/parsing/` 三级策略 / `QualitySignals` / `VisionBudget` / `ParseTrace`、`strategies/local.py`、`strategies/multimodal.py`、`agent/harness/guardrails/` 四出口、`interview/index.html` 为**已实现**；`strategies/ocr_api.py`（`available()=False`、`__TBC__`）为**只设计**；`showcase/` 站点本体、manifest、录像、上线指导 HTML 为**未做**。
 
 ## 2. 技术选型表
 
@@ -71,19 +71,19 @@ flowchart TB
 |---|---|---|---|---|
 | **解析层** | 默认免费自搭（P0 `local` + P2 离线回放）；收费对照 **Reducto**；国内上线 **阿里云文档解析（大模型版）**，共用 `OcrApiStrategy` 槽位 | LlamaParse / Unstructured / Mistral OCR / PaddleOCR / AWS Textract·Azure DI·Google Doc AI / 腾讯云 / TextIn | 见 §2.3；核心是「演示默认离线」+「国内可达性与合规」 | 已实现（免费资产）／只设计（适配器） |
 | **视觉层** | P2 `MultimodalStrategy` + Discovery `deepseek-v4.1-flash-1017` + 低思考档 `thinking={"type":"disabled"}` | 其余 5 个支持 image 的模型（`Agents-A1` / `Sage-A1.5` / `intern-s2` / `kimi-k3.1-pro` / `qwen3.8-27b`）、独立云端视觉 OCR | 目标模型是唯一做过双图对照传图实测的；其余只有 `/models` 元数据，未做质量实测；独立视觉 OCR 与 P1 重复计费 | 已实现（端点）／未做（演示接线） |
-| **路由层** | 新增 `showcase/llm_router.py`，三档 + 滞回 | 把路由写进 `parsing/router.py`；随机按 90:10 分流；前端轮询猜档 | 写进纯函数包破坏 §1.2 依赖方向；主理人已明确 `vision_escalation_ratio=0.10` 是**熔断上限**不是随机分流；前端猜档无法进 manifest 留痕 | 只设计 |
+| **路由层** | 新增 `showcase/llm_router.py`，三档 + 滞回 | 把路由写进 `backend/parsing/router.py`；随机按 90:10 分流；前端轮询猜档 | 写进纯函数包破坏 §1.2 依赖方向；主理人已明确 `vision_escalation_ratio=0.10` 是**熔断上限**不是随机分流；前端猜档无法进 manifest 留痕 | 只设计 |
 | **前端** | `showcase/static/` 原生 HTML/CSS/JS 零构建同源单页 | React/Vite（`frontend/` 已有骨架）、新 npm 依赖、CDN 外链 | 诉求是单文件离线可开、便于嵌入录像、无构建链；`frontend/` 依赖 backend API 且需 npm install；CDN 违反离线要求 | 未做（站点）／已实现（`interview/index.html` 范式） |
 | **录像** | ffmpeg 合成 mp4（H.264）+ `<video>` 本地文件 + poster | playwright 自动化录屏、GIF、外链视频 | 本机无 playwright；GIF 体积大无控件；外链违反离线与国内可达性 | 已实现（工具）／未做（录像） |
-| **部署** | 阿里云 ECS 单机 + Nginx 同源反代 + systemd 托管 uvicorn；只出指导 HTML 与脚本 | K8s / Serverless 函数 / 复用 `webapp/` 容器 | 前两者超出 A/B 档且冷启动使本地 manifest 不持久；复用 `webapp/` 会改其行为，违反 `01-scope.md` V13 | 未做（只出指导） |
+| **部署** | 阿里云 ECS 单机 + Nginx 同源反代 + systemd 托管 uvicorn；只出指导 HTML 与脚本 | K8s / Serverless 函数 / 复用 `backend/webapp/` 容器 | 前两者超出 A/B 档且冷启动使本地 manifest 不持久；复用 `backend/webapp/` 会改其行为，违反 `01-scope.md` V13 | 未做（只出指导） |
 
 ### 2.2 解析层专项裁决：「演示效果最好」
 
 | 问 | 裁决 | 理由 |
 |---|---|---|
-| 演示默认路径 | **免费/已有能力自搭**：P0 `local` + P2 离线回放 / 结构化降级 | `01-scope.md` M6 / W5 已定「演示默认离线、外部请求 0」；收费 API 需凭证与真实流量，不能做默认；`parsing/` 质量门禁与预算闸门已实现，链路完整 |
+| 演示默认路径 | **免费/已有能力自搭**：P0 `local` + P2 离线回放 / 结构化降级 | `01-scope.md` M6 / W5 已定「演示默认离线、外部请求 0」；收费 API 需凭证与真实流量，不能做默认；`backend/parsing/` 质量门禁与预算闸门已实现，链路完整 |
 | 「效果最好」的收费服务 | **Reducto**（质量 92 分 / $0.01 每页，Standard $150 免费额度约 15,000 页，batch 8 折，复杂表格 / 多栏 / 合并单元格 / 引用框最强，SOC2/HIPAA） | 主理人调研中质量分最高，对「图片 + PDF 分析结果」里最难的表格版面最强；免费额度足够跑完演示语料，不必先付费 |
 | 国内阿里云上线 | **阿里云文档解析（大模型版）**：基础 0.02 元/页、增强 0.04 元/页 | 与 ECS 同账号同区域、境内可达、无数据出境、人民币结算；单价低于腾讯云 0.08、TextIn 0.042；Reducto 属境外 API，有可达性、出境合规、结算与延迟风险 |
-| 两者怎么共存 | 共用 `parsing/strategies/ocr_api.py` 的 `OcrApiStrategy` 槽位，只换 `showcase/adapters/` 的供应商 profile 与响应→`ParseResult` 映射 | 可插拔的意义是下游 `chunks[]` / 入库 JSON / citation 契约不动；`parsing/strategies/base.py` 的 `REGISTRY` + `register()` 已提供注册机制 |
+| 两者怎么共存 | 共用 `backend/parsing/strategies/ocr_api.py` 的 `OcrApiStrategy` 槽位，只换 `showcase/adapters/` 的供应商 profile 与响应→`ParseResult` 映射 | 可插拔的意义是下游 `chunks[]` / 入库 JSON / citation 契约不动；`backend/parsing/strategies/base.py` 的 `REGISTRY` + `register()` 已提供注册机制 |
 
 > **收费服务只做适配器 + 离线兜底，不代付、不代开通**（`01-scope.md` W1 / N7）。Phase 1 只定契约：`OcrApiStrategy._call()` 保持「故意不实现」，`contract()` 的 `__TBC__` 不填充，前端选中 `ocr_api` 时显示 `available()=False` 并降级留痕。
 
@@ -122,12 +122,12 @@ flowchart TB
 | `showcase/llm_router.py` | `DifficultySignals`、难度评分、三档状态机与滞回、route 快照构造 | 新增 | 只设计 |
 | `showcase/snapshot.py` | 单文件 manifest 原子落盘、摘要互引、回放校验 | 新增 | 只设计 |
 | `showcase/ingest_preview.py` | 左 `AnalysisView` / 右 `IngestDocument` 组装、精简与全字段两档 | 新增 | 未做 |
-| `showcase/guard.py` | `guardrails/` 四出口接线、`SafetyReport` 汇总 | 新增 | 未做 |
+| `showcase/guard.py` | `agent/harness/guardrails/` 四出口接线、`SafetyReport` 汇总 | 新增 | 未做 |
 | `showcase/adapters/__init__.py` | `VENDOR_REGISTRY`，profile 注册 | 新增 | 只设计 |
 | `showcase/adapters/base.py` | `VendorProfile` 契约：`id` / `region` / `price_hint` / `endpoint` / `auth` / `request_schema` / `response_schema` / `to_parse_result()` | 新增 | 只设计 |
 | `showcase/adapters/reducto.py` | Reducto profile + 响应→`ParseResult` 映射骨架 | 新增 | 只设计 |
 | `showcase/adapters/aliyun_docmind.py` | 阿里云文档解析 profile + 映射骨架 | 新增 | 只设计 |
-| `showcase/adapters/local_free.py` | 免费路径 profile（指向 `parsing/strategies/local.py`） | 新增 | 只设计 |
+| `showcase/adapters/local_free.py` | 免费路径 profile（指向 `backend/parsing/strategies/local.py`） | 新增 | 只设计 |
 | `showcase/static/index.html` | 左右分栏 DOM + 参数面板 + 快照展开区 | 新增 | 未做 |
 | `showcase/static/app.js` | 取参、上传、渲染两区、JSON 折叠、双跑对拍 | 新增 | 未做 |
 | `showcase/static/style.css` | GitHub 风格两栏布局 | 新增 | 未做 |
@@ -136,37 +136,37 @@ flowchart TB
 | `showcase/samples/replay_manifest.json` | 复杂档离线回放的预先留存真实解析产物（须标「回放」） | 新增 | 未做 |
 | `showcase/out/.gitkeep` | manifest 输出目录占位（产物加入 `.gitignore`） | 新增 | 未做 |
 | `showcase/README.md` | 启动命令、离线开关、两档操作、三态说明 | 新增 | 未做 |
-| `showcase/tests/test_contracts.py` | 参数快照、route 快照、JSON 双跑一致性用例 | 新增 | 未做 |
+| `delivery/showcase/tests/test_contracts.py` | 参数快照、route 快照、JSON 双跑一致性用例 | 新增 | 未做 |
 | `showcase/Dockerfile` | 站点镜像（阿里云指导用，可选） | 新增 | 只设计 |
 | `showcase/deploy/aliyun-notes.md` | 上线指导素材来源 | 新增 | 未做 |
 | `docs/showcase/02-architecture.md` | **本文件** | **本轮唯一新增** | **已实现（本文件）** |
 
-> `showcase/adapters/` 只放**静态 profile 与映射骨架**，不发起任何外部请求；`base.py` 未实现的字段一律 `__TBC__`。真实 `_call()` 若 Phase 2 要接通，属修改 `parsing/` 纯函数包，需单独评审。
+> `showcase/adapters/` 只放**静态 profile 与映射骨架**，不发起任何外部请求；`base.py` 未实现的字段一律 `__TBC__`。真实 `_call()` 若 Phase 2 要接通，属修改 `backend/parsing/` 纯函数包，需单独评审。
 
 ### 3.2 复用资产（只读引用，本轮不改）
 
 | 文件路径 | 复用内容 | 依赖方向 |
 |---|---|---|
-| `parsing/contracts.py` | `QualitySignals` / `Block` / `ParseResult` / `ParseTrace` / `StrategyUnavailable` / `LEVEL_*` / `STRATEGY_*` | `showcase/` → `parsing/` |
-| `parsing/router.py` | `PageInput` / `VisionBudget` / `ParseRouter.status/split_pages/needs_upgrade/parse_document` | 同上 |
-| `parsing/config.py` | `ParseConfig` / `VISION_CAPABLE_MODELS` / `current_strategy()` / `set_strategy()` | 同上 |
-| `parsing/strategies/base.py` | `ParseStrategy` / `REGISTRY` / `register()` | 同上 |
-| `parsing/strategies/{local,ocr_api,multimodal}.py` | P0 免费实现 / P1 适配器槽位（`__TBC__`）/ P2 视觉与 `structured_fallback()` | 同上 |
-| `parsing/{images,tables}.py` | 图片事实抽取、表格结构检查 | 同上 |
-| `guardrails/contracts.py` | `GATE_*` 四出口 / `RedactionResult` / `SafetyReport` / `RULE_VERSION = "PII-RULES@1.0"` | `showcase/` → `guardrails/` |
-| `guardrails/pipeline.py` | `Guardrails.ingest/context/output/audit/sources` / `gather()` / `export_rows()` | 同上 |
-| `cache/keys.py` | `policy_version()` / `query_hash()` 稳定哈希思路 | `showcase/` → `cache/` |
-| `knowledge/contracts.py` | `DocMeta`（`checksum` / `revision` / `indexed_at`）可选元数据 | `showcase/` → `knowledge/` |
+| `backend/parsing/contracts.py` | `QualitySignals` / `Block` / `ParseResult` / `ParseTrace` / `StrategyUnavailable` / `LEVEL_*` / `STRATEGY_*` | `showcase/` → `backend/parsing/` |
+| `backend/parsing/router.py` | `PageInput` / `VisionBudget` / `ParseRouter.status/split_pages/needs_upgrade/parse_document` | 同上 |
+| `backend/parsing/config.py` | `ParseConfig` / `VISION_CAPABLE_MODELS` / `current_strategy()` / `set_strategy()` | 同上 |
+| `backend/parsing/strategies/base.py` | `ParseStrategy` / `REGISTRY` / `register()` | 同上 |
+| `backend/parsing/strategies/{local,ocr_api,multimodal}.py` | P0 免费实现 / P1 适配器槽位（`__TBC__`）/ P2 视觉与 `structured_fallback()` | 同上 |
+| `backend/parsing/{images,tables}.py` | 图片事实抽取、表格结构检查 | 同上 |
+| `agent/harness/guardrails/contracts.py` | `GATE_*` 四出口 / `RedactionResult` / `SafetyReport` / `RULE_VERSION = "PII-RULES@1.0"` | `showcase/` → `agent/harness/guardrails/` |
+| `agent/harness/guardrails/pipeline.py` | `Guardrails.ingest/context/output/audit/sources` / `gather()` / `export_rows()` | 同上 |
+| `backend/cache/keys.py` | `policy_version()` / `query_hash()` 稳定哈希思路 | `showcase/` → `backend/cache/` |
+| `agent/retriever/knowledge/contracts.py` | `DocMeta`（`checksum` / `revision` / `indexed_at`）可选元数据 | `showcase/` → `agent/retriever/knowledge/` |
 | `interview/index.html` / `docs/showcase/01-scope.md` | 主解释页 / 两档剧本与验收清单 | 页面与文档引用，非 import |
 
 ### 3.3 明确不动
 
 | 路径 | 原因 |
 |---|---|
-| `webapp/` / `backend/` | `01-scope.md` V13；不改演示切片行为、不拉生产骨架进站点 |
-| `parsing/server.py` / `Dockerfile.parse` | 保持 Docker 独立解析服务；showcase 同进程 import 包而非转发它 |
-| `parsing/strategies/ocr_api.py` 的 `_call()` / `contract()` | 收费服务未开通，契约保持 `__TBC__`，本轮不填充 |
-| `eval/` / `demo/` | 冻结区；`__TBC__` / `NOT_COMPARABLE` / `run_id=RUN-095a2a4a40c6` 不变 |
+| `backend/webapp/` / `backend/` | `01-scope.md` V13；不改演示切片行为、不拉生产骨架进站点 |
+| `backend/parsing/server.py` / `Dockerfile.parse` | 保持 Docker 独立解析服务；showcase 同进程 import 包而非转发它 |
+| `backend/parsing/strategies/ocr_api.py` 的 `_call()` / `contract()` | 收费服务未开通，契约保持 `__TBC__`，本轮不填充 |
+| `evals/eval/` / `demo/` | 冻结区；`__TBC__` / `NOT_COMPARABLE` / `run_id=RUN-095a2a4a40c6` 不变 |
 | `.env` 的 `DISCOVERY_API_KEY` 等 / `docs/archive/CHANGELOG.md` | 密钥只读取存在性，值不落库不回传；历史日志不回改 |
 
 ## 4. 接口契约
@@ -192,8 +192,8 @@ flowchart TB
 
 | 项 | 内容 |
 |---|---|
-| 请求体 | `multipart/form-data`：`file`（必填，≤8 MiB，继承 `parsing/server.py` 的 `MAX_BYTES`）、`params`（可选 JSON 字符串，覆盖 A2 的 7 类参数）、`as_of`（可选 ISO-8601 UTC，确定性逻辑时间） |
-| 支持 MIME | `application/pdf`、`image/png`、`image/jpeg`、`image/webp`、`image/gif`、`image/bmp`、`text/plain`（与 `parsing/router.py::split_pages` 对齐） |
+| 请求体 | `multipart/form-data`：`file`（必填，≤8 MiB，继承 `backend/parsing/server.py` 的 `MAX_BYTES`）、`params`（可选 JSON 字符串，覆盖 A2 的 7 类参数）、`as_of`（可选 ISO-8601 UTC，确定性逻辑时间） |
+| 支持 MIME | `application/pdf`、`image/png`、`image/jpeg`、`image/webp`、`image/gif`、`image/bmp`、`text/plain`（与 `backend/parsing/router.py::split_pages` 对齐） |
 | 响应体 | `{"run_id","schema_version","analysis":<AnalysisView>,"ingest":<IngestDocument>,"manifest_ref":{"path","sha256","snapshot_version"},"runtime":{"wall_clock","elapsed_ms","external_request_count"},"errors":[]}` |
 | 关键约束 | `analysis` 与 `ingest` 由**同一次** `ParseRouter.parse_document()` 结果组装，共用 `run_id` 与 `params_snapshot`；`created_at` 取 `as_of`，`runtime.wall_clock` 不进 `ingest` |
 | 错误码 | `INVALID_PARAM` 422 / `FILE_TOO_LARGE` 413 / `UNSUPPORTED_MIME` 415 / `STRATEGY_UNAVAILABLE` 503 / `UPSTREAM_TIMEOUT` 504 / `UPSTREAM_ERROR` 502 / `PII_BLOCKED` 422 / `OFFLINE_ONLY` 503 / `INTERNAL_ERROR` 500 |
@@ -202,8 +202,8 @@ flowchart TB
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `strategy` | enum | `auto` / `local_only` / `ocr_api` / `multimodal` / `off`（`parsing/contracts.py`） |
-| `confidence_min` | float | 质量门禁阈值；建议起始值取 `parsing/config.py` 的 `0.75`，标注非实测 |
+| `strategy` | enum | `auto` / `local_only` / `ocr_api` / `multimodal` / `off`（`backend/parsing/contracts.py`） |
+| `confidence_min` | float | 质量门禁阈值；建议起始值取 `backend/parsing/config.py` 的 `0.75`，标注非实测 |
 | `chunk_size_chars` / `chunk_overlap_chars` | int | 分块大小与重叠；默认待 Phase 2 回填 |
 | `vision_escalation_ratio` / `vision_min_slots` | float / int | 视觉预算上限（`0.10` 是熔断上限，不是随机分流） |
 | `llm_tier_override` | enum / null | `null` = 自动；可强制 `standard` / `pro` / `fallback` |
@@ -389,7 +389,7 @@ flowchart TB
 | **密钥不落库不下发** | 密钥值不进 JSON / manifest / 日志 / 响应 | 只在服务端 `os.environ`；A1 只回 `external_configured` 布尔；`guardrails` 的 `ACTION_BLOCK` 对 `API_KEY` 命中即拒；`GATE_AUDIT` 写 manifest 与日志前二次脱敏 | 全仓 `git grep` 密钥模式零命中；抓包检查 `/api/*` 响应无密钥 |
 | **PII 四出口复用** | 入库前 / 进模型前 / 输出前 / 日志导出前一致 | `showcase/guard.py` 依次调 `Guardrails.ingest/context/output/audit`；`SafetyReport` 进右侧 `guardrails`；`RULE_VERSION = "PII-RULES@1.0"`；`export_rows()` 用于 JSON 导出 | A9 预演 + 四出口 `chain` 对照 |
 | **可观测** | 每次调用可回放「为什么这样解析、为什么这样路由」 | `run_id` / `trace[]`（`ParseTrace` 全字段）/ `budget` / `upstream.usage`（P2 已回传 `prompt_tokens` / `completion_tokens` / `reasoning_tokens`）/ `rule_version` / `schema_version` / `external_request_count` / `offline` | A7 + A8 交叉核对 |
-| **范围隔离** | 不改 `webapp/`、不动冻结区、纯函数包不反向依赖 | §1.2 + §3.3 | `git diff --exit-code -- webapp/ eval/ demo/`；`grep -R "import showcase" parsing/ guardrails/` 零命中 |
+| **范围隔离** | 不改 `backend/webapp/`、不动冻结区、纯函数包不反向依赖 | §1.2 + §3.3 | `git diff --exit-code -- webapp/ eval/ demo/`；`grep -R "import showcase" parsing/ guardrails/` 零命中 |
 
 ## 8. 成本估算与风险清单
 
@@ -425,14 +425,14 @@ flowchart TB
 | K11 | 合规 | 密钥泄漏到前端或产物 | 把 `.env` 值拼进响应 | 凭证外泄 | 只回 `*_configured` 布尔；`ACTION_BLOCK` 拦截 `API_KEY` |
 | K12 | 国内可达性 | 境外 API 延迟 / 不可达 | 用 Reducto 做国内默认 | 演示卡顿或失败 | 国内档固定阿里云；离线默认路径不依赖外网 |
 | K13 | 国内可达性 | 备案 / 实名被写成「已上线」 | 指导页措辞含糊 | 对外承诺失真 | 指导页只列「用户本人完成」的步骤，不给「已上线」结论 |
-| K14 | 范围 | 纯函数包被反向 import | 在 `parsing/` 里读 `showcase/` 配置 | 依赖方向破坏 | §1.2 + `grep` 回归判据 |
-| K15 | 范围 | 本轮改动越界 | 顺手改 `webapp/` 或冻结区 | 破坏既有回归 | `git diff --exit-code -- webapp/ eval/ demo/` |
+| K14 | 范围 | 纯函数包被反向 import | 在 `backend/parsing/` 里读 `showcase/` 配置 | 依赖方向破坏 | §1.2 + `grep` 回归判据 |
+| K15 | 范围 | 本轮改动越界 | 顺手改 `backend/webapp/` 或冻结区 | 破坏既有回归 | `git diff --exit-code -- webapp/ eval/ demo/` |
 
 ## 9. 三态纪律汇总
 
 | 状态 | 代表项 |
 |---|---|
-| **已实现**（有代码或落盘资产） | `parsing/` 三级策略、`router.py` 质量门禁与 `VisionBudget`；`strategies/local.py`（P0）；`strategies/multimodal.py`（P2，Discovery 网关实测跑通）；`contracts.py` 的 `QualitySignals` / `ParseResult` / `ParseTrace`；`parsing/server.py` 独立服务；`guardrails/` 四出口与 `SafetyReport`；`cache/keys.py` 稳定哈希；`knowledge/contracts.py` 的 `DocMeta`；`interview/index.html` 单文件主解释页；本机 ffmpeg / PIL / imageio / cv2 / pypdf / httpx；`docs/showcase/01-scope.md` 与 **本文件** |
+| **已实现**（有代码或落盘资产） | `backend/parsing/` 三级策略、`router.py` 质量门禁与 `VisionBudget`；`strategies/local.py`（P0）；`strategies/multimodal.py`（P2，Discovery 网关实测跑通）；`contracts.py` 的 `QualitySignals` / `ParseResult` / `ParseTrace`；`backend/parsing/server.py` 独立服务；`agent/harness/guardrails/` 四出口与 `SafetyReport`；`backend/cache/keys.py` 稳定哈希；`agent/retriever/knowledge/contracts.py` 的 `DocMeta`；`interview/index.html` 单文件主解释页；本机 ffmpeg / PIL / imageio / cv2 / pypdf / httpx；`docs/showcase/01-scope.md` 与 **本文件** |
 | **只设计**（有契约 / 占位，逻辑未落地） | `showcase/llm_router.py` 三档与滞回；`snapshot.py` 单文件 manifest；`RouteSnapshot` schema；`showcase/adapters/` 的 Reducto / 阿里云 profile；`OcrApiStrategy._call()`（保持 `__TBC__`）；Pro 档模型与单价（未选定，空占位）；录像嵌入与上线指导 HTML 的**设计** |
 | **未做**（代码与设计产物均无） | `showcase/` 站点本体（server / api / static / samples / out / tests / README）；10 个 `/api/*` 路由实现；参数面板接线；左右分栏渲染；入库 JSON 生成与双跑对拍；录像 mp4；主解释页新增章节；阿里云上线指导 HTML；真实部署、域名、备案；playwright 录屏；实时在线视觉调用作为默认路径；真实压测 / 质量基线 / 监控告警 SLO |
 
@@ -442,8 +442,8 @@ flowchart TB
 |---|---|---|
 | `docs/showcase/02-architecture.md` | **本轮唯一新增** | 全文：架构与依赖方向、选型裁决、文件级清单、接口契约、左右分栏契约、LLM 路由与 manifest、非功能、成本与风险、三态 |
 | `docs/showcase/` | 目录已存在（承载 `01-scope.md`） | 本轮新增本文件，不改动 `01-scope.md` |
-| `parsing/` / `guardrails/` / `cache/` / `knowledge/` | 只读引用 | 事实引用与依赖方向说明，零写入 |
-| `webapp/` / `backend/` / `parsing/server.py` / `interview/index.html` | 明确不动 | 保持既有行为 |
-| `eval/` / `demo/` / `.env` / `docs/archive/CHANGELOG.md` | 冻结 / 明确不动 | 冻结对象与密钥纪律 |
+| `backend/parsing/` / `agent/harness/guardrails/` / `backend/cache/` / `agent/retriever/knowledge/` | 只读引用 | 事实引用与依赖方向说明，零写入 |
+| `backend/webapp/` / `backend/` / `backend/parsing/server.py` / `interview/index.html` | 明确不动 | 保持既有行为 |
+| `evals/eval/` / `demo/` / `.env` / `docs/archive/CHANGELOG.md` | 冻结 / 明确不动 | 冻结对象与密钥纪律 |
 
 **给 Phase 2 的必填项**（本文件不代填，避免编造默认值）：`chunk_size_chars` / `chunk_overlap_chars` 默认值、`PAGE_REF` / `CELLS_REF`、难度权重 `w_i`、`θ_enter` / `θ_exit` / `k`、Pro 档模型 id 与单价、页数上限、`as_of` 默认取值策略（全部在 `01-scope.md` §4.3 数字纪律下回填）。**强约束**：① 依赖方向单向（§1.2）；② `run_id` 与 `created_at` 确定性口径（§5.3 / §7）；③ `RouteSnapshot` 占位规则（§6.3）；④ manifest 双向摘要互引（§6.4）；⑤ `ocr_api` 未接通时不得静默（§4.3 / A4）；⑥ 复杂档视觉结果必须标「回放」（§8.2 K1）。

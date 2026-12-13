@@ -112,7 +112,7 @@ LOOP_REPEAT_MAX = 3      # 同一节点出现超过 3 次判为循环
 | 端到端 | 容器内调 `_python_interpreter` | `{"ok": true, "stdout": "4950\n"}` |
 | 资源限制生效 | `docker inspect` | webapp 2G/2cpu/512pids，worker 3G/2cpu/1024pids，sandbox 256M/0.5cpu/128pids |
 | 能力位 | 容器内 `capabilities_for` | admin 含 `code:exec`，user 不含 |
-| 步数闸 | `pytest agentflow/tests/test_step_guard.py` | 8 passed |
+| 步数闸 | `pytest agent/graphs/agentflow/tests/test_step_guard.py` | 8 passed |
 | 回归 | 三个目录全量 | **408 passed in 27.85s** |
 
 ## 六、边界与未做

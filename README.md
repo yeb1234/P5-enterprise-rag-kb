@@ -1,13 +1,13 @@
 # P5 · 企业级知识库与 RAG 问答系统
 
 <p align="center">
-  <a href="README.md">中文</a> · <a href="README.en.md">English</a> · <a href="report/review/architecture-review.md">架构说明</a> · <a href="docs/README.md">文档索引</a>
+  <a href="README.md">中文</a> · <a href="README.en.md">English</a> · <a href="docs/reports/review/architecture-review.md">架构说明</a> · <a href="docs/README.md">文档索引</a>
 </p>
 
 **面向企业内部多部门的知识库系统：文档接入 → 解析分块 → 检索重排 → 带引用生成，一条链路跑通，权限、审计、降级与评测都在主链路里。**
 
 ![version](https://img.shields.io/badge/version-v1.7.1-2563EB?style=flat-square)
-![tests](https://img.shields.io/badge/tests-667%20passed-16A34A?style=flat-square)
+![tests](https://img.shields.io/badge/tests-681%20passed-16A34A?style=flat-square)
 ![python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
@@ -24,8 +24,8 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 
 项目提供两种运行形态：
 
-- **webapp 单进程切片**：`webapp/` 一个进程即可打开完整界面，适合快速体验与端到端联调。
-- **完整服务栈**：`frontend/` + `nginx/` + `backend/` + Celery + PostgreSQL/Redis/MinIO，对应多副本与异步任务的生产架构。
+- **webapp 单进程切片**：`backend/webapp/` 一个进程即可打开完整界面，适合快速体验与端到端联调。
+- **完整服务栈**：`frontend/` + `docker/nginx/` + `backend/` + Celery + PostgreSQL/Redis/MinIO，对应多副本与异步任务的生产架构。
 
 定位是**可运行的企业知识库原型与工程底座**，不是开箱即用的生产产品。已实现的能力、演示级能力和明确未做的边界，在 README 末尾与 `docs/` 中分开标注。
 
@@ -34,7 +34,7 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 | 能力 | 落点 | 关键约束 |
 |---|---|---|
 | 文档接入 | 分片上传、断点续传、批次聚合、秒传去重 | 单请求恒定 8MiB，大文件不进 API 内存；PG 记任务真值 |
-| 解析与分块 | `parsing/` 三级策略（自研 / 收费 OCR / 多模态兜底） | 质量门禁逐页升级，预算闸门限制最贵链路占比 |
+| 解析与分块 | `backend/parsing/` 三级策略（自研 / 收费 OCR / 多模态兜底）；自研层含 BOM 领域识别与 OOXML `.xlsx` 读取 | 质量门禁逐页升级，预算闸门限制最贵链路占比；BOM 走 7 项专项检查，样例与证据在 `evals/bom/` |
 | 检索 | 向量检索 + 可选图谱 / LLM Wiki 三路取证，RRF 融合后重排 | 默认只开向量；单路失败只缺席，不拖垮主链路 |
 | 问答 | SSE 流式输出、引用回溯到页码/段落、检索为空明确拒答 | 不编造；降级可见、留痕 |
 | 多轮对话 | 指代改写（「那个鼠标」补全成带型号的完整问句）、会话历史注入、断线续传 | 改写结果作为 chip 展示，原问题不被静默替换 |
@@ -46,12 +46,12 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 | 文档解析 | 本地 MinerU 常驻服务（3070 Ti / DirectML）：版面分析、表格、公式转 LaTeX、扫描件 OCR；失败自动回退 pypdf | 3 页 1.7 s；每份文档的解析路径与降级原因写进 `parse_meta` |
 | 解析队列 | Celery + Redis 消费，`auto/celery/inline` 三后端；Redis ZSET 登记排队与活跃，`SET NX EX` 幂等锁 | `documents` 仍是唯一事实源；投递失败当场降级 inline |
 | 组织与权限 | JWT 刷新轮换、RBAC、部门树、显式授权、审计只追加 | 权限判定收敛到单一 `decide()` 函数 |
-| 评测 | `eval/` 离线契约体系 + `evalbench/` 真实 API 工作台 + 分层公开基准 | 冻结区零 diff，结果不可比就标 `NOT_COMPARABLE` |
+| 评测 | `evals/eval/` 离线契约体系 + `evals/evalbench/` 真实 API 工作台 + 分层公开基准 | 冻结区零 diff，结果不可比就标 `NOT_COMPARABLE` |
 | 对外接口 | 只读 MCP 网关（JSON-RPC 2.0）+ per-client scope | P5 保有入库、权限与索引维护职责 |
 | 工具层 | 8 个工具（4 检索 + 建单/查单/触发重解析 + 沙箱执行），每个必须声明 `input_schema` / `required_role` / `timeout_s` / `side_effect` | 先判权限再校验参数；写工具进审批闸，重试不重复建单 |
-| 代码沙箱 | `sandbox/` 受限容器跑 `python_interpreter`：无外网、只读根、CPU/内存/时长配额 | 返回内容打数据边界标记，不当 system 指令用 |
+| 代码沙箱 | `backend/sandbox/` 受限容器跑 `python_interpreter`：无外网、只读根、CPU/内存/时长配额 | 返回内容打数据边界标记，不当 system 指令用 |
 | 提示词与参数 | 22 个参数出结构化清单，13 段提示词入 PG 版本化，设置页可改可回滚 | 调用点按 key 取版本，提示词不再散落在代码字符串里 |
-| Agent 编排 | `agentflow/` LangGraph 状态图：检索 → 判定 → 改写重试 → 生成 → 安全出口 → 人工审批 | 可选挂载；PG checkpointer 支持跨进程恢复，不进主链路 |
+| Agent 编排 | `agent/graphs/agentflow/` LangGraph 状态图：检索 → 判定 → 改写重试 → 生成 → 安全出口 → 人工审批 | 可选挂载；PG checkpointer 支持跨进程恢复，不进主链路 |
 
 ## 系统架构
 
@@ -100,8 +100,8 @@ P5 是一套可运行的企业知识库 / RAG 问答系统，覆盖从文档上�
 默认只开向量一路；打开 `WEBAPP_RAG_ROUTE_GRAPH` / `WEBAPP_RAG_ROUTE_WIKI` 后，另外两路才参与召回。
 
 - **向量路**：词法门禁只判定“有没有相关信号”，命中后放到 pgvector 做余弦排序；轻量候选 + 正文回捞，避免把全池正文搬进进程。
-- **图谱路**：`kgraph/` 从术语共现建图，Neo4j 里只放关系、不放原文；多跳查询返回线索后，按 `chunk_id` 回 PG 复核。Text2Cypher 过关键词白名单、EXPLAIN 预检、只读会话三道防护，失败回退模板并留 `fallback_reason`。
-- **Wiki 路**：`llmwiki/` 先过场景 / 信源 / 新鲜度三道门禁，再按场景筛信源，输出 Markdown 页面与 claims 证据链；源文件指纹一变，对应结论整条弃用。
+- **图谱路**：`agent/retriever/kgraph/` 从术语共现建图，Neo4j 里只放关系、不放原文；多跳查询返回线索后，按 `chunk_id` 回 PG 复核。Text2Cypher 过关键词白名单、EXPLAIN 预检、只读会话三道防护，失败回退模板并留 `fallback_reason`。
+- **Wiki 路**：`agent/retriever/llmwiki/` 先过场景 / 信源 / 新鲜度三道门禁，再按场景筛信源，输出 Markdown 页面与 claims 证据链；源文件指纹一变，对应结论整条弃用。
 - **融合**：被多路同时命中的结果排最前，组内按 RRF（Σ 1/(60+名次)）排序；不同量纲的余弦、跳数衰减分、页面匹配分不相加。
 - **重排**：cross-encoder 或 LLM 重排；top1 领先 top2 ≥ 0.05 时自适应跳过，失败优雅跳过并留痕。
 
@@ -166,6 +166,9 @@ cp .env.example .env
 # 3) 起服务（Python 3.11+）
 pip install "fastapi>=0.115" "uvicorn>=0.30" "psycopg[binary]>=3.2" \
             "SQLAlchemy>=2.0,<2.1" "pypdf>=5.0" "Pillow>=10.0" "python-multipart>=0.0.9"
+#    webapp 切片同时用到 backend 与 agent 两层（guardrails / agentflow 在 agent/ 下），PYTHONPATH 要带齐
+#    macOS / Linux:  export PYTHONPATH="backend:agent/graphs:agent/retriever:agent/harness"
+#    Windows:        $env:PYTHONPATH="backend;agent\graphs;agent\retriever;agent\harness"
 python -m uvicorn webapp.main:app --host 127.0.0.1 --port 12305
 ```
 
@@ -203,33 +206,55 @@ docker compose -f docker-compose.infra.yml --profile graphrag up -d neo4j
 
 ## 项目结构
 
+根目录直接分成 `frontend` / `backend` / `agent` 三块，打开就能看出哪层是哪层：
+
 ```text
-backend/            FastAPI 服务端：core / db / models / schemas / api / services / integrations / tasks / agent
-frontend/           React 管理端（Vite + AntD）
-webapp/             单进程完整切片：路由、检索、提供商、缓存、评测、静态页面
-agentflow/          状态化 Agent 编排（LangGraph）：检索、改写重试、人工审批、跨进程恢复
+frontend/                    React 管理端（Vite + AntD）：页面、组件、API 客户端
+backend/                     业务与运行时底座
+  app/                       FastAPI 服务端：core / db / models / schemas / api / services / integrations / tasks
+  webapp/                    单进程演示切片：路由、检索、提供商、缓存、评测、静态页面
+  parsing/                   文档解析：页级元数据、质量门禁、预算闸门、多模态兜底
+  cache/                     缓存与恢复：L1/L2、13 段 key、启动自检
+  sandbox/                   python_interpreter 的受限执行服务
+  tests/                     后端跨包测试
+  pgkit.py / shared_infra.py 跨包共享的 PG 与基础设施纯函数
+  Dockerfile requirements.txt alembic.ini migrations/
 
-parsing/            文档解析：页级元数据、质量门禁、预算闸门、多模态兜底
-knowledge/          知识治理：新鲜度、事实冲突检测与裁决
-kgraph/             图谱检索：术语共现建图、多跳查询、Text2Cypher 防护
-llmwiki/            LLM Wiki：三道门禁、页面与 claims 证据链
-guardrails/         内容安全：PII 规则、校验位、四出口脱敏
-cache/              缓存与恢复：L1/L2、13 段 key、启动自检
+agent/                       Agent 编排、检索与安全层
+  graphs/agentflow/          状态化 Agent 编排（LangGraph）：检索、改写重试、人工审批、跨进程恢复
+  retriever/kgraph/          图谱检索：术语共现建图、多跳查询、Text2Cypher 防护
+  retriever/llmwiki/         LLM Wiki：三道门禁、页面与 claims 证据链
+  retriever/knowledge/       知识治理：新鲜度、事实冲突检测与裁决
+  harness/guardrails/        内容安全：PII 规则、校验位、四出口脱敏
 
-eval/               离线评测契约（冻结区：对象、口径、结果不可比标记）
-eval/benchmarks/    公开基准与自建集：FailureSensorIQ 抽样、工业指令语料、多模态分层检索
-evalbench/          真实 API 评估工作台：多提示词/多参数/多模型，逐轮分支收敛
-evalfmt/            评测结果格式化与对照
-showcase/           解析工作台（独立页面 + 契约测试）
+docker/                      部署物料
+  nginx/nginx.conf           反代、SSE 关缓冲、安全响应头
+  Dockerfile.parse           解析服务镜像
+  Dockerfile.sandbox         沙箱执行服务镜像
 
-nginx/              反代、SSE 关缓冲、安全响应头
-scripts/            DDL、初始化、运维脚本；run_all_tests.ps1 / .sh 是全量测试入口
-docs/               设计、复核、交付与运维文档
-docs/assets/        README 架构图、检索链路图与界面截图
-demo/               冻结演示场景
+evals/                       离线与在线评测体系
+  eval/                      离线评测契约（冻结区：对象、口径、结果不可比标记）
+  eval/benchmarks/           公开基准与自建集：FailureSensorIQ 抽样、工业指令语料、多模态分层检索
+  evalbench/                 真实 API 评估工作台：多提示词/多参数/多模型，逐轮分支收敛
+  evalfmt/                   评测结果格式化与对照
+
+docs/                        设计、复核、交付与运维文档（唯一文档入口）
+  README.md                  文档总索引与目录归属规则
+  reports/                   验收 / 评审 / 评测 / 验证 / 就绪清单等交付证据
+  assets/                    README 架构图、检索链路图与界面截图
+  runbook/ architecture/ retrieval/ quality/ security/ parsing/ production/ … 主题文档
+
+delivery/                    演示与交付物料
+  README.md                  交付包索引：验收命令、证据入口、外发边界
+  showcase/                  解析工作台（独立页面 + 契约测试）
+  demo/                      冻结演示场景与话术
+  career/                    个人面试材料（.gitignore 排除，不随项目发布）
+
+scripts/                     DDL、初始化、运维与测试脚本；run_all_tests.ps1 / .sh 是全量测试入口
+runtime/                     本机运行产物（上传 blob、截图、临时工作目录；.gitignore 排除）
 ```
 
-根目录还留了四类文件：`pytest.ini`（全量测试唯一入口）、`docker-compose*.yml`（主栈 / infra / langfuse / showcase 四套编排）、`pgkit.py` 与 `shared_infra.py`（早期共享模块，被多个 tests 直接 import，故不挪）、`Dockerfile.parse` / `Dockerfile.sandbox`（被 compose 按路径引用）。`showcase.html` 是独立的单页演示，无代码引用。
+根目录只保留工程入口文件：`README.md` / `README.en.md`、`pytest.ini`、`requirements.txt`、`run-demo.sh` 与四套 `docker-compose*.yml`。`backend/`、`agent/graphs/`、`agent/retriever/`、`agent/harness/`、`evals/`、`delivery/` 同时加入 `PYTHONPATH`，因此 Python 顶层 import（`webapp` / `parsing` / `agentflow` / `kgraph` / `eval` / `showcase`）保持不变。
 
 ## 测试
 
@@ -248,39 +273,39 @@ WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:12505/kb \
 LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 ```
 
-**2026-11-30 实测：667 passed / 0 failed**（单进程，35.84s）。
-（上一版记的 583 passed 是逐目录 `for` 循环跑出来的；改单命令后新增了 agentflow 36 条与 webapp 补测，随后又修掉一条陈旧断言。）
+**2026-12-14 实测：681 passed / 0 failed**（单进程，48.5s；三层结构重排 + 三视图/部门权限合入后全量回归）。
+（2026-12-08 记的 670 passed 是当时快照；此后 webapp 补了 1 条，其余套件不变。）
 
 单进程能跑通，靠 `pytest.ini` 里两处配置：
 
 - `--import-mode=importlib`：`agentflow`、`backend`、`eval`、`evalbench` 四家的 `tests/` 都带 `__init__.py`，默认 `prepend` 模式下同名包互相覆盖，收集阶段就 `ModuleNotFoundError`。
-- `pythonpath = . backend`：`backend/tests` 用 `from app.*` 导入，得把 `backend/` 也放进 sys.path。
+- `pythonpath = . backend agent/graphs agent/retriever agent/harness evals delivery`：`backend/tests` 用 `from app.*` 导入，得把 `backend/` 也放进 sys.path；`eval` / `evalbench` / `showcase` 同理。
 
 <details>
-<summary>分套件明细（合计 667）</summary>
+<summary>分套件明细（合计 681）</summary>
 
 | 套件 | 通过 | 覆盖 |
 |---|---:|---|
-| `webapp/tests` | 346 | API、检索、流式、限流、安全、缓存、自适应重排、三路路由、MCP、日志、设置 |
+| `backend/webapp/tests` | 350 | API、检索、流式、限流、安全、缓存、自适应重排、三路路由、MCP、日志、设置 |
 | `backend/tests` | 38 | 权限、分块、进度、检索契约、答案质量 |
-| `agentflow/tests` | 36 | 检索编排、改写重试、人工审批、跨进程恢复 |
-| `kgraph/tests` | 60 | 术语建图、Cypher 三道防护、多跳查询、实体反向匹配 |
-| `guardrails/tests` | 34 | PII 规则、校验位、四出口链路 |
-| `llmwiki/tests` | 25 | 三道门禁、证据链、增量构建 |
-| `knowledge/tests` | 23 | 新鲜度衰减、冲突检测与裁决 |
-| `parsing/tests` | 22 | 页级元数据、质量门禁、预算闸门 |
-| `evalfmt/tests` | 22 | 格式化与冻结口径 |
-| `cache/tests` | 19 | L1/L2、13 段 key、启动自检、重启恢复 |
-| `evalbench/tests` | 16 | 评估工作台指标与运行器 |
-| `eval/tests` | 14 | 14 个评测对象与哈希稳定性 |
-| `showcase/tests` | 12 | 解析工作台契约 |
-| **合计** | **667** | 0 failed |
+| `agent/graphs/agentflow/tests` | 36 | 检索编排、改写重试、人工审批、跨进程恢复 |
+| `agent/retriever/kgraph/tests` | 60 | 术语建图、Cypher 三道防护、多跳查询、实体反向匹配 |
+| `agent/harness/guardrails/tests` | 34 | PII 规则、校验位、四出口链路 |
+| `agent/retriever/llmwiki/tests` | 25 | 三道门禁、证据链、增量构建 |
+| `agent/retriever/knowledge/tests` | 23 | 新鲜度衰减、冲突检测与裁决 |
+| `backend/parsing/tests` | 32 | 页级元数据、质量门禁、预算闸门、BOM/XLSX 识别 |
+| `evals/evalfmt/tests` | 22 | 格式化与冻结口径 |
+| `backend/cache/tests` | 19 | L1/L2、13 段 key、启动自检、重启恢复 |
+| `evals/evalbench/tests` | 16 | 评估工作台指标与运行器 |
+| `evals/eval/tests` | 14 | 14 个评测对象与哈希稳定性 |
+| `delivery/showcase/tests` | 12 | 解析工作台契约 |
+| **合计** | **681** | 0 failed |
 
 </details>
 
 ## 评测与性能
 
-### 公开检索基准（`evalbench/`，nDCG@10）
+### 公开检索基准（`evals/evalbench/`，nDCG@10）
 
 | 配置 | nDCG@10 |
 |---|---:|
@@ -288,7 +313,7 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 | bge-m3 向量 | 33.93% |
 | bge-m3 + 重排 | **36.09%** |
 
-三个负结果（前缀、融合、弱基线对照）保留在 `evalbench/iterations`，不删差数据。中文集补了 CMRC 2018，生成质量用 RAGTruth 与自建 span 级幻觉评测。
+三个负结果（前缀、融合、弱基线对照）保留在 `evals/evalbench/iterations`，不删差数据。中文集补了 CMRC 2018，生成质量用 RAGTruth 与自建 span 级幻觉评测。
 
 ### 已落地的性能改造
 
@@ -302,20 +327,21 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 | v1.3.5 | 提示词缓存修复（system 固化 + 参考前置 + usage 采集） | 同问题命中 **0 → 99.3%**，重复问 678 → 26ms；新问题 60–65%（长 prompt 7.2%） |
 | v1.3.6 | 参考内容上下文预算（3 层：3000/1200/160 字符） | 超长问答 prompt **3535 → 1946（−45%）**，命中率 7.2% → 98.7%；未超限问答零裁剪 |
 
-参数收敛结论：公开集采纳 `temperature=0.2`（A 组）；重排深度 20 仍最优。2026-11-27 的 482 项全量测试、3000/12000 双池复核与公开基准复跑见 `report/review/retrieval-param-review-2026-11-27.md`；历史方法与逐项推导见 `report/evaluation/retrieval-param-convergence.md`、`report/evaluation/cmrc-chain-evaluation.md`、`report/evaluation/cmedqa-retrieval-evaluation.md`。
+参数收敛结论：公开集采纳 `temperature=0.2`（A 组）；重排深度 20 仍最优。2026-11-27 的 482 项全量测试、3000/12000 双池复核与公开基准复跑见 `docs/reports/review/retrieval-param-review-2026-11-27.md`；历史方法与逐项推导见 `docs/reports/evaluation/retrieval-param-convergence.md`、`docs/reports/evaluation/cmrc-chain-evaluation.md`、`docs/reports/evaluation/cmedqa-retrieval-evaluation.md`。
 
 ## 文档导航
 
-完整索引见 [`docs/README.md`](docs/README.md)：按“先读 / 架构 / 检索与治理 / 解析与安全 / 生产化 / 变更记录”分组，覆盖 `docs/` 下全部页面。**所有报告（验收 / 评审 / 评测 / 验证 / 就绪 / 可观测体检）统一在 [`report/README.md`](report/README.md)**。常用入口：
+完整索引见 [`docs/README.md`](docs/README.md)：按“先读 / 架构 / 检索与治理 / 解析与安全 / 生产化 / 变更记录”分组，覆盖 `docs/` 下全部页面。**所有报告（验收 / 评审 / 评测 / 验证 / 就绪 / 可观测体检）统一在 [`docs/reports/README.md`](docs/reports/README.md)**。常用入口：
 
 | 主题 | 文档 |
 |---|---|
 | English README | [`README.en.md`](README.en.md) |
-| 版本与改动 | `docs/archive/CHANGELOG.md`、`report/change-manifest.md` |
-| 架构复核 | `report/review/architecture-review.md`、`report/assessment/enterprise-readiness.md` |
+| 版本与改动 | `docs/archive/CHANGELOG.md`、`docs/reports/change-manifest.md` |
+| 架构复核 | `docs/reports/review/architecture-review.md`、`docs/reports/assessment/enterprise-readiness.md` |
 | 上传与解析 | `docs/architecture/async-upload.md`、`docs/parsing/01–07`、[`mineru-local.md`](docs/parsing/mineru-local.md) |
-| 权限与安全 | `docs/architecture/permission-model.md`、`report/review/rate-limit-and-security-review.md`、`docs/content-safety/01–02`、`docs/security/llm-safety-positions.md` |
+| 权限与安全 | `docs/architecture/permission-model.md`、`docs/architecture/department-permission.md`、`docs/reports/review/rate-limit-and-security-review.md`、`docs/content-safety/01–02`、`docs/security/llm-safety-positions.md` |
 | 知识治理 | `docs/knowledge/01–02`、`docs/knowledge/04-design.md` |
+| 知识资产三层 | [`kg-three-layers.md`](docs/architecture/kg-three-layers.md)：本体 / 引用 / 实体图的定义、生成与更新口径 |
 | 三路取证 | `docs/kb-routes/01–05` |
 | 缓存与恢复 | `docs/cache-recovery/01–02` |
 | 可观测与成本 | [`observability-langfuse.md`](docs/production/observability-langfuse.md)、[`prompt-caching.md`](docs/production/prompt-caching.md)、[`latency-report.md`](docs/perf/latency-report.md) |
@@ -324,8 +350,10 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 | 多轮与结构化 | [`conversational-context.md`](docs/retrieval/conversational-context.md)、[`docai-pipeline.md`](docs/parsing/docai-pipeline.md) |
 | 工具与沙箱 | [`tool-layer.md`](docs/architecture/tool-layer.md)、[`security-hardening.md`](docs/security/security-hardening.md) |
 | 设置与提示词 | [`settings-and-prompts.md`](docs/retrieval/settings-and-prompts.md)、[`llm-channel-deepseek.md`](docs/retrieval/llm-channel-deepseek.md) |
-| 选型决策 | [`rbac-decision.md`](docs/security/rbac-decision.md)、[`vector-backend.md`](docs/retrieval/vector-backend.md)、[`model-recall-convergence.md`](report/evaluation/model-recall-convergence.md) |
-| 评测 | `docs/quality/evaluation-plan.md`、`report/evaluation/evaluation-report.md`、[`multimodal-retrieval-strata.md`](report/evaluation/multimodal-retrieval-strata.md)、`report/evaluation/retrieval-param-convergence.md`、`report/review/retrieval-param-review-2026-11-27.md`、`report/evaluation/image-retrieval-baseline.md` |
+| 模型分档与检索策略 | [`model-profiles.md`](docs/architecture/model-profiles.md)：云端 / 本地四档参数、参数与提示词版本、向量回填、重排归属 |
+| 本地模型评测报告 | [`model-eval-qwen4-a3b.md`](docs/reports/model-eval-qwen4-a3b.md)：18 题评测、参数收敛、融合修复前后对比、受控延迟 |
+| 选型决策 | [`rbac-decision.md`](docs/security/rbac-decision.md)、[`vector-backend.md`](docs/retrieval/vector-backend.md)、[`model-recall-convergence.md`](docs/reports/evaluation/model-recall-convergence.md) |
+| 评测 | `docs/quality/evaluation-plan.md`、`docs/reports/evaluation/evaluation-report.md`、[`multimodal-retrieval-strata.md`](docs/reports/evaluation/multimodal-retrieval-strata.md)、`docs/reports/evaluation/retrieval-param-convergence.md`、`docs/reports/review/retrieval-param-review-2026-11-27.md`、`docs/reports/evaluation/image-retrieval-baseline.md` |
 | 测试 | 本文件 §测试（一条命令跑 13 个套件）、[`pytest.ini`](pytest.ini)、`scripts/run_all_tests.ps1` / `.sh` |
 | 对外接口 | `docs/retrieval/mcp.md` |
 | 排障记录 | `docs/runbook/troubleshooting.md` |
@@ -364,4 +392,4 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 
 ## 版本
 
-当前 **v1.7.1**（2026-11-30）：v1.7.0 的 Celery 解析队列之上，收敛出单命令全量测试入口（667 passed），CI 同步改跑全量。版本坐标与逐项改动见 `docs/archive/CHANGELOG.md`；性能与参数收敛的实测记录见 `report/evaluation/retrieval-param-convergence.md`。
+当前 **v1.7.1**（2026-11-30）：v1.7.0 的 Celery 解析队列之上，收敛出单命令全量测试入口（**680 passed**，含 BOM 专项 10 条），CI 同步改跑全量。版本坐标与逐项改动见 `docs/archive/CHANGELOG.md`；性能与参数收敛的实测记录见 `docs/reports/evaluation/retrieval-param-convergence.md`。

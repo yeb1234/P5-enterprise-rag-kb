@@ -11,14 +11,14 @@
 > `02` 做过本机连通性抽样；
 > **真实上线未做**——没有备案、没有域名、没有生产硬件；解析队列虽已换 Celery + Redis（v1.7.0），
 > 但多副本状态、监控接入、备份演练仍缺，逐项见 `09-go-live-gaps.md`，
-> 且 `webapp/rag.py` 主链路尚未真正切到 Milvus 召回。
+> 且 `backend/webapp/rag.py` 主链路尚未真正切到 Milvus 召回。
 > 本文所有金额是**估算区间，不是供应商报价**；所有时间为**区间，不是承诺**。
 
 ---
 
 ## 1. 先认清坐标：你手上是什么
 
-| 维度 | 现在（`webapp/`） | 生产要求 | 差在哪 |
+| 维度 | 现在（`backend/webapp/`） | 生产要求 | 差在哪 |
 |---|---|---|---|
 | 存储 | **真 PG 16 单实例**（SQLite 已移除，连接每次新建、无连接池） | PostgreSQL 主从 + 备份 + PITR | 主从/备份/PITR/连接池 |
 | 向量 | **Milvus 2.5.10 已迁入 83 条**，但主链路仍读 PG 文本列 | Milvus 集群 + 索引 + 对账 | 召回接入、索引策略、对账 |
@@ -95,7 +95,7 @@
 
 - 需要：`docker compose up`、`python -m uvicorn webapp.main:app --port 8765`
 - 六项里只需要 **`04` 的 `/metrics` 端点**（证明你懂可观测，不需要真接 Prometheus）
-- 验收：`webapp/selftest.py` 33/33、`demo/selftest.py` 16/16
+- 验收：`backend/webapp/selftest.py` 33/33、`delivery/demo/selftest.py` 16/16
 - **不要做**：备案、等保、多副本、压测报告 —— 收益为零
 
 ### 阶段 B：小规模真实使用（10–50 人，单机）

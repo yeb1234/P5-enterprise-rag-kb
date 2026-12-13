@@ -16,7 +16,7 @@
 | 数据 | 列表漏过滤、详情能看到别人的文档 | `owner_id` 过滤 + 检索后逐条 `decide()` 复核 | 已实现（演示级） |
 | 配额 | 一个用户跑量烧光全局预算，其他人全被拦 | 全局预算 + **按用户预算覆盖（本轮新增）** | 本轮补齐 |
 | 速率 | 一个用户/一个 IP 刷爆接口 | `user / endpoint / model` 三维 + **IP 维度（本轮新增）** | 本轮补齐 |
-| 内容 | 身份证、密钥进日志/导出/向量库 | `guardrails/` 四出口 | 已实现（规则级） |
+| 内容 | 身份证、密钥进日志/导出/向量库 | `agent/harness/guardrails/` 四出口 | 已实现（规则级） |
 
 审计（`audit_logs` 只追加）贯穿以上六项：谁在什么时候做了什么，必须能查。
 
@@ -40,9 +40,9 @@
 
 ## 3. 应用层这五项加固（本轮新增）
 
-> **实施状态（2026-11-15，实跑）**：五项均已在 `webapp/` 演示切片落地，不是设计。
-> `python -m pytest -q webapp/tests/test_gateway_hardening.py` → **18 passed**；
-> 全量 `python -m pytest -q webapp/tests` → **127 passed**；`webapp/selftest.py` → **33/33 `DEMO_READY`**。
+> **实施状态（2026-11-15，实跑）**：五项均已在 `backend/webapp/` 演示切片落地，不是设计。
+> `python -m pytest -q backend/webapp/tests/test_gateway_hardening.py` → **18 passed**；
+> 全量 `python -m pytest -q backend/webapp/tests` → **127 passed**；`backend/webapp/selftest.py` → **33/33 `DEMO_READY`**。
 > **`backend/` 生产骨架仍只有预留**（`redis_client.acquire_slot` 全仓无调用点），
 > 两套体系不要混写——页面与文档都必须分开标注。
 
@@ -135,7 +135,7 @@ ab -n 600 -c 20 http://127.0.0.1:12305/api/docs      # 期望 429，看 X-RateLi
 | 用户 B（未单独配置） | `scope=global allowed=True`——**不受 A 影响** |
 | IP 维度命中 | `code=RATE_LIMIT_IP_EXCEEDED`、`X-RateLimit-Dimension: ip` |
 
-复现：`python -m pytest -q webapp/tests/test_gateway_hardening.py`（18 项）。
+复现：`python -m pytest -q backend/webapp/tests/test_gateway_hardening.py`（18 项）。
 
 ## 6. 边界（别夸大）
 

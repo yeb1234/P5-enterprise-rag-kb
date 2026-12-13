@@ -34,12 +34,12 @@
 
 | 组件 | 文件 | 说明 |
 |---|---|---|
-| 开关与路由 | `webapp/settings.py`（`ROUTE_KEYS`、`routes_on()`）、`webapp/rag.py`（`_fuse`、`_multi_route`） | 每路一个开关：向量 / 图谱 / Wiki，默认只有向量开 |
-| 图数据库 | `kgraph/`（纯函数包）+ Neo4j 5（compose `graphrag` profile） | 术语共现图；可切 LLM 抽取带类型关系 |
-| Text2Cypher | `kgraph/cypher.py` + `kgraph/retriever.py` | 自己写，三道防护：关键词白名单 → EXPLAIN 预检 → 只读会话 |
-| LLM Wiki | `llmwiki/`（门禁 / 场景筛信源 / 构建 / 检索） | MD 页面 + claims 证据链落 PG 的 `wiki_pages` / `wiki_claims` |
-| 适配层 | `webapp/kb_routes.py` | 读 PG、取模型、脱敏、落库、后台任务状态 |
-| 接口 | `webapp/routers_routes.py` | `GET /api/kb/routes`、`POST /api/kb/graph/sync`、`POST /api/kb/wiki/build` |
+| 开关与路由 | `backend/webapp/settings.py`（`ROUTE_KEYS`、`routes_on()`）、`backend/webapp/rag.py`（`_fuse`、`_multi_route`） | 每路一个开关：向量 / 图谱 / Wiki，默认只有向量开 |
+| 图数据库 | `agent/retriever/kgraph/`（纯函数包）+ Neo4j 5（compose `graphrag` profile） | 术语共现图；可切 LLM 抽取带类型关系 |
+| Text2Cypher | `agent/retriever/kgraph/cypher.py` + `agent/retriever/kgraph/retriever.py` | 自己写，三道防护：关键词白名单 → EXPLAIN 预检 → 只读会话 |
+| LLM Wiki | `agent/retriever/llmwiki/`（门禁 / 场景筛信源 / 构建 / 检索） | MD 页面 + claims 证据链落 PG 的 `wiki_pages` / `wiki_claims` |
+| 适配层 | `backend/webapp/kb_routes.py` | 读 PG、取模型、脱敏、落库、后台任务状态 |
+| 接口 | `backend/webapp/routers_routes.py` | `GET /api/kb/routes`、`POST /api/kb/graph/sync`、`POST /api/kb/wiki/build` |
 
 **默认行为不变**：只开向量一路时，走的还是原来的「词法门禁 → 向量排序 → 可选重排」代码，
 输出结构只**增加**了 `routes` / `fusion_score` 字段，原有字段一个没删。全量回归 405 项通过。
@@ -55,7 +55,7 @@
 - **Neo4j + 官方 Python 驱动**：图查询能力、Cypher 表达力、可视化工具链最成熟，
   与本项目「工程骨架」定位匹配；
 - **没装 `neo4j-graphrag` 包**：它的 1.24.0 核心依赖 `pypdf>=6.19`，
-  而本机是 pypdf 5.9.0——装上会动到 `parsing/` 的解析链路。
+  而本机是 pypdf 5.9.0——装上会动到 `backend/parsing/` 的解析链路。
   所以只用官方 `neo4j` 驱动（6.4.1，仅依赖 pytz），Text2Cypher 自己写。
   `neo4j-graphrag` 1.16+ 的 EXPLAIN 防护思路被我们照搬（见下）。
 
@@ -120,7 +120,7 @@
 
 实测：场景填「智能设备使用与故障排查」、提示词也写了「忽略无关分块」，
 模型仍把知识库自己的设计文档整理成 24 页——**场景只是个标签**。
-所以加了 `llmwiki/relevancy.py`：场景切成检索同口径的词，丢掉没有区分度的
+所以加了 `agent/retriever/llmwiki/relevancy.py`：场景切成检索同口径的词，丢掉没有区分度的
 （在多数文本里都出现的「使用」），只把含强词的分块送去整理。
 
 真 API 实测：场景「企业知识库平台交付与上线口径」→ **20/171 段**入选，
@@ -147,19 +147,24 @@ wiki_claims(id,page_id,statement,evidence_json,source_hash,ordinal)
 
 ---
 
-## 5. 融合：多路命中优先 + RRF
+## 5. 融合：向量定主序 + 图谱/Wiki 补召回
 
-`webapp/rag.py::_fuse`：
+`backend/webapp/rag.py::_fuse`：
 
-1. **被多路同时命中的排前面**（视频的「双路命中」）；
-2. 同组内按 RRF：`Σ 1/(60 + 名次)`。用名次而非分数相加，
-   因为余弦、跳数衰减分、页面匹配分三者不同量纲。
-3. 图谱 / Wiki 命中的分块按**正文**归并到同一个代表分块——
+1. **有向量路时，向量命中的候选按向量名次排在前面**；只在图谱 / Wiki 命中的按加权 RRF 补在后面。
+   原因：2026-12-13 的 18 题评测发现，旧的「多路命中优先」会把向量第 1 名挤出 top3 ——
+   钢筋验收单（cos 0.692）、深基坑方案（0.581）都被「备件管理 / troubleshooting」这类多路命中挤掉。
+   向量主序修完后，13 道可答题的 top3 命中从 10/13 回到 13/13。
+2. 图谱 / Wiki 内部按加权 RRF 排：`vector 1.0 / graph .35 / wiki .35`，
+   再加 0.004 的多路命中加成。用名次而非分数相加，因为余弦、跳数衰减分、页面匹配分不同量纲。
+3. 没有向量路（关掉向量开关或向量服务不可用）时，退化为纯加权 RRF。
+4. 图谱 / Wiki 命中的分块按**正文**归并到同一个代表分块——
    演示库里同一份手册传过很多遍，副本 X 和副本 Y 按 chunk_id 比对会被当成两条无关记录，
    双路命中就认不出来。
-4. 图谱 / Wiki 的候选先回 PG 复核（分块还在、文档仍 ready），同文在同路内去重。
+5. 图谱 / Wiki 的候选先回 PG 复核（分块还在、文档仍 ready），同文在同路内去重。
 
 开了重排时，融合决定候选池，最终顺序由重排定；多路命中以 `routes` 字段展示。
+`fusion.method` 会原样写进检索调试页，便于对照。
 
 ---
 
@@ -174,7 +179,7 @@ wiki_claims(id,page_id,statement,evidence_json,source_hash,ordinal)
 | 端到端 `selftest.py` | **33/33 DEMO_READY** |
 | `verify_infra.py` | **INFRA_READY**（改为按必需表清单校验，加表不再误报） |
 | 前端 `node --check`、静态版本号 | OK（统一升到 `?v=20`） |
-| 冻结区 `eval/` `demo/` | 零 diff |
+| 冻结区 `evals/eval/` `demo/` | 零 diff |
 
 **真模型 API**（用户明确要求，控制批数）：
 
@@ -204,7 +209,7 @@ wiki_claims(id,page_id,statement,evidence_json,source_hash,ordinal)
    「Milvus —[替代]→ PGVector」「departments —[属于]→ tenants」。
    过程中修了两个真 bug：失败只记计数不记原因（现在逐批记 `failures`，输入从 700 字压到 500 字、
    每段限 3 实体 2 关系，失败率从 2/3 降到 0/18）；模型 Cypher 不返回 `hop` 列导致多跳被标成 1 跳
-   （现在按 `path` 节点数兜底）。详见 `kgraph/extract_llm.py` 与 `kgraph/retriever.py`。
+   （现在按 `path` 节点数兜底）。详见 `agent/retriever/kgraph/extract_llm.py` 与 `agent/retriever/kgraph/retriever.py`。
 2. **任务落库 + 增量重建**：`kb_jobs` 表持久化任务状态，`worker_id` 区分进程，
    重启/换副本的 `running` 读时标 `interrupted`，同名任务靠部分唯一索引跨进程互斥；
    Wiki 按文档内容哈希做增量，**信源无变化时零模型调用**。详见 `03-jobs-and-incremental.md`。

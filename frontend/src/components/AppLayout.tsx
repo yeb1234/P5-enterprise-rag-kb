@@ -2,7 +2,7 @@ import { useNavigate, useLocation, Outlet } from 'react-router-dom';
 import { Layout, Menu, Dropdown, Avatar, Tag, Button, Space } from 'antd';
 import {
   DashboardOutlined, FileTextOutlined, CloudUploadOutlined, SearchOutlined,
-  BranchesOutlined, ThunderboltOutlined, LogoutOutlined, UserOutlined,
+  BranchesOutlined, ThunderboltOutlined, LogoutOutlined, UserOutlined, SwapOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../store/AuthContext';
 
@@ -43,6 +43,13 @@ export default function AppLayout() {
           </div>
           <Space size={14}>
             <span className="muted">{user?.tenant_name} / {user?.department_name || '未分配部门'}</span>
+            {/* 双前端共存：12305 是功能完整的演示主站（kg/perm/检索策略等），本页为 React 开发骨架；此处统一叫「返回工作台」 */}
+            <Button
+              type="link" size="small" icon={<SwapOutlined />}
+              href={`http://${window.location.hostname}:12305`}
+            >
+              返回工作台
+            </Button>
             <Dropdown menu={{
               items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录' }],
               onClick: async ({ key }) => { if (key === 'logout') { await logout(); navigate('/login'); } },
