@@ -14,6 +14,7 @@ export default function TaskCenterPage() {
   const [page, setPage] = useState(1);
   const [state, setState] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
+  const [hasActive, setHasActive] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -22,15 +23,18 @@ export default function TaskCenterPage() {
       if (state) params.state = state;
       const r = await taskApi.list(params);
       setRows(r.data.items); setTotal(r.data.total);
+      // 只有存在排队/运行/重试中的任务才需要 5 秒轮询；全部终态就停掉定时器。
+      setHasActive(r.data.items.some((j: Job) => ['queued', 'running', 'retrying'].includes(j.state)));
     } catch (e: any) { message.error(e.message); }
     finally { setLoading(false); }
   };
 
   useEffect(() => { load(); }, [page, state]);
   useEffect(() => {
-    const timer = setInterval(load, 5000);   // 运行中任务自动刷新，学习期够用；生产换 SSE
+    if (!hasActive) return;
+    const timer = setInterval(load, 5000);
     return () => clearInterval(timer);
-  }, [page, state]);
+  }, [hasActive, page, state]);
 
   return (
     <div>
@@ -43,7 +47,9 @@ export default function TaskCenterPage() {
             options={['queued', 'running', 'retrying', 'succeeded', 'failed', 'cancelled']
               .map((s) => ({ value: s, label: s }))} />
           <Button onClick={load}>刷新</Button>
-          <Tag>5 秒自动刷新</Tag>
+          <Tag color={hasActive ? 'processing' : 'default'}>
+            {hasActive ? '运行中任务 · 5 秒自动刷新' : '当前无运行中任务 · 已停止轮询'}
+          </Tag>
         </Space>
         <Table rowKey="id" size="small" dataSource={rows} loading={loading}
           pagination={{ current: page, total, pageSize: 20, onChange: setPage }}

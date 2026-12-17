@@ -18,8 +18,11 @@
 """
 from __future__ import annotations
 
+import copy
 import json
 import logging
+import os
+import threading
 import time
 import uuid
 from threading import Thread
@@ -251,17 +254,82 @@ def _ready_chunks() -> list[dict]:
 
 def _ready_docs() -> list[dict]:
     """门禁与指纹要的文档行。`content_hash` 由分块正文算出——documents 表没有 checksum 列，
-    而 Wiki 是从分块整理出来的，「正文变没变」只能看分块。"""
+    而 Wiki 是从分块整理出来的，「正文变没变」只能看分块。
+
+    这里用一次 GROUP BY 聚合再 LEFT JOIN，替代原先的逐文档相关子查询：
+    后者在文档数增长时会对 chunks 反复扫描，聚合版全表只扫一遍。
+    """
     conn = db.get_conn()
     try:
         return [dict(r) for r in conn.execute(
             "SELECT d.id AS doc_id, d.title, d.revision, d.updated_at, d.valid_from, d.expires_at, "
             "d.last_verified_at, d.created_at, "
-            "(SELECT md5(string_agg(c.text, E'\\n' ORDER BY c.idx)) FROM chunks c "
-            " WHERE c.doc_id = d.id) AS content_hash "
-            "FROM documents d WHERE d.status='ready' ORDER BY d.id").fetchall()]
+            "CASE WHEN ch.h IS NULL THEN NULL ELSE md5(ch.h) END AS content_hash "
+            "FROM documents d "
+            "LEFT JOIN (SELECT doc_id, string_agg(text, E'\\n' ORDER BY idx) AS h "
+            "           FROM chunks GROUP BY doc_id) ch ON ch.doc_id = d.id "
+            "WHERE d.status='ready' ORDER BY d.id").fetchall()]
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------- 检索路由短缓存
+# 每问都跑 wiki_gate（全量文档指纹校验）和全量 wiki 页面/claims 读取，文档多时会成为
+# 固定税。这里按「表行版本指纹（count + xmin 哈希）」做 30s 短缓存：
+# - 指纹查询只扫 id/xmin 或系统列，不读正文，开销远低于 md5(string_agg(text))；
+# - 任何 INSERT/UPDATE/DELETE 都会改变 xmin 或行数 → 立刻缓存失效（直接改库的测试也成立）。
+_ROUTE_CACHE_LOCK = threading.Lock()
+_GATE_CACHE: dict | None = None       # (key, stored_at, gate_copy)
+_WIKI_ROWS_CACHE: dict | None = None  # (version, stored_at, pages, claims)
+_ROUTE_CACHE_TTL_S = float(os.environ.get("WEBAPP_ROUTE_CACHE_TTL_S") or 30)
+
+
+def _route_cache_version() -> str:
+    """四张相关表的轻量行版本指纹；失败返回空串（调用方跳过缓存）。"""
+    try:
+        conn = db.get_conn()
+        try:
+            r = conn.execute(
+                "SELECT "
+                "(SELECT count(*) FROM documents) AS d_cnt, "
+                "(SELECT COALESCE(sum(hashtext(id || '|' || xmin::text)), 0) FROM documents) AS d_sig, "
+                "(SELECT count(*) FROM chunks) AS c_cnt, "
+                "(SELECT COALESCE(sum(hashtext(id || '|' || xmin::text)), 0) FROM chunks) AS c_sig, "
+                "(SELECT count(*) FROM wiki_pages) AS p_cnt, "
+                "(SELECT COALESCE(sum(hashtext(id || '|' || xmin::text)), 0) FROM wiki_pages) AS p_sig, "
+                "(SELECT count(*) FROM wiki_claims) AS w_cnt, "
+                "(SELECT COALESCE(sum(hashtext(id || '|' || xmin::text)), 0) FROM wiki_claims) AS w_sig"
+            ).fetchone()
+        finally:
+            conn.close()
+        return (f"{r['d_cnt']}:{r['d_sig']}:{r['c_cnt']}:{r['c_sig']}:"
+                f"{r['p_cnt']}:{r['p_sig']}:{r['w_cnt']}:{r['w_sig']}")
+    except Exception:
+        return ""
+
+
+def _wiki_rows_cached() -> tuple[list[dict], list[dict]]:
+    global _WIKI_ROWS_CACHE
+    ver = _route_cache_version() if _ROUTE_CACHE_TTL_S > 0 else ""
+    now = time.time()
+    if ver:
+        with _ROUTE_CACHE_LOCK:
+            hit = _WIKI_ROWS_CACHE
+        if hit and hit[0] == ver and now - hit[1] < _ROUTE_CACHE_TTL_S:
+            return hit[2], hit[3]
+    pages, claims = _wiki_rows()
+    if ver:
+        with _ROUTE_CACHE_LOCK:
+            _WIKI_ROWS_CACHE = (ver, now, pages, claims)
+    return pages, claims
+
+
+def _clear_route_cache() -> None:
+    """构建/同步后主动清一次（指纹本就会变，这里只是让内存立即释放引用）。"""
+    global _GATE_CACHE, _WIKI_ROWS_CACHE
+    with _ROUTE_CACHE_LOCK:
+        _GATE_CACHE = None
+        _WIKI_ROWS_CACHE = None
 
 
 def _meta_get(key: str) -> dict | None:
@@ -288,11 +356,11 @@ def _meta_set(key: str, value: dict) -> None:
         conn.commit()
     finally:
         conn.close()
+    _clear_route_cache()
 
 
 # ---------------------------------------------------------------- Wiki：门禁与构建
-def wiki_gate(cfg: dict | None = None) -> dict:
-    cfg = cfg or settings.get_all()
+def _compute_wiki_gate(cfg: dict) -> dict:
     try:
         meta = _meta_get(WIKI_META_KEY)
         docs = _ready_docs()
@@ -308,6 +376,24 @@ def wiki_gate(cfg: dict | None = None) -> dict:
         log.warning("wiki gate unavailable: %s", type(exc).__name__)
         return {"allowed": False, "checks": {}, "reasons": [f"gate_unavailable:{type(exc).__name__}"],
                 "fingerprint": ""}
+
+
+def wiki_gate(cfg: dict | None = None) -> dict:
+    global _GATE_CACHE
+    cfg = cfg or settings.get_all()
+    ver = _route_cache_version() if _ROUTE_CACHE_TTL_S > 0 else ""
+    key = f"{ver}|{json.dumps(cfg, sort_keys=True, ensure_ascii=False)}" if ver else ""
+    now = time.time()
+    if key:
+        with _ROUTE_CACHE_LOCK:
+            hit = _GATE_CACHE
+        if hit and hit[0] == key and now - hit[1] < _ROUTE_CACHE_TTL_S:
+            return copy.deepcopy(hit[2])
+    result = _compute_wiki_gate(cfg)
+    if key:
+        with _ROUTE_CACHE_LOCK:
+            _GATE_CACHE = (key, now, copy.deepcopy(result))
+    return result
 
 
 def _redact(text: str, source: str) -> tuple[str, int]:
@@ -548,8 +634,13 @@ def graph_candidates(question: str, cfg: dict) -> tuple[list[dict], dict]:
         return [], _finish(report, started)
 
 
-def wiki_candidates(question: str, cfg: dict) -> tuple[list[dict], dict]:
-    """Wiki 路由的原始候选：先过门禁，再把命中页面的证据分块送出去。"""
+def wiki_candidates(question: str, cfg: dict,
+                    pool: list[dict] | None = None) -> tuple[list[dict], dict]:
+    """Wiki 路由的原始候选：先过门禁，再把命中页面的证据分块送出去。
+
+    `pool` 由 rag._multi_route 传入时直接复用（避免第二遍全量 `_ready_chunks()`）；
+    单独调用（状态页/测试）不传则自行读取。
+    """
     started = time.perf_counter()
     report: dict = {"route": "wiki", "status": "ok"}
     try:
@@ -558,11 +649,14 @@ def wiki_candidates(question: str, cfg: dict) -> tuple[list[dict], dict]:
         if not gate.get("allowed"):
             report.update(status="gate_blocked", reason="；".join(gate.get("reasons") or []))
             return [], _finish(report, started)
-        pages, claims = _wiki_rows()
+        pages, claims = _wiki_rows_cached()
         if not pages:
             report.update(status="empty", reason="Wiki 没有页面")
             return [], _finish(report, started)
-        chunk_index = {c["chunk_id"]: c["text"] for c in _ready_chunks()}
+        if pool is not None:
+            chunk_index = {c["chunk_id"]: c["text"] for c in pool if c.get("text") is not None}
+        else:
+            chunk_index = {c["chunk_id"]: c["text"] for c in _ready_chunks()}
         cands, rep = wiki_retriever.search(question, pages, claims, chunk_index)
         report.update(rep)
         return cands, _finish(report, started)

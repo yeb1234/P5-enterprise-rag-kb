@@ -14,15 +14,27 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    // HTML 首屏只预加载入口与 vendor；charts 这类按需块由路由/组件动态 import 时再拉。
+    modulePreload: {
+      resolveDependencies(_filename: string, deps: string[], ctx: { hostType: string }) {
+        if (ctx.hostType === 'html') return deps.filter((d) => !/[/\\]charts-[^/\\]+\.js$/.test(d));
+        return deps;
+      },
+    },
     rollupOptions: {
       output: {
-        // 骨架阶段就做分包：antd / charts / react 各自独立缓存，避免单文件 1.6MB
+        // 只固定「首屏公共运行时」与「重型图表库」两个块：
+        // - vendor：react / react-dom / router，长期缓存且与业务包解耦；
+        // - charts：recharts + d3，由 DashboardCharts 异步块按需加载；
+        // - antd / rc-* 交给 Rollup 按路由懒加载自动拆，不再强制整包塞进一个 876KB antd 块。
         manualChunks(id: string) {
-          if (!id.includes('node_modules')) return;
-          if (id.includes('recharts') || id.includes('d3-')) return 'charts';
-          if (id.includes('antd') || id.includes('@ant-design') || id.includes('rc-')) return 'antd';
-          // react 与其生态一起进 vendor，避免 vendor ↔ react 循环依赖
-          return 'vendor';
+          const p = id.replace(/\\/g, '/');
+          if (!p.includes('node_modules')) return;
+          if (p.includes('/node_modules/recharts/') || p.includes('/node_modules/d3-')) return 'charts';
+          if (p.includes('/node_modules/react/') || p.includes('/node_modules/react-dom/')
+              || p.includes('/node_modules/scheduler/') || p.includes('/node_modules/react-router')
+              || p.includes('/node_modules/@remix-run/')) return 'vendor';
+          return;
         },
       },
     },

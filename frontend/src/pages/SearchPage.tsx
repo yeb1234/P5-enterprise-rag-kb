@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, Card, Empty, Input, Select, Space, Spin, Tag, Collapse, message } from 'antd';
 import { SearchOutlined, RobotOutlined } from '@ant-design/icons';
 import { kbApi, searchApi } from '../api/endpoints';
@@ -16,6 +16,16 @@ export default function SearchPage() {
   const [answer, setAnswer] = useState('');
   const [answering, setAnswering] = useState(false);
   const [answerMeta, setAnswerMeta] = useState<any>(null);
+  // 流式 token 按帧批量提交：每个 token 都 setState 会让整页重渲染，长回答时卡顿。
+  const pendingRef = useRef('');
+  const rafRef = useRef<number | null>(null);
+
+  const flushTokens = () => {
+    if (rafRef.current !== null) { cancelAnimationFrame(rafRef.current); rafRef.current = null; }
+    const chunk = pendingRef.current;
+    pendingRef.current = '';
+    if (chunk) setAnswer((prev) => prev + chunk);
+  };
 
   useEffect(() => { kbApi.list().then((r) => setKbs(r.data.items)).catch(() => {}); }, []);
 
@@ -36,6 +46,8 @@ export default function SearchPage() {
   const doAnswer = async () => {
     if (!query.trim()) { message.warning('请输入问题'); return; }
     setAnswering(true); setAnswer(''); setAnswerMeta(null);
+    pendingRef.current = '';
+    if (rafRef.current !== null) { cancelAnimationFrame(rafRef.current); rafRef.current = null; }
     try {
       const res = await fetch(searchApi.answerUrl, {
         method: 'POST',
@@ -65,13 +77,23 @@ export default function SearchPage() {
           }
           if (!data) continue;
           const parsed = JSON.parse(data);
-          if (event === 'token') setAnswer((prev) => prev + parsed.text);
-          else if (event === 'done') setAnswerMeta(parsed);
+          if (event === 'token') {
+            pendingRef.current += parsed.text;
+            if (rafRef.current === null) {
+              rafRef.current = requestAnimationFrame(() => {
+                rafRef.current = null;
+                const chunk = pendingRef.current;
+                pendingRef.current = '';
+                if (chunk) setAnswer((prev) => prev + chunk);
+              });
+            }
+          }
+          else if (event === 'done') { flushTokens(); setAnswerMeta(parsed); }
           else if (event === 'error') message.error(parsed.message);
         }
       }
-    } catch (e: any) { message.error(e.message); }
-    finally { setAnswering(false); }
+    } catch (e: any) { flushTokens(); message.error(e.message); }
+    finally { flushTokens(); setAnswering(false); }
   };
 
   return (

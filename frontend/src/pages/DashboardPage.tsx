@@ -1,15 +1,12 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Button, Spin, Empty, Tag, message } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
-import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  BarChart, Bar, PieChart, Pie, Cell, Legend,
-} from 'recharts';
 import { statsApi } from '../api/endpoints';
 import { getAccessToken } from '../api/client';
 import type { Report } from '../types';
 
-const COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#7c3aed', '#0891b2'];
+// 图表（recharts+d3）按需加载，首页先渲染数字卡片。
+const DashboardCharts = lazy(() => import('./DashboardCharts'));
 
 function fmtBytes(n: number) {
   if (!n) return '0 B';
@@ -21,10 +18,19 @@ function fmtBytes(n: number) {
 export default function DashboardPage() {
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showCharts, setShowCharts] = useState(false);
 
   useEffect(() => {
     statsApi.report(14).then((r) => setReport(r.data)).catch((e) => message.error(e.message))
       .finally(() => setLoading(false));
+    // 图表块（recharts+d3 ~425KB）等浏览器空闲时再加载，先让数字卡片完成首屏绘制。
+    const w = window as any;
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(() => setShowCharts(true), { timeout: 1500 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => setShowCharts(true), 200);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const exportCsv = async () => {
@@ -50,8 +56,6 @@ export default function DashboardPage() {
     { label: 'P95 查询延迟', value: `${o.p95_query_latency_ms} ms`, hint: '来自每日预聚合' },
   ];
 
-  const pieData = Object.entries(o.status_distribution).map(([name, value]) => ({ name, value }));
-
   return (
     <div>
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -69,67 +73,9 @@ export default function DashboardPage() {
         ))}
       </div>
 
-      <div className="panel">
-        <h3>14 天趋势 · 文档入库与检索量</h3>
-        {report.trend.length ? (
-          <ResponsiveContainer width="100%" height={270}>
-            <AreaChart data={report.trend}>
-              <defs>
-                <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#2563eb" stopOpacity={0.25} />
-                  <stop offset="95%" stopColor="#2563eb" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#eef1f6" />
-              <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Legend />
-              <Area type="monotone" dataKey="docs_indexed" name="成功入库" stroke="#2563eb" fill="url(#g1)" />
-              <Area type="monotone" dataKey="queries" name="检索次数" stroke="#16a34a" fill="#16a34a" fillOpacity={0.08} />
-            </AreaChart>
-          </ResponsiveContainer>
-        ) : <Empty description="尚无日报数据，Celery beat 每天 01:00 预聚合" />}
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
-        <div className="panel">
-          <h3>部门文档分布</h3>
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={report.by_department}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#eef1f6" />
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Bar dataKey="value" name="文档数" fill="#2563eb" radius={[5, 5, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-        <div className="panel">
-          <h3>热门标签</h3>
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={report.by_tag.slice(0, 8)} layout="vertical">
-              <XAxis type="number" tick={{ fontSize: 11 }} />
-              <YAxis dataKey="name" type="category" width={78} tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Bar dataKey="value" name="文档数" fill="#16a34a" radius={[0, 5, 5, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-        <div className="panel">
-          <h3>文档状态构成</h3>
-          {pieData.length ? (
-            <ResponsiveContainer width="100%" height={220}>
-              <PieChart>
-                <Pie data={pieData} dataKey="value" nameKey="name" outerRadius={78} label>
-                  {pieData.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                </Pie>
-                <Tooltip /><Legend />
-              </PieChart>
-            </ResponsiveContainer>
-          ) : <Empty description="暂无文档" />}
-        </div>
-      </div>
+      <Suspense fallback={<div className="panel"><Spin tip="图表加载中..." /></div>}>
+        {showCharts && <DashboardCharts report={report} />}
+      </Suspense>
 
       <div className="panel" style={{ marginTop: 16 }}>
         <h3>入库任务概览</h3>

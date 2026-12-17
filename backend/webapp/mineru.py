@@ -64,6 +64,19 @@ def _poll() -> float:
         return 1.0
 
 
+# 档位优先级：先按配置/入参，再按「显存占用从小到大」退。flash 只做原生文本抽取
+# 与轻量 OCR，不加载版面模型，所以它是兜底而不是升级目标。
+_TIER_FALLBACK = ("flash", "basic", "standard", "advanced")
+
+
+def _tier_candidates(preferred: str) -> list[str]:
+    out = [preferred]
+    for t in _TIER_FALLBACK:
+        if t not in out:
+            out.append(t)
+    return out
+
+
 def _req(url: str, *, data: bytes | None = None, method: str = "GET",
          headers: dict | None = None, timeout: float = 30.0) -> bytes:
     h = dict(headers or {})
@@ -208,16 +221,36 @@ def parse_pdf(payload: bytes, filename: str, *, tier_name: str | None = None,
     budget = _timeout() if timeout is None else float(timeout)
 
     # 1) 建任务：只声明文件清单，服务端分配 file_id 与上传链接
-    created = _json(f"{url}/v1/tasks", method="POST",
-                    data=json.dumps({
-                        "tier": use_tier,
-                        "ocr_mode": "auto",
-                        "output_formats": ["default"],
-                        "files": [{"file_name": filename or "upload.pdf",
-                                   "bytes": len(payload)}],
-                    }).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    timeout=30)
+    #
+    # 档位协商（2026-12-15 修）：服务端是用 `mineru-api --tier flash` 起的，
+    # 能提供哪些档由启动参数决定，而健康检查不返回档位列表。客户端如果死按
+    # 默认 basic 发请求，会拿到 400 `Tier 'basic' is not available`，然后被上层
+    # 当成「MinerU 崩了」降级到 pypdf——扫描件直接 no_text_layer，看起来像
+    # 解析器坏了，其实是档位对不上。所以这里遇到档位类 400 就按 flash → basic
+    # 的顺序换档重试一次：宁可降画质，也不要整条链路失败。
+    created = None
+    tried: list[str] = []
+    for cand in _tier_candidates(use_tier):
+        tried.append(cand)
+        try:
+            created = _json(f"{url}/v1/tasks", method="POST",
+                            data=json.dumps({
+                                "tier": cand,
+                                "ocr_mode": "auto",
+                                "output_formats": ["default"],
+                                "files": [{"file_name": filename or "upload.pdf",
+                                           "bytes": len(payload)}],
+                            }).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                            timeout=30)
+            use_tier = cand
+            break
+        except MinerUError as e:
+            if "Tier" not in str(e) and "tier" not in str(e):
+                raise
+            continue
+    if created is None:
+        raise MinerUError(f"没有可用档位（尝试过 {tried}）")
     task_id = created.get("task_id")
     files = created.get("files") or []
     if not task_id or not files:

@@ -9,7 +9,7 @@ import { useEffect } from 'react';
 import type { BatchProgress, FileProgress, Kb } from '../types';
 
 const { Dragger } = Upload;
-const CLIENT_HASH_LIMIT = 64 * 1024 * 1024;   // 超过 64MB 不在浏览器整文件哈希（避免内存爆掉）
+const CLIENT_HASH_LIMIT = 16 * 1024 * 1024;   // 超过 16MB 不在浏览器整文件哈希：arrayBuffer 整文件读入内存，大文件交给服务端流式哈希
 const FILE_CONCURRENCY = 3;
 const CHUNK_CONCURRENCY = 4;
 
@@ -101,14 +101,22 @@ export default function UploadCenterPage() {
       progress: (done.size / data.total_chunks) * 20,
       message: '分片传输中',
     });
+    let uploaded = done.size;
+    let lastPaintAt = 0;
     await pool(pending, CHUNK_CONCURRENCY, async (idx) => {
       const blob = file.slice(idx * data.chunk_size, Math.min((idx + 1) * data.chunk_size, file.size));
       await uploadApi.putChunk(data.upload_id, idx, blob);
-      setLocal(file.name, {
-        done_units: done.size + pending.indexOf(idx) + 1,
-        progress: Math.min(19, ((done.size + pending.indexOf(idx) + 1) / data.total_chunks) * 20),
-        message: `分片 ${done.size + pending.indexOf(idx) + 1}/${data.total_chunks}`,
-      });
+      uploaded += 1;   // 计数器替代 pending.indexOf(idx)，避免分片多时 O(n²) 查找
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      // 进度刷新节流到 ~120ms 一次：4 并发分片不再每个完成都触发整页 setState。
+      if (now - lastPaintAt >= 120 || uploaded >= data.total_chunks) {
+        lastPaintAt = now;
+        setLocal(file.name, {
+          done_units: uploaded,
+          progress: Math.min(19, (uploaded / data.total_chunks) * 20),
+          message: `分片 ${uploaded}/${data.total_chunks}`,
+        });
+      }
     });
     setLocal(file.name, { status: 'queued', phase: 'ingesting', stage: 'queued',
       progress: 20, message: '分片已合并，等待异步解析' });

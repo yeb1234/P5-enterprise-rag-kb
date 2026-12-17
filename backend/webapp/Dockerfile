@@ -32,7 +32,9 @@ RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} \
       "neo4j>=6.3,<7" \
       "redis>=5.0" \
       "celery>=5.4,<5.6" \
-      "langfuse>=5.2,<6"
+      "langfuse>=5.2,<6" \
+      "langgraph>=1.2.0" \
+      "langgraph-checkpoint-postgres>=2.0.0"
 
 # 中立基础设施模块：webapp/ 与 cache/ 共用同一套 PG 连接与占位符翻译
 COPY backend/pgkit.py ./backend/pgkit.py
@@ -52,6 +54,9 @@ COPY agent/retriever/knowledge/ ./agent/retriever/knowledge/
 
 # 演示切片本体（含静态前端与 out/ 事实源）
 COPY backend/webapp/ ./backend/webapp/
+
+# AgentFlow（LangGraph 编排层，可选能力）：挂 /api/agentflow/*；缺依赖时 main.py 会自动跳过
+COPY agent/graphs/agentflow/ ./agent/graphs/agentflow/
 
 # 评测注册表：`/api/eval/objects` 的运行期只读事实源（见文件头说明）
 COPY evals/eval/config/ ./evals/eval/config/

@@ -166,5 +166,7 @@ class Chunk(UUIDPkMixin, TenantMixin, TimestampMixin, SoftDeleteMixin, Base):
     __table_args__ = (
         UniqueConstraint("document_id", "version_no", "seq", name="uq_chunk_seq"),
         Index("ix_chunks_fts", "search_vector", postgresql_using="gin"),
+        Index("ix_chunks_content_trgm", "content", postgresql_using="gin",
+              postgresql_ops={"content": "gin_trgm_ops"}),
         Index("ix_chunks_doc", "tenant_id", "document_id", "is_deleted"),
     )

@@ -54,32 +54,32 @@
    * href 里的 ?view= 靠 app.js 的深链生效，点回来就落在对应页而不是概览。 */
   var GROUPS = [
     ['工作台', [
-      { id: 'home', label: '工作台概览', href: '/?view=home', icon: 'home' },
-      { id: 'chat', label: '智能问答', href: '/?view=chat', icon: 'chat' },
-      { id: 'docs', label: '文档管理', href: '/?view=docs', icon: 'docs' },
-      { id: 'search', label: '检索调试', href: '/?view=search', icon: 'search', tag: 'DEV', soft: true }
+      { id: 'home', label: '工作台概览', href: '/?view=home', icon: 'home', min: 0 },
+      { id: 'chat', label: '智能问答', href: '/?view=chat', icon: 'chat', min: 0 },
+      { id: 'docs', label: '文档管理', href: '/?view=docs', icon: 'docs', min: 0 },
+      { id: 'search', label: '检索调试', href: '/?view=search', icon: 'search', tag: 'DEV', soft: true, min: 1 }
     ]],
     ['质量与治理', [
-      { id: 'tasks', label: '任务中心', href: '/?view=tasks', icon: 'tasks' },
-      { id: 'eval', label: '评测中心', href: '/?view=eval', icon: 'eval' },
-      { id: 'evaltest', label: '评估测试', href: '/?view=evaltest', icon: 'evaltest', tag: 'OBS', soft: true },
-      { id: 'parsing', label: '解析实验室', href: '/?view=parsing', icon: 'parsing', tag: 'NEW', soft: true },
-      { id: 'docai', label: '文档结构化', href: '/?view=docai', icon: 'docai', tag: 'NEW', soft: true },
-      { id: 'knowledge', label: '知识治理', href: '/?view=knowledge', icon: 'knowledge', tag: 'NEW', soft: true },
-      { id: 'admin', label: '管理后台', href: '/?view=admin', icon: 'admin', tag: 'ADMIN', admin: true },
-      { id: 'audit', label: '审计日志', href: '/?view=audit', icon: 'audit', tag: 'ADMIN', admin: true }
+      { id: 'tasks', label: '任务中心', href: '/?view=tasks', icon: 'tasks', min: 1 },
+      { id: 'eval', label: '评测中心', href: '/?view=eval', icon: 'eval', min: 1 },
+      { id: 'evaltest', label: '评估测试', href: '/?view=evaltest', icon: 'evaltest', tag: 'OBS', soft: true, min: 1 },
+      { id: 'parsing', label: '解析实验室', href: '/?view=parsing', icon: 'parsing', tag: 'NEW', soft: true, min: 1 },
+      { id: 'docai', label: '文档结构化', href: '/?view=docai', icon: 'docai', tag: 'NEW', soft: true, min: 1 },
+      { id: 'knowledge', label: '知识治理', href: '/?view=knowledge', icon: 'knowledge', tag: 'NEW', soft: true, min: 1 },
+      { id: 'admin', label: '管理后台', href: '/?view=admin', icon: 'admin', tag: 'ADMIN', min: 2 },
+      { id: 'audit', label: '审计日志', href: '/?view=audit', icon: 'audit', tag: 'ADMIN', min: 2 }
     ]],
     ['系统', [
-      { id: 'settings', label: '模型设置', href: '/?view=settings', icon: 'settings', tag: 'ADMIN', admin: true },
-      { id: 'system', label: '系统设置与边界', href: '/?view=system', icon: 'system' },
-      { id: 'runtime', label: '缓存与恢复', href: '/?view=runtime', icon: 'runtime', tag: 'NEW', soft: true },
-      { id: 'safety', label: '内容安全 / PII', href: '/?view=safety', icon: 'safety', tag: 'NEW', soft: true }
+      { id: 'settings', label: '模型设置', href: '/?view=settings', icon: 'settings', tag: 'ADMIN', min: 2 },
+      { id: 'system', label: '系统设置与边界', href: '/?view=system', icon: 'system', min: 1 },
+      { id: 'runtime', label: '缓存与恢复', href: '/?view=runtime', icon: 'runtime', tag: 'NEW', soft: true, min: 1 },
+      { id: 'safety', label: '内容安全 / PII', href: '/?view=safety', icon: 'safety', tag: 'NEW', soft: true, min: 1 }
     ]],
     ['知识资产', [
-      { id: 'kg', label: '本体 · 引用 · 实体图', href: '/kg.html', icon: 'kg', tag: 'NEW', soft: true },
-      { id: 'perm', label: '部门权限', href: '/perm.html', icon: 'perm', tag: 'NEW', soft: true },
-      { id: 'showcase', label: '解析工作台', href: '//HOST:12405', icon: 'showcase', tag: '12405', soft: true, ext: true },
-      { id: 'react', label: '新版控制台', href: '//HOST:12905', icon: 'react', tag: '12905', soft: true, ext: true }
+      { id: 'kg', label: '本体 · 引用 · 实体图', href: '/kg.html', icon: 'kg', tag: 'NEW', soft: true, min: 1 },
+      { id: 'perm', label: '部门权限', href: '/perm.html', icon: 'perm', tag: 'NEW', soft: true, min: 2 },
+      { id: 'showcase', label: '解析工作台', href: '//HOST:12405', icon: 'showcase', tag: '12405', soft: true, ext: true, min: 1 },
+      { id: 'react', label: '新版控制台', href: '//HOST:12905', icon: 'react', tag: '12905', soft: true, ext: true, min: 2 }
     ]]
   ];
 
@@ -88,20 +88,41 @@
       (ICON[key] || '') + '</svg>';
   }
 
-  function renderSidebar() {
+  /* 预览档位与主应用共用 localStorage.kb_view_as：admin / it / user。
+   * 子页面不做另一套状态，否则主站切了员工、点进知识资产又变回管理员。 */
+  function storedView() {
+    try {
+      var v = localStorage.getItem('kb_view_as');
+      return v === 'user' || v === 'it' ? v : 'admin';
+    } catch (_) { return 'admin'; }
+  }
+  function rankFromRole(role) {
+    return role === 'admin' ? 2 : (role === 'dept_admin' || role === 'it') ? 1 : 0;
+  }
+  function previewRank() { return rankFromRole(storedView()); }
+  function minForNav(id) {
+    var m = 0;
+    GROUPS.forEach(function (g) { g[1].forEach(function (it) { if (it.id === id) m = it.min || 0; }); });
+    return m;
+  }
+  function labelForView(v) { return v === 'it' ? 'IT 员工' : v === 'user' ? '普通员工' : '管理员'; }
+
+  function renderSidebar(rank) {
     var host = document.getElementById('kb-sidebar');
     if (!host) return;
     var hostName = location.hostname || '127.0.0.1';
+    var r = typeof rank === 'number' ? rank : previewRank();
     var nav = GROUPS.map(function (g) {
-      return '<div class="nav-group">' + g[0] + '</div>' + g[1].map(function (it) {
+      var items = g[1].filter(function (it) { return r >= (it.min || 0); });
+      if (!items.length) return '';
+      return '<div class="nav-group">' + g[0] + '</div>' + items.map(function (it) {
         var active = it.id === NAV ? ' active' : '';
         var tagHtml = it.tag ? '<span class="nav-tag' + (it.soft ? ' soft' : '') + '">' + it.tag + '</span>' : '';
         var open = it.ext ? ' target="_blank" rel="noopener"' : '';
-        var hide = it.admin ? ' hidden' : '';
         var href = it.href.replace('//HOST', '//' + hostName);
-        return '<a class="nav-item' + active + hide + '" href="' + href + '"' + open +
-          ' data-nav="' + it.id + '"' + (it.admin ? ' data-admin="1"' : '') +
-          ' title="' + href + '">' + svg(it.icon) + '<span>' + it.label + '</span>' + tagHtml + '</a>';
+        return '<a class="nav-item' + active + '" href="' + href + '"' + open +
+          ' data-nav="' + it.id + '" data-min="' + (it.min || 0) +
+          '" title="' + href + '">' + svg(it.icon) + '<span>' + it.label + '</span>' + tagHtml + '</a>';
       }).join('');
     }).join('');
     host.className = 'sidebar';
@@ -145,6 +166,14 @@
         '<span class="sep"></span>' +
         '<button class="mode-btn" type="button" id="kb-mode" onclick="KBShell.toggleMode()"></button>' +
       '</div>' +
+      '<label class="viewas-wrap hidden" id="kb-viewas-wrap" title="切换视角预览：只改界面，不改服务端权限">' +
+        '<span class="viewas-label">视角</span>' +
+        '<select class="select viewas-select" id="kb-viewas" aria-label="视角预览" onchange="KBShell.setViewAs(this.value)">' +
+          '<option value="admin">管理员</option>' +
+          '<option value="it">IT 员工</option>' +
+          '<option value="user">普通员工</option>' +
+        '</select>' +
+      '</label>' +
       '<div class="tb-user" id="kb-user" hidden></div>';
 
     var sw = document.getElementById('kb-swatches');
@@ -181,20 +210,29 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (u) {
         if (!u) return;
-        /* admin 专属项默认隐藏，确认角色后再放出来（与主应用 nav-admin 一致） */
-        var isAdmin = u.role === 'admin';
-        document.querySelectorAll('.nav-item[data-admin="1"]').forEach(function (a) {
-          a.classList.toggle('hidden', !isAdmin);
-        });
-        if (isAdmin) revealActive();
+        /* 真管理员才给预览开关；其他人按真实角色（dept_admin 视作 IT 档）。
+         * 预览只改界面，所以这里用「界面档位」重绘侧栏，而不是改接口权限。 */
+        var canPreview = u.role === 'admin';
+        var view = canPreview ? storedView() : (u.role === 'dept_admin' ? 'it' : 'user');
+        var rank = rankFromRole(view);
+        renderSidebar(rank);
+        if (minForNav(NAV) > rank) { location.href = '/?view=home'; return; }
+        var wrap = document.getElementById('kb-viewas-wrap');
+        var sel = document.getElementById('kb-viewas');
+        if (wrap && sel) {
+          wrap.classList.toggle('hidden', !canPreview);
+          wrap.classList.toggle('is-preview', canPreview && view !== 'admin');
+          sel.value = view;
+        }
         var el = document.getElementById('kb-user');
         if (!el) return;
-        var admin = isAdmin;
+        var admin = view === 'admin';
         el.hidden = false;
         el.innerHTML = '<span class="avatar' + (admin ? ' admin' : '') + '">' +
           (u.username || '?').slice(0, 1).toUpperCase() + '</span>' +
           '<span class="name">' + u.username + '</span>' +
-          (admin ? '<span class="role-pill">ADMIN</span>' : '');
+          (admin ? '<span class="role-pill">ADMIN</span>'
+                 : '<span class="role-pill">' + (view === 'it' ? 'IT · 预览' : '员工 · 预览') + '</span>');
         el.title = (u.display_name || u.username) + ' · ' + u.role;
       })
       .catch(function () { /* 离线或未登录：不显示即可，页面自己会弹登录提示 */ });
@@ -220,8 +258,20 @@
     setTheme: function (k) { if (window.KBTheme) KBTheme.setTheme(k); },
     toggleMode: function () { if (window.KBTheme) KBTheme.toggleMode(); },
     isDark: function () { return !!(window.KBTheme && KBTheme.getMode() === 'dark'); },
+    setViewAs: function (v) {
+      var next = v === 'it' || v === 'user' ? v : 'admin';
+      try { localStorage.setItem('kb_view_as', next); } catch (_) {}
+      /* 子页面是静态外壳，没有主应用那套局部重绘；直接 reload 最稳，
+       * 保证侧栏、顶栏徽标、返回地址都按新档位重新算一遍。 */
+      location.reload();
+    },
     nav: NAV
   };
+
+  /* 主站另一个标签页切了视角，这里跟着重载，避免同一账号两个页面档位不一致 */
+  window.addEventListener('storage', function (e) {
+    if (e.key === 'kb_view_as') location.reload();
+  });
 
   renderSidebar();
   renderTopbar();

@@ -252,7 +252,11 @@ class PgConn:
 
     def executemany(self, sql: str, seq: Iterable[Sequence[Any]]) -> PgCursor:
         rows = [tuple(p) for p in seq]
-        return PgCursor(self._raw.executemany(_translate(sql, bool(rows)), rows))
+        # psycopg3 的 executemany 在 Cursor 上（Connection 只有 execute）；
+        # 先开游标批量执行再包成统一返回行类型的 PgCursor。
+        cur = self._raw.cursor()
+        cur.executemany(_translate(sql, bool(rows)), rows)
+        return PgCursor(cur)
 
     def executescript(self, script: str) -> None:
         """按语句切分执行（DDL 脚本用）。仅供 init 使用，不支持占位符。"""

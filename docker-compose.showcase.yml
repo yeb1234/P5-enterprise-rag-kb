@@ -166,7 +166,13 @@ services:
       # 解析链路本身不调 LLM，但 rag 模块 import 时会读 provider 配置；
       # 给 offline 避免 worker 启动阶段去探测网关、拖慢 ready。
       WEBAPP_LLM_PROVIDER: offline
-      WEBAPP_EMBEDDING_PROVIDER: offline
+      # 入库阶段要预计算 chunk_embeddings（否则首问在线补算整篇文档，批量上传后首字分钟级）。
+      # 真实配置以 DB app_settings 为准，这里补齐默认值与 key，保证 worker 能外呼 embedding。
+      WEBAPP_EMBEDDING_PROVIDER: ${WEBAPP_EMBEDDING_PROVIDER:-external}
+      EXTERNAL_EMBED_BASE_URL: ${EXTERNAL_EMBED_BASE_URL:-https://api.siliconflow.cn/v1}
+      EXTERNAL_EMBED_MODEL: ${EXTERNAL_EMBED_MODEL:-BAAI/bge-m3}
+      WEBAPP_EMBEDDING_API_KEY: ${WEBAPP_EMBEDDING_API_KEY:-}
+      RERANK_API_KEY: ${RERANK_API_KEY:-}
       WEBAPP_RERANK_PROVIDER: "off"
       # worker 也必须上报：rag.analyze_document 在 worker 里执行，关掉就会让
       # 「上传 → 解析」断成两条互不相干的 trace（docs.upload 有，analyze 没有）。

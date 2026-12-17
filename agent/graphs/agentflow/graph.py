@@ -20,8 +20,8 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from agentflow.nodes import (Deps, make_answer, make_degraded_answer, make_grade,
-                             make_guard, make_plan, make_prepare_review,
+from agentflow.nodes import (Deps, current_tracer, make_answer, make_degraded_answer,
+                             make_grade, make_guard, make_plan, make_prepare_review,
                              make_retrieve, make_rewrite)
 from agentflow.state import FdeState, step
 
@@ -46,7 +46,7 @@ def make_human_review(deps: Deps):
             "degraded": bool(state.get("degraded")),
             "citations": state.get("citations") or [],
         }
-        with deps.tracer.span("human_review", wait=True):
+        with current_tracer(deps).span("human_review", wait=True):
             decision = interrupt(payload)
 
         # interrupt 的返回值是 resume 传进来的任意结构，必须容错解析：
@@ -83,7 +83,7 @@ def make_finalize(deps: Deps):
             out["status"] = state["status"]
         else:
             out["status"] = "done"
-        with deps.tracer.span("finalize", status=out["status"]):
+        with current_tracer(deps).span("finalize", status=out["status"]):
             return out
 
     return finalize

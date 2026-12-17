@@ -272,6 +272,15 @@ html.kb-boot *, html.kb-boot *::before, html.kb-boot *::after { transition:none 
 .mode-btn:hover { border-color:var(--primary); color:var(--primary); }
 .mode-btn svg { width:15px; height:15px; }
 
+/* ---------- 视角预览（管理员 / IT 员工 / 普通员工） ---------- */
+.viewas-wrap { display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; }
+.viewas-label { font-size:var(--fs-xs); color:var(--muted); font-weight:600; white-space:nowrap; }
+.viewas-select { width:auto; min-width:92px; padding:5px 8px; font-size:var(--fs-sm); border-radius:7px; }
+.viewas-wrap.is-preview .viewas-select { border-color:var(--warn-border); background:var(--warn-soft); color:var(--warn-ink); }
+#viewas-banner .banner { justify-content:flex-start; }
+#viewas-banner .banner-text { flex:1; min-width:0; }
+#viewas-banner .banner .btn { margin-left:auto; flex:0 0 auto; }
+
 /* ---------- 繁忙 / 断线横幅 ---------- */
 .banner {
   display:flex; align-items:center; gap:var(--sp-3); padding:10px 24px;
@@ -604,6 +613,8 @@ tbody tr:hover { background:var(--surface-2); }
   display:grid; grid-template-columns:minmax(0,1.85fr) minmax(250px,.85fr);
   gap:14px; margin-bottom:12px;
 }
+/* 普通员工只看知识库健康度，没有评测卡，避免右侧留一块空白 */
+.home-hero.single { grid-template-columns:1fr; }
 .kpi-eyebrow {
   font-size:10px; line-height:1; font-weight:800; letter-spacing:.14em;
   text-transform:uppercase; color:var(--muted);
@@ -686,18 +697,62 @@ tbody tr:hover { background:var(--surface-2); }
 .quality-rate b { font-size:44px; font-weight:800; letter-spacing:-2.5px; font-variant-numeric:tabular-nums; }
 .quality-rate span { margin-left:2px; font-size:17px; font-weight:700; color:rgba(255,255,255,.65); }
 .quality-label { margin-top:4px; font-size:11.5px; font-weight:600; color:rgba(255,255,255,.62); }
-.quality-bar { width:100%; height:5px; margin:17px 0 8px; border-radius:99px; background:rgba(255,255,255,.13); overflow:hidden; }
-.quality-bar > i { display:block; height:100%; border-radius:99px; background:var(--accent-d); transition:width .45s; }
+.quality-bar { width:100%; height:6px; margin:17px 0 8px; border-radius:99px; background:rgba(255,255,255,.13); overflow:hidden; }
+.quality-bar > i { display:block; height:100%; border-radius:99px; background:var(--accent-d); box-shadow:0 0 12px rgba(var(--accent-rgb),.55); transition:width .45s; }
 .quality-meta {
   width:100%; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;
   font-size:10px; color:rgba(255,255,255,.52); font-variant-numeric:tabular-nums;
 }
+.quality-badcase {
+  width:100%; margin-top:12px; padding:10px 12px;
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  border-radius:10px; border:1px solid rgba(255,255,255,.10);
+  background:rgba(255,255,255,.065);
+}
+.quality-badcase-copy { min-width:0; }
+.quality-badcase-copy > div { display:flex; align-items:baseline; gap:5px; margin-top:4px; }
+.quality-badcase-copy b { font-size:24px; font-weight:800; line-height:1; letter-spacing:-.5px; font-variant-numeric:tabular-nums; }
+.quality-badcase-copy em { font-style:normal; font-size:10px; color:rgba(255,255,255,.58); white-space:nowrap; }
+.quality-badcase-link {
+  flex:0 0 auto; padding:0; border:0; background:none; cursor:pointer;
+  color:rgba(255,255,255,.82); font-size:10.5px; font-weight:700; white-space:nowrap;
+}
+.quality-badcase-link span { display:inline-block; transition:transform var(--tr-fast); }
+.quality-badcase-link:hover { color:#fff; }
+.quality-badcase-link:hover span { transform:translateX(3px); }
 .quality-link {
   margin-top:auto; padding:16px 0 0; border:0; background:none; color:#fff;
   display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700;
 }
 .quality-link span { transition:transform var(--tr-fast); }
 .quality-link:hover span { transform:translateX(3px); }
+.quality-head {
+  width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px;
+}
+.quality-state {
+  font:9px var(--mono); letter-spacing:.06em; color:#9bd2c1;
+  padding:4px 7px; border:1px solid rgba(155,210,193,.24); border-radius:999px;
+  background:rgba(155,210,193,.07); white-space:nowrap;
+}
+.quality-main {
+  width:100%; display:flex; flex-wrap:wrap; align-items:flex-end;
+  gap:16px 28px; margin-top:12px;
+}
+.quality-score { flex:0 0 auto; min-width:140px; }
+.quality-main .quality-rate { margin-top:0; }
+.quality-main .quality-rate b { font-size:56px; }
+.quality-caption {
+  max-width:330px; margin:8px 0 0; font-size:10.5px; line-height:1.6;
+  color:rgba(255,255,255,.52);
+}
+.quality-progress { flex:1 1 210px; min-width:190px; max-width:520px; padding-bottom:2px; }
+.quality-progress .quality-meta { align-items:baseline; }
+.quality-progress .quality-meta b { color:#fff; font-size:11px; font-weight:700; }
+.quality-actions {
+  width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px;
+  margin-top:auto; padding-top:16px; border-top:1px solid rgba(255,255,255,.10);
+}
+.quality-actions .quality-link { margin-top:0; padding:0; }
 
 .attention-card {
   display:flex; align-items:center; gap:18px; flex-wrap:wrap;

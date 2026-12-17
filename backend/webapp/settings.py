@@ -75,7 +75,8 @@ DEFAULTS: dict[str, str] = {
 ALLOWED = set(DEFAULTS)
 ENUMS: dict[str, set[str]] = {
     "llm_provider": {"offline", "deepseek", "local"},
-    "retrieval_profile": {"auto", "cloud-flash", "local-a3b", "local-generic", "offline"},
+    "retrieval_profile": {"auto", "cloud-flash", "local-a3b", "local-a3b-strata",
+                          "local-generic", "offline"},
     "embedding_provider": {"offline", "local", "external"},
     "rerank_provider": {"off", "llm", "external"},
     "llm_thinking": {"disabled", "enabled"},
@@ -119,7 +120,7 @@ META: dict[str, dict] = {
     "local_llm_model": {"group": "模型", "type": "text",
                         "desc": "内网 LLM 模型名，默认 unsloth/qwen4-35b-a3b（与 LM Studio 的 Loaded Models 一致）"},
     "retrieval_profile": {"group": "模型", "type": "enum",
-                          "desc": "检索策略档案：auto 按当前 LLM 自动选（推荐）；也可强制 cloud-flash / local-a3b / local-generic / offline"},
+                          "desc": "检索策略档案：auto 按当前 LLM 自动选（推荐）；也可强制 cloud-flash / local-a3b / local-a3b-strata / local-generic / offline"},
     "llm_thinking": {"group": "模型", "type": "enum",
                      "desc": "推理强度：disabled 关闭思考（默认，检索问答要低延迟）/ enabled 打开"},
     # ---- 嵌入 ----
@@ -243,6 +244,26 @@ RETRIEVAL_PROFILES: dict[str, dict] = {
         "reasoning_effort": "none",
         "why": "激活 3B、实测 6–9 tok/s：候选 3 条、上下文 1.8k 字符（单项 800，覆盖 700+ 字的分块）、回答封顶 300 token；温度 0 求稳",
     },
+    "local-a3b-strata": {
+        # 同一个模型，换 Strata 桌面端引擎（OpenAI 兼容 /v1，q4_lite + int8 KV）。
+        # 2026-12-15 实测：解码 15–30 tok/s（LM Studio 约 8.6），但 prefill 慢，
+        # 首字时间几乎完全由「送进去多少字符」决定；所以数值与 local-a3b 一致，
+        # 只把版本号绑到引擎上，让问答 meta 能区分「这套数是在哪个引擎上验过的」。
+        "id": "local-a3b-strata",
+        "label": "Qwen4-35B-A3B · Strata 桌面端",
+        "params_version": "rp-local-a3b-strata@2026.12.15",
+        "top_k": 3, "rerank_depth": 12,
+        "ctx_total_chars": 1800, "ctx_item_chars": 800,
+        "max_tokens": 300, "temperature": 0.0, "rewrite": "off", "graph_hops": 1,
+        "prompt_key": "qa.answer.system.compact",
+        # Strata 同样认 reasoning_effort=none（实测 reasoning_tokens=0）；
+        # 不传的话思考会把 300 的预算吃光、正文为空。
+        "reasoning_effort": "none",
+        "why": "Strata 引擎解码快、prefill 慢：维持 3 条候选 / 1800·800 字符 / 300 token；"
+               "2026-12-15 网格与 2026-12-17 RX 7800 XT 六档复测均无一提质："
+               "1200·600 丢激光参数题（q09），top_k=4 质量不变但首字约 +26%、prompt +35%，"
+               "400 token 无收益（completion 峰值 150）",
+    },
     "local-generic": {
         "id": "local-generic",
         "label": "其它本地模型",
@@ -281,6 +302,10 @@ def profile_key(cfg: dict | None = None) -> str:
         return "cloud-flash"
     if kind == "local":
         model = (cfg.get("local_llm_model") or "").lower()
+        # Strata 桌面端加载的是 compact 权重：同一模型、另一套引擎，
+        # 用独立档案把「这套参数在哪个引擎上验过」记进版本号。
+        if "compact" in model or "strata" in model:
+            return "local-a3b-strata"
         # A3B 是本项目唯一为「本地」调过参的模型；其它本地模型走保守档，不硬套。
         return "local-a3b" if ("qwen4" in model or "a3b" in model) else "local-generic"
     return "offline"

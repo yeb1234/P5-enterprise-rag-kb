@@ -4,6 +4,11 @@
 - 主链路（/api/chat）保持原样，出问题不影响问答；
 - 本路由的依赖（LangGraph、checkpointer）是可选的，缺了不该拖垮主服务。
 
+并发模型（性能修复）：
+- 专用固定大小线程池执行图，不占用 FastAPI/AnyIO 默认线程池；
+- 每个工作线程持有独立 Runner（独立 checkpointer 连接），避免单条 PostgresSaver
+  连接被并发请求踩坏；PG checkpointer 通过数据库共享 thread 状态，可跨线程 resume；
+- memory checkpointer 退化为进程内单例 + Runner 内锁，保证同一份内存状态可 resume。
 端点：
 - POST /api/agentflow/ask      启动一次流程（可能返回 interrupted）
 - POST /api/agentflow/resume   人工审批后恢复
@@ -12,6 +17,12 @@
 - GET  /api/agentflow/graph    导出 Mermaid 图
 """
 from __future__ import annotations
+
+import asyncio
+import functools
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -22,15 +33,41 @@ from agentflow.tracing import recent
 
 router = APIRouter(prefix="/api/agentflow", tags=["agentflow"])
 
-_RUNNER: Runner | None = None
+_LOCAL = threading.local()
+_SHARED_MEM_RUNNER: Runner | None = None
+_SHARED_MEM_LOCK = threading.Lock()
+
+
+def _max_workers() -> int:
+    try:
+        return max(1, int(os.environ.get("AGENTFLOW_MAX_WORKERS") or 4))
+    except ValueError:
+        return 4
+
+
+_EXECUTOR = ThreadPoolExecutor(max_workers=_max_workers(),
+                               thread_name_prefix="agentflow")
 
 
 def get_runner() -> Runner:
-    """进程级单例：checkpointer 复用，避免每次请求重建连接。"""
-    global _RUNNER
-    if _RUNNER is None:
-        _RUNNER = Runner()
-    return _RUNNER
+    """每线程一个 Runner（独立 checkpointer 连接）；memory 模式共享同一实例。"""
+    mode = (os.environ.get("AGENTFLOW_CHECKPOINTER") or "auto").lower()
+    if mode in {"memory", "none"}:
+        global _SHARED_MEM_RUNNER
+        with _SHARED_MEM_LOCK:
+            if _SHARED_MEM_RUNNER is None:
+                _SHARED_MEM_RUNNER = Runner()
+            return _SHARED_MEM_RUNNER
+    runner = getattr(_LOCAL, "runner", None)
+    if runner is None:
+        runner = Runner()
+        _LOCAL.runner = runner
+    return runner
+
+
+async def _in_agent_thread(fn, *args, **kwargs):
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_EXECUTOR, functools.partial(fn, *args, **kwargs))
 
 
 class AskIn(BaseModel):
@@ -46,7 +83,7 @@ class ResumeIn(BaseModel):
     note: str = ""
 
 
-def _payload(r) -> dict:
+def _payload(r, checkpointer: str = "") -> dict:
     return {
         "thread_id": r.thread_id,
         "status": r.status,
@@ -58,34 +95,47 @@ def _payload(r) -> dict:
         "steps": r.state.get("steps") or [],
         "grade_reason": r.state.get("grade_reason"),
         "retrieval_meta": r.state.get("retrieval_meta"),
-        "checkpointer": get_runner().checkpointer_desc,
+        "checkpointer": checkpointer or get_runner().checkpointer_desc,
     }
 
 
+def _ask_job(question: str, actor: str, role: str, thread_id: str | None):
+    runner = get_runner()
+    r = runner.ask(question, actor=actor, role=role, thread_id=thread_id)
+    return r, runner.checkpointer_desc
+
+
+def _resume_job(thread_id: str, decision: str, note: str):
+    runner = get_runner()
+    r = runner.resume(thread_id, decision=decision, note=note)
+    return r, runner.checkpointer_desc
+
+
 @router.post("/ask")
-def agentflow_ask(body: AskIn) -> dict:
+async def agentflow_ask(body: AskIn) -> dict:
     try:
-        r = get_runner().ask(body.question, actor=body.actor, role=body.role,
-                             thread_id=body.thread_id)
+        r, cp_desc = await _in_agent_thread(
+            _ask_job, body.question, body.actor, body.role, body.thread_id)
     except Exception as exc:      # noqa: BLE001 - 图本身崩了要如实报，不伪装成功
         raise HTTPException(status_code=500,
                             detail=f"agentflow_failed: {type(exc).__name__}: {exc}") from exc
-    return _payload(r)
+    return _payload(r, cp_desc)
 
 
 @router.post("/resume")
-def agentflow_resume(body: ResumeIn) -> dict:
+async def agentflow_resume(body: ResumeIn) -> dict:
     try:
-        r = get_runner().resume(body.thread_id, decision=body.decision, note=body.note)
+        r, cp_desc = await _in_agent_thread(
+            _resume_job, body.thread_id, body.decision, body.note)
     except Exception as exc:      # noqa: BLE001
         raise HTTPException(status_code=500,
                             detail=f"resume_failed: {type(exc).__name__}: {exc}") from exc
-    return _payload(r)
+    return _payload(r, cp_desc)
 
 
 @router.get("/state")
-def agentflow_state(thread_id: str) -> dict:
-    return get_runner().snapshot(thread_id)
+async def agentflow_state(thread_id: str) -> dict:
+    return await _in_agent_thread(lambda: get_runner().snapshot(thread_id))
 
 
 @router.get("/traces")

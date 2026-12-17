@@ -79,8 +79,12 @@ class VectorStore(ABC):
 
     @abstractmethod
     def upsert(self, rows: list[tuple[str, list[float]]], *, model: str,
-               now: str) -> int:
-        """写入/更新向量。`rows` 是 [(chunk_id, vec)]。返回实际写入条数。"""
+               now: str, conn: Any = None) -> int:
+        """写入/更新向量。`rows` 是 [(chunk_id, vec)]。返回实际写入条数。
+
+        `conn` 可选：入库链路要把「写 chunks + 写向量 + 置 ready」放进同一个事务，
+        传连接时复用调用方事务（不 commit / 不 close）；不传则自行借还连接。
+        """
 
     @abstractmethod
     def delete(self, *, chunk_ids: list[str] | None = None,
@@ -141,25 +145,35 @@ class PgVectorStore(VectorStore):
         return {r["chunk_id"]: float(r["score"] or 0.0) for r in rows}
 
     def upsert(self, rows: list[tuple[str, list[float]]], *, model: str,
-               now: str) -> int:
+               now: str, conn: Any = None) -> int:
         if not rows:
             return 0
-        conn = db.get_conn()
+        own_conn = conn is None
+        if own_conn:
+            conn = db.get_conn()
         try:
-            for cid, vec in rows:
-                # 双写：vec（历史文本形态，回滚与对拍用）+ embedding（binary，检索用）。
-                # `?::vector` 直接吃 JSON 数组文本；同一个参数传两遍是刻意的，
-                # 比先 INSERT 再 UPDATE 少一次往返。
-                conn.execute(
-                    "INSERT INTO chunk_embeddings(chunk_id, model, dim, vec, embedding, updated_at) "
-                    "VALUES (?,?,?,?,?::vector,?) "
-                    "ON CONFLICT(chunk_id, model) DO UPDATE SET dim=excluded.dim, vec=excluded.vec, "
-                    "embedding=excluded.embedding, updated_at=excluded.updated_at",
-                    (cid, model, len(vec), json.dumps(vec), json.dumps(vec), now),
-                )
-            conn.commit()
+            # 双写：vec（历史文本形态，回滚与对拍用）+ embedding（binary，检索用）。
+            # `?::vector` 直接吃 JSON 数组文本；executemany 把 N 次往返压成一次批量。
+            conn.executemany(
+                "INSERT INTO chunk_embeddings(chunk_id, model, dim, vec, embedding, updated_at) "
+                "VALUES (?,?,?,?,?::vector,?) "
+                "ON CONFLICT(chunk_id, model) DO UPDATE SET dim=excluded.dim, vec=excluded.vec, "
+                "embedding=excluded.embedding, updated_at=excluded.updated_at",
+                [(cid, model, len(vec), json.dumps(vec), json.dumps(vec), now)
+                 for cid, vec in rows],
+            )
+            if own_conn:
+                conn.commit()
+        except Exception:
+            if own_conn:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            raise
         finally:
-            conn.close()
+            if own_conn:
+                conn.close()
         return len(rows)
 
     def delete(self, *, chunk_ids: list[str] | None = None,
@@ -286,7 +300,7 @@ class MilvusVectorStore(VectorStore):
         )
 
     def upsert(self, rows: list[tuple[str, list[float]]], *, model: str,
-               now: str) -> int:
+               now: str, conn: Any = None) -> int:
         raise MilvusUnavailable(
             "Milvus 后端为预留位，尚未接入；写路径仍走 pgvector"
         )
@@ -331,8 +345,8 @@ class PythonVectorStore(VectorStore):
         )
 
     def upsert(self, rows: list[tuple[str, list[float]]], *, model: str,
-               now: str) -> int:
-        return self._delegate().upsert(rows, model=model, now=now)
+               now: str, conn: Any = None) -> int:
+        return self._delegate().upsert(rows, model=model, now=now, conn=conn)
 
     def delete(self, *, chunk_ids: list[str] | None = None,
                doc_id: str | None = None) -> int:

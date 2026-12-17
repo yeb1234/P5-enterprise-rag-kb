@@ -25,6 +25,16 @@ from urllib.parse import urlparse
 
 from webapp import settings
 from webapp.envfile import load_env
+from webapp.upstream_rate_limit import (
+    RETRYABLE_STATUS,
+    classify_rate_limit_reason,
+    compute_backoff,
+    estimate_tokens,
+    get_shared_limiter,
+    get_upstream_config,
+    is_loopback_url,
+    parse_retry_after,
+)
 
 load_env()
 
@@ -46,40 +56,115 @@ def _conn_for(url: str, timeout: int):
     return http.client.HTTPConnection(parsed.netloc, timeout=timeout), parsed
 
 
-def _post_json(url: str, payload: dict, api_key: str = "", timeout: int = 60) -> tuple[int, dict | str]:
-    """非流式 POST，返回 (status, dict|str)。用于 embedding / rerank / models / 测试。"""
+_HTTP_POOL_LOCAL = threading.local()
+
+
+def _pool_key(url: str, timeout: int) -> tuple[str, str, int]:
+    parsed = urlparse(url)
+    return (parsed.scheme, parsed.netloc, int(timeout))
+
+
+def _borrow_conn(url: str, timeout: int):
+    """按 (scheme, host, timeout) 复用线程内 HTTP 长连接，省掉每次请求的 TCP/TLS 握手。"""
+    cache = getattr(_HTTP_POOL_LOCAL, "conns", None)
+    if cache is None:
+        cache = {}
+        _HTTP_POOL_LOCAL.conns = cache
+    key = _pool_key(url, timeout)
+    conn = cache.get(key)
+    if conn is not None:
+        return conn, urlparse(url), key, True
     conn, parsed = _conn_for(url, timeout)
+    cache[key] = conn
+    return conn, parsed, key, False
+
+
+def _drop_conn(key: tuple[str, str, int]) -> None:
+    cache = getattr(_HTTP_POOL_LOCAL, "conns", None)
+    conn = cache.pop(key, None) if cache else None
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _post_json_ex(
+    url: str, payload: dict, api_key: str = "", timeout: int = 60
+) -> tuple[int, dict | str, dict]:
+    """非流式 POST，返回 (status, dict|str, 响应头小写字典)。
+
+    响应头要带回来给 embedding / rerank 的重试逻辑解析 Retry-After；
+    保留 `_post_json` 原签名不破坏既有调用方与测试 monkeypatch。
+    线程内复用 HTTP 长连接：服务端要求短连接（Connection: close）时立即丢弃；
+    复用的旧连接在发送阶段断开会自动换新连接重试一次，不把陈旧连接错误抛给上层。
+    """
+    body = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    try:
-        conn.request("POST", parsed.path + ("?" + parsed.query if parsed.query else ""),
-                     body=json.dumps(payload).encode("utf-8"), headers=headers)
-        resp = conn.getresponse()
-        raw = resp.read().decode("utf-8", "replace")
+    for attempt in range(2):
+        conn, parsed, key, reused = _borrow_conn(url, timeout)
         try:
-            return resp.status, json.loads(raw)
-        except Exception:
-            return resp.status, raw
-    finally:
-        conn.close()
+            conn.request("POST", parsed.path + ("?" + parsed.query if parsed.query else ""),
+                         body=body, headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8", "replace")
+            resp_headers: dict = {}
+            try:
+                for hkey, value in resp.getheaders():
+                    resp_headers[str(hkey).lower()] = value
+            except Exception:
+                pass
+            if getattr(resp, "will_close", False) or str(
+                    resp_headers.get("connection", "")).lower() == "close":
+                _drop_conn(key)
+            try:
+                data: dict | str = json.loads(raw)
+            except Exception:
+                data = raw
+            return resp.status, data, resp_headers
+        except (http.client.HTTPException, OSError, TimeoutError):
+            _drop_conn(key)
+            if reused and attempt == 0:
+                continue
+            raise
+
+
+def _post_json(url: str, payload: dict, api_key: str = "", timeout: int = 60) -> tuple[int, dict | str]:
+    """非流式 POST，返回 (status, dict|str)。用于 LLM complete / models / 测试。"""
+    status, data, _ = _post_json_ex(url, payload, api_key, timeout)
+    return status, data
+
+
+def _body_text(data) -> str:
+    """把上游响应体统一成文本，供 429 分类 / Retry-After 解析 / 日志截断。"""
+    if isinstance(data, (dict, list)):
+        return json.dumps(data, ensure_ascii=False)
+    return str(data or "")
 
 
 def _get_json(url: str, api_key: str = "", timeout: int = 10) -> tuple[int, dict | str]:
-    conn, parsed = _conn_for(url, timeout)
     headers = {}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    try:
-        conn.request("GET", parsed.path + ("?" + parsed.query if parsed.query else ""), headers=headers)
-        resp = conn.getresponse()
-        raw = resp.read().decode("utf-8", "replace")
+    for attempt in range(2):
+        conn, parsed, key, reused = _borrow_conn(url, timeout)
         try:
-            return resp.status, json.loads(raw)
-        except Exception:
-            return resp.status, raw
-    finally:
-        conn.close()
+            conn.request("GET", parsed.path + ("?" + parsed.query if parsed.query else ""), headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8", "replace")
+            if getattr(resp, "will_close", False):
+                _drop_conn(key)
+            try:
+                return resp.status, json.loads(raw)
+            except Exception:
+                return resp.status, raw
+        except (http.client.HTTPException, OSError, TimeoutError):
+            _drop_conn(key)
+            if reused and attempt == 0:
+                continue
+            raise
 
 
 # --------------------------------------------------------------------------
@@ -282,6 +367,22 @@ _THINK_OPEN = ("<mm:think>", " thinking")
 _THINK_CLOSE = ("</mm:think>", "</think>")
 
 
+# SSE 原文留痕（仅排障用）：WEBAPP_SSE_DEBUG=1 时把上游每一行原文与解析失败的帧
+# 写进 /tmp/sse_debug.log。流式答案只吐半句时，只有拿到帧才能分清是上游流不全、
+# 还是我们解析时丢了帧。默认关闭：里面有用户问题与答案原文。
+_SSE_DEBUG = os.getenv("WEBAPP_SSE_DEBUG") == "1"
+_SSE_LOCK = threading.Lock()
+
+
+def _sse_debug(text: str) -> None:
+    try:
+        with _SSE_LOCK:
+            with open("/tmp/sse_debug.log", "a", encoding="utf-8") as f:
+                f.write(f"{time.time():.3f} {text}\n")
+    except Exception:
+        pass
+
+
 def _find_any(text: str, tags: tuple[str, ...]) -> tuple[int, str]:
     """返回最早出现的标记位置与标记本身；都不在则 (-1, "")。"""
     best, hit = -1, ""
@@ -365,7 +466,8 @@ class OpenAILikeLLMProvider(LLMProvider):
                  thinking_disabled: bool = True, send_thinking: bool = True,
                  ctx_total_chars: int | None = None, ctx_item_chars: int | None = None,
                  max_tokens: int | None = None, prompt_key: str = "qa.answer.system",
-                 reasoning_effort: str | None = None, temperature: float = 0.3):
+                 reasoning_effort: str | None = None, temperature: float = 0.3,
+                 context_token_limit: int | None = None):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key or ""
         self.model = model
@@ -387,6 +489,11 @@ class OpenAILikeLLMProvider(LLMProvider):
         # LM Studio 认 reasoning_effort="none"，实测 reasoning 归零、正文正常。
         self.reasoning_effort = reasoning_effort
         self.temperature = temperature
+        # 本地模型上下文硬上限（如 128K=131072）：平时靠档案的字符预算分段传，
+        # 这里再加一道 token 级保险，防止超长问题/异常文档把单次请求撑爆窗口。
+        self.context_token_limit = (
+            int(context_token_limit) if context_token_limit and context_token_limit > 0 else None
+        )
 
     def _extras(self) -> dict:
         # 构造时已定档，不在这里重读全局配置（便于单测锁定，也避免流中途配置变化）
@@ -486,7 +593,58 @@ class OpenAILikeLLMProvider(LLMProvider):
         else:
             user = (hist_block + "【参考内容】\n（当前知识库无可用参考内容）"
                     + "\n\n【用户问题】\n" + question)
-        return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        if self.context_token_limit:
+            messages = self._guard_context_limit(messages, fit_meta)
+        return messages
+
+    def _guard_context_limit(self, messages: list[dict], fit_meta: dict | None = None) -> list[dict]:
+        """本地 LLM 上下文保险丝：超过 context_token_limit 时只裁参考块，保 system 与问题。
+
+        正常路径下本地档案 ctx=1800/800 字符，离 128K 窗口差两个数量级，不会触发；
+        这里防的是异常调用（把整篇文档塞进 question、history 或绕过 fit_context）。
+        """
+        limit = self.context_token_limit
+        if not limit:
+            return messages
+        from webapp.upstream_rate_limit import estimate_tokens
+
+        reserve = int(self.max_tokens or 0) + 256
+        budget = max(512, limit - reserve)
+        total = estimate_tokens([m.get("content", "") for m in messages])
+        if total <= budget:
+            return messages
+
+        sys_msg = messages[0]
+        user = messages[1]["content"] if len(messages) > 1 else ""
+        marker = "\n\n【用户问题】\n"
+        if marker in user:
+            head, question = user.split(marker, 1)
+            while head:
+                candidate = sys_msg["content"] + "\n" + head + marker + question
+                if estimate_tokens(candidate) <= budget:
+                    break
+                end = head.rfind("<<<END_DOC")
+                start = head.rfind("<<<DOC ", 0, end) if end > 0 else -1
+                if start < 0:
+                    break
+                head = head[:start].rstrip()
+            # 极端情况：参考块全裁完仍超限，截断问题本身（保留开头）
+            while (
+                estimate_tokens(sys_msg["content"] + "\n" + head + marker + question) > budget
+                and len(question) > 64
+            ):
+                question = question[: max(64, int(len(question) * 0.8))]
+            if not head.strip() or head.strip().endswith("【参考内容】"):
+                user = "【参考内容】\n（当前知识库无可用参考内容）" + marker + question
+            else:
+                user = head + marker + question
+            messages = [sys_msg, {"role": "user", "content": user}]
+        if fit_meta is not None:
+            fit_meta["context_token_limit"] = limit
+            fit_meta["context_token_budget"] = budget
+            fit_meta["token_trimmed"] = True
+        return messages
 
     def stream(self, question: str, retrieved: list[dict],
                usage_sink: dict | None = None,
@@ -543,13 +701,25 @@ class OpenAILikeLLMProvider(LLMProvider):
                 if resp.status != 200:
                     data = resp.read().decode("utf-8", "replace")[:500]
                     raise RuntimeError(f"LLM HTTP {resp.status}: {data}")
-                fp = getattr(resp, "fp", None)
-                if fp is None:
-                    lines = resp.read().decode("utf-8", "replace").splitlines()
+                # 必须从 HTTPResponse 本身读，不能拿 resp.fp（那是裸 socket 的 buffered reader）：
+                # 上游用 Transfer-Encoding: chunked 时，裸 socket 里还混着分块长度行，
+                # readline 会把一条 data: 从中间截断，json.loads 失败后这里 continue，
+                # 增量就被静默丢掉——表现为答案「丢字」，且只有流式、只有 chunked 上游才出现。
+                # 实测 2026-12-15：本地 Strata 引擎（chunked SSE）下 18 题里 6 题数字失真，
+                # 改成 resp.readline() 走 HTTPResponse 的分块解码后恢复。
+                reader = getattr(resp, "readline", None)
+                if callable(reader):
+                    lines = iter(reader, b"")
                 else:
-                    lines = iter(fp.readline, b"")
+                    fp = getattr(resp, "fp", None)  # 兜底：老式假响应只有 fp
+                    if fp is not None:
+                        lines = iter(fp.readline, b"")
+                    else:
+                        lines = resp.read().decode("utf-8", "replace").splitlines()
                 for raw in lines:
                     line = raw.decode("utf-8", "replace").strip() if isinstance(raw, bytes) else raw.strip()
+                    if _SSE_DEBUG:
+                        _sse_debug(line)
                     if not line or not line.startswith("data:"):
                         continue
                     payload = line[5:].strip()
@@ -558,6 +728,8 @@ class OpenAILikeLLMProvider(LLMProvider):
                     try:
                         obj = json.loads(payload)
                     except Exception:
+                        if _SSE_DEBUG:
+                            _sse_debug("BAD-JSON " + payload[:300])
                         continue
                     # 官方 DeepSeek 可能把 usage 挂在最后一个带 choices 的块上；
                     # 不能只在 choices=[] 时读，否则流式用量永远为空、成本统计失真。
@@ -624,6 +796,12 @@ class OpenAILikeEmbeddingProvider(EmbeddingProvider):
 
     两者请求/响应结构完全一致，差别只在 base_url / model / 是否需要 Bearer key。
     保留 name 前缀（local: / external:）作为向量缓存命名空间，避免跨模型复用缓存。
+
+    限流/退避（移植自 P2 `upstream_rate_limit.py`）：
+    - 请求前按 RPM/TPM 双滑动窗口主动排队（外部端点；本地回环不套窗口）；
+    - 408/409/425/429/5xx 与网络异常指数退避 + 抖动，最多 max_retries 次；
+    - 429 优先遵循 Retry-After，并设置共享冷却让并发线程一起等；
+    - `quota_exceeded` 额度耗尽不重试；400/401/403 等配置错误立即失败。
     """
 
     def __init__(self, base_url: str, model: str, api_key: str = "",
@@ -631,27 +809,100 @@ class OpenAILikeEmbeddingProvider(EmbeddingProvider):
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key or ""
-        self.batch = batch
+        self.batch = max(1, int(batch))
         self.name = name or f"embedding:{model}"
         self.dimension = 0
+        cfg = get_upstream_config("embedding")
+        self.max_retries = cfg["max_retries"]
+        self.retry_base_s = cfg["retry_base_s"]
+        self.retry_max_s = cfg["retry_max_s"]
+        try:
+            self.timeout_s = float(os.getenv("EMBEDDING_TIMEOUT_S") or 120)
+        except ValueError:
+            self.timeout_s = 120.0
+        local = self.name.startswith("local:") or is_loopback_url(self.base_url)
+        rpm, tpm = (0, 0) if local else (cfg["rpm"], cfg["tpm"])
+        self.limiter = (
+            get_shared_limiter(f"embedding:{self.base_url}", rpm=rpm, tpm=tpm)
+            if (rpm or tpm) else None
+        )
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        if not texts:
-            return []
-        out: list[list[float]] = []
-        for i in range(0, len(texts), self.batch):
-            chunk = texts[i:i + self.batch]
-            status, data = _post_json(
-                self.base_url + "/embeddings",
-                {"model": self.model, "input": chunk, "encoding_format": "float"},
-                self.api_key,
-                timeout=120,
-            )
-            if status != 200 or not isinstance(data, dict) or "data" not in data:
+    def _embed_chunk(self, chunk: list[str]) -> list[list[float]]:
+        payload = {"model": self.model, "input": chunk, "encoding_format": "float"}
+        estimated = estimate_tokens(chunk)
+        last_error = "未知错误"
+        for attempt in range(self.max_retries):
+            if self.limiter is not None:
+                self.limiter.acquire(estimated)
+            try:
+                status, data, headers = _post_json_ex(
+                    self.base_url + "/embeddings", payload, self.api_key,
+                    timeout=int(self.timeout_s),
+                )
+            except (OSError, http.client.HTTPException, TimeoutError) as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
+                if attempt < self.max_retries - 1:
+                    delay = compute_backoff(
+                        attempt, base_s=self.retry_base_s, max_s=self.retry_max_s,
+                    )
+                    log.warning(
+                        "embedding 网络异常，第 %s/%s 次，%.2fs 后重试: %s",
+                        attempt + 1, self.max_retries, delay, last_error,
+                    )
+                    time.sleep(delay)
+                    continue
+                break
+
+            if status == 429:
+                body = _body_text(data)
+                if classify_429(body) == "quota":
+                    raise RuntimeError(
+                        f"embedding 429 配额耗尽，不重试: {body[:160]}"
+                    )
+                reason = classify_rate_limit_reason(body)
+                retry_after = parse_retry_after(headers, body)
+                delay = compute_backoff(
+                    attempt, base_s=self.retry_base_s, max_s=self.retry_max_s,
+                    retry_after=retry_after,
+                )
+                if self.limiter is not None:
+                    self.limiter.penalize(delay)
+                last_error = f"HTTP 429 限流（{reason}）"
+                log.warning(
+                    "embedding 被限流 attempt=%s/%s reason=%s retry_after=%s wait=%.2fs",
+                    attempt + 1, self.max_retries, reason, retry_after, delay,
+                )
+                if attempt < self.max_retries - 1:
+                    # 有共享限速器时由下一次 acquire 等冷却；没有时才显式 sleep
+                    if self.limiter is None:
+                        time.sleep(delay)
+                    continue
+                break
+
+            if status in RETRYABLE_STATUS:
+                last_error = f"embedding HTTP {status}"
+                if attempt < self.max_retries - 1:
+                    delay = compute_backoff(
+                        attempt, base_s=self.retry_base_s, max_s=self.retry_max_s,
+                        retry_after=parse_retry_after(headers),
+                    )
+                    log.warning(
+                        "embedding HTTP %s，第 %s/%s 次，%.2fs 后重试",
+                        status, attempt + 1, self.max_retries, delay,
+                    )
+                    time.sleep(delay)
+                    continue
+                break
+
+            if status != 200:
                 raise RuntimeError(f"embedding HTTP {status}: {str(data)[:200]}")
+
+            if not isinstance(data, dict) or "data" not in data:
+                raise RuntimeError(f"embedding 返回结构异常: {str(data)[:200]}")
             items = sorted(data["data"], key=lambda x: x.get("index", 0))
             if len(items) != len(chunk):
                 raise RuntimeError(f"embedding 返回条数不符：期望 {len(chunk)}，实得 {len(items)}")
+            result: list[list[float]] = []
             for it in items:
                 vec = it.get("embedding") or []
                 if not vec:
@@ -660,7 +911,20 @@ class OpenAILikeEmbeddingProvider(EmbeddingProvider):
                 if not isinstance(vec[0], (int, float)):
                     raise RuntimeError("embedding 返回非数值向量（检查 encoding_format）")
                 self.dimension = len(vec)
-                out.append(vec)
+                result.append(vec)
+            return result
+
+        raise RuntimeError(
+            f"embedding 连续失败（{self.max_retries} 次尝试）: {last_error}"
+        )
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        out: list[list[float]] = []
+        for i in range(0, len(texts), self.batch):
+            chunk = texts[i:i + self.batch]
+            out.extend(self._embed_chunk(chunk))
         return out
 
 
@@ -671,6 +935,23 @@ LocalEmbeddingProvider = OpenAILikeEmbeddingProvider
 # --------------------------------------------------------------------------
 # 提供者装配（读运行时设置）
 # --------------------------------------------------------------------------
+def _local_context_window_tokens(cfg: dict | None = None) -> int:
+    """本地 LLM 上下文窗口 token 上限（默认 131072 = 128K）。
+
+    本地端点（Strata/LM Studio）窗口远小于云端，必须单独有一道 token 级保险；
+    可由配置 key `local_llm_context_tokens` 或环境变量 `LOCAL_LLM_CONTEXT_TOKENS` 覆盖。
+    """
+    raw = (
+        (cfg or {}).get("local_llm_context_tokens")
+        or os.environ.get("LOCAL_LLM_CONTEXT_TOKENS")
+        or "131072"
+    )
+    try:
+        return max(1024, int(raw))
+    except (TypeError, ValueError):
+        return 131072
+
+
 def get_llm(cfg: dict | None = None) -> LLMProvider:
     cfg = cfg or settings.get_all()
     kind = cfg.get("llm_provider", "offline")
@@ -693,6 +974,7 @@ def get_llm(cfg: dict | None = None) -> LLMProvider:
             thinking_disabled=low_thinking,
             # LM Studio 忽略 thinking 字段，只认 reasoning_effort="none"（实测）
             reasoning_effort=prof.get("reasoning_effort"),
+            context_token_limit=_local_context_window_tokens(cfg),
             **common,
         )
     if kind == "deepseek":
@@ -834,6 +1116,52 @@ class _QueryVecCache:
 
 QUERY_VEC_CACHE = _QueryVecCache(_CACHE_MAX, _CACHE_TTL)
 
+# 跨 worker 共享缓存（Redis 可用时启用；不可用静默退化回进程内缓存，不影响主链路）
+_SHARED_REDIS_LOCK = threading.Lock()
+_SHARED_REDIS: dict[str, object] = {}
+
+
+def _shared_redis():
+    url = (os.environ.get("WEBAPP_REDIS_URL") or "").strip()
+    if not url or os.environ.get("WEBAPP_QUERY_CACHE_REDIS", "1") == "0":
+        return None
+    with _SHARED_REDIS_LOCK:
+        client = _SHARED_REDIS.get(url)
+        if client is not None:
+            return client
+        try:
+            import redis  # 延迟导入：离线测试环境不依赖 redis 包
+            client = redis.Redis.from_url(
+                url, decode_responses=True,
+                socket_connect_timeout=0.5, socket_timeout=0.5,
+            )
+            _SHARED_REDIS[url] = client
+            return client
+        except Exception:
+            return None
+
+
+def _redis_get_json(key: str):
+    client = _shared_redis()
+    if client is None:
+        return None
+    try:
+        raw = client.get(key)
+        return json.loads(raw) if raw else None
+    except Exception:
+        return None
+
+
+def _redis_set_json(key: str, value, ttl_s: int) -> None:
+    client = _shared_redis()
+    if client is None:
+        return
+    try:
+        client.setex(key, max(1, int(ttl_s)), json.dumps(value, ensure_ascii=False))
+    except Exception:
+        pass
+
+
 # 进程内「本次命中还是回源」的上下文标记：延迟拆解要用，别靠猜。
 _last_hit = threading.local()
 
@@ -844,16 +1172,27 @@ def last_query_embedding_cached() -> bool:
 
 
 def embed_query(text: str, cfg: dict | None = None) -> list[float]:
-    """取 query 向量（带缓存）。返回副本，避免调用方原地改坏缓存里的那份。"""
+    """取 query 向量（进程内 LRU + 可选 Redis 共享缓存）。返回副本，避免调用方改坏缓存。"""
     eff = settings.effective_embedding(cfg)
     key = (eff["cache_key"], hashlib.sha1(text.encode("utf-8")).hexdigest())
     hit = QUERY_VEC_CACHE.get(key)
     if hit is not None:
         _last_hit.value = True
         return list(hit)
+    shared_key = f"kb:qvec:{key[0]}:{key[1]}"
+    shared = _redis_get_json(shared_key)
+    if isinstance(shared, list) and shared:
+        try:
+            vec = [float(x) for x in shared]
+            QUERY_VEC_CACHE.put(key, vec)
+            _last_hit.value = True
+            return list(vec)
+        except (TypeError, ValueError):
+            pass
     _last_hit.value = False
     vec = get_embedding(cfg).embed([text])[0]
     QUERY_VEC_CACHE.put(key, vec)
+    _redis_set_json(shared_key, vec, int(max(60, _CACHE_TTL)))
     return list(vec)
 
 
@@ -949,33 +1288,142 @@ def rerank(base_url: str, model: str, query: str, documents: list[str], api_key:
 
     - Cohere / Jina / SiliconFlow：{model, query, documents} → {results:[{index, relevance_score}]}
     - TEI（text-embeddings-inference）：{query, texts} → [{index, score}]
+
+    限流与退避（与 embedding 同源，移植自 P2）：
+    - RPM/TPM 双滑动窗口主动控速，文档截到 1200 字估算 token（与 P2 一致）；
+    - 429 优先 Retry-After，否则指数退避 + 抖动，并设置共享冷却；
+    - 408/409/425/429/5xx 与网络异常重试；4xx 配置错误 / quota_exceeded 不重试；
+    - 最终失败返回 None，由 rag.retrieve 标注 external_unavailable(skipped) 降级。
     """
     if not documents:
         return None
     base = settings.resolve_base_url(base_url).rstrip("/")
     n = len(documents)
-    try:  # Cohere-style
-        status, data = _post_json(
-            base + "/rerank",
-            {"model": model, "query": query, "documents": documents},
-            api_key, timeout=30,
-        )
-        if status == 200 and isinstance(data, dict) and "error" not in data:
-            s = _apply_rerank_items(data.get("results") or data.get("data"), n)
-            if s is not None:
-                return s
+    check_docs = [(d or "")[:1200] for d in documents]
+    # 相同 (端点, 模型, query, 文档截断) 的重排结果短缓存：跨 worker 共享，TTL 默认 120s。
+    rerank_cache_key = None
+    if _shared_redis() is not None:
+        raw_key = json.dumps([base, model, query, check_docs], ensure_ascii=False, separators=(",", ":"))
+        rerank_cache_key = "kb:rerank:" + hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+        cached = _redis_get_json(rerank_cache_key)
+        if isinstance(cached, list) and len(cached) == n:
+            try:
+                return [float(x) for x in cached]
+            except (TypeError, ValueError):
+                pass
+
+    def _remember(scores: list[float]) -> list[float]:
+        if rerank_cache_key:
+            try:
+                ttl_s = int(os.environ.get("WEBAPP_RERANK_CACHE_TTL_S") or 120)
+            except ValueError:
+                ttl_s = 120
+            _redis_set_json(rerank_cache_key, scores, ttl_s)
+        return scores
+
+    cfg = get_upstream_config("rerank")
+    max_attempts = cfg["max_retries"]
+    base_s = cfg["retry_base_s"]
+    max_s = cfg["retry_max_s"]
+    try:
+        timeout_s = float(os.getenv("RERANK_TIMEOUT_S") or 30)
+    except ValueError:
+        timeout_s = 30.0
+    local = is_loopback_url(base)
+    rpm, tpm = (0, 0) if local else (cfg["rpm"], cfg["tpm"])
+    limiter = (
+        get_shared_limiter(f"rerank:{base}", rpm=rpm, tpm=tpm)
+        if (rpm or tpm) else None
+    )
+    estimated = estimate_tokens([query, *check_docs])
+
+    def _call(payload: dict) -> tuple[str, object, int | None]:
+        """单种协议的重试循环；state = ok / fatal / exhausted。"""
+        last_error = "未知错误"
+        last_status: int | None = None
+        for attempt in range(max_attempts):
+            if limiter is not None:
+                limiter.acquire(estimated)
+            try:
+                status, data, headers = _post_json_ex(
+                    base + "/rerank", payload, api_key, timeout=int(timeout_s),
+                )
+            except (OSError, http.client.HTTPException, TimeoutError) as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
+                if attempt < max_attempts - 1:
+                    delay = compute_backoff(attempt, base_s=base_s, max_s=max_s)
+                    log.warning(
+                        "rerank 网络异常，第 %s/%s 次，%.2fs 后重试: %s",
+                        attempt + 1, max_attempts, delay, last_error,
+                    )
+                    time.sleep(delay)
+                    continue
+                break
+            last_status = status
+
+            if status == 429:
+                body = _body_text(data)
+                if classify_429(body) == "quota":
+                    log.warning("rerank 429 配额耗尽，不重试: %s", body[:160])
+                    return "fatal", data, status
+                reason = classify_rate_limit_reason(body)
+                retry_after = parse_retry_after(headers, body)
+                delay = compute_backoff(
+                    attempt, base_s=base_s, max_s=max_s, retry_after=retry_after,
+                )
+                if limiter is not None:
+                    limiter.penalize(delay)
+                last_error = f"HTTP 429 限流（{reason}）"
+                log.warning(
+                    "rerank 被限流 attempt=%s/%s reason=%s retry_after=%s wait=%.2fs",
+                    attempt + 1, max_attempts, reason, retry_after, delay,
+                )
+                if attempt < max_attempts - 1:
+                    if limiter is None:
+                        time.sleep(delay)
+                    continue
+                return "exhausted", data, status
+
+            if status in RETRYABLE_STATUS:
+                last_error = f"HTTP {status}"
+                if attempt < max_attempts - 1:
+                    delay = compute_backoff(
+                        attempt, base_s=base_s, max_s=max_s,
+                        retry_after=parse_retry_after(headers),
+                    )
+                    log.warning(
+                        "rerank HTTP %s，第 %s/%s 次，%.2fs 后重试",
+                        status, attempt + 1, max_attempts, delay,
+                    )
+                    time.sleep(delay)
+                    continue
+                break
+
+            if status == 200:
+                return "ok", data, status
+            log.warning("rerank HTTP %s，不重试: %s", status, str(data)[:160])
+            return "fatal", data, status
+
+        log.warning("rerank 调用失败（%s），返回 None 由调用方跳过", last_error)
+        return "exhausted", None, last_status
+
+    try:  # Cohere / Jina / SiliconFlow 风格
+        state, data, status = _call({"model": model, "query": query, "documents": check_docs})
+        if state == "ok" and isinstance(data, dict) and "error" not in data:
+            scores = _apply_rerank_items(data.get("results") or data.get("data"), n)
+            if scores is not None:
+                return _remember(scores)
+        # 只有 200 非 Cohere 形状、或 4xx 请求形状不匹配时才回落 TEI；429/配额/网络失败不二次打上游
+        if not (state == "ok" or (state == "fatal" and status in (400, 404, 405, 406, 415, 422))):
+            return None
     except Exception:
         pass
-    try:  # TEI-style
-        status, data = _post_json(
-            base + "/rerank",
-            {"query": query, "texts": documents, "raw_scores": False},
-            api_key, timeout=30,
-        )
-        if status == 200 and isinstance(data, list):
-            s = _apply_rerank_items(data, n)
-            if s is not None:
-                return s
+    try:  # TEI 风格
+        state, data, _ = _call({"query": query, "texts": check_docs, "raw_scores": False})
+        if state == "ok" and isinstance(data, list):
+            scores = _apply_rerank_items(data, n)
+            if scores is not None:
+                return _remember(scores)
     except Exception:
         pass
     return None

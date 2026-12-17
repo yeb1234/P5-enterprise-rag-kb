@@ -284,12 +284,21 @@ class LinearRAGOrchestrator:
             if state.blocked:
                 yield state.block_reason
                 return
+        # 检索阶段结束：主动结束只读事务，把数据库连接还给连接池。
+        # 后面的 LLM 流式生成可能持续几十秒，期间不再占着连接（DB_POOL_SIZE=10）。
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
         llm = get_llm_client()
         messages = build_rag_messages(state.query, state.candidates[:12])
         started = time.perf_counter()
+        # 列表收集后一次 join：逐 token `answer += delta` 是 O(n^2) 字符串拷贝。
+        parts: list[str] = []
         for delta in llm.chat_stream(messages):
-            state.answer += delta
+            parts.append(delta)
             yield delta
+        state.answer = "".join(parts)
         state.answer = rescue_answer_with_evidence(state.query, state.answer, state.candidates)
         state.metrics["ttft_ms"] = int((time.perf_counter() - started) * 1000)
         state.metrics["model"] = llm.model_name

@@ -25,6 +25,20 @@ class EmbeddingProvider(Protocol):
     def embed(self, texts: list[str]) -> list[list[float]]: ...
 
 
+# 进程级共享连接池：embedding 每次提问都会调，连接复用能省一次 TLS 握手
+_embed_http_client: httpx.Client | None = None
+
+
+def _get_http_client() -> httpx.Client:
+    global _embed_http_client
+    if _embed_http_client is None:
+        _embed_http_client = httpx.Client(
+            timeout=60,
+            limits=httpx.Limits(max_connections=30, max_keepalive_connections=10),
+        )
+    return _embed_http_client
+
+
 def _tokens(text: str) -> list[str]:
     """中文按字 + 相邻二元组，英文数字按词；让 stub 有基本的字面相似度语义。"""
     cleaned = re.sub(r"\s+", " ", text.lower()).strip()
@@ -66,14 +80,14 @@ class OpenAICompatibleEmbedding:
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         headers = {"Authorization": f"Bearer {settings.EMBEDDING_API_KEY}"}
-        with httpx.Client(timeout=60) as client:
-            resp = client.post(
-                f"{self.base_url}/embeddings",
-                headers=headers,
-                json={"model": self.model_name, "input": texts},
-            )
-            resp.raise_for_status()
-            data = resp.json()["data"]
+        client = _get_http_client()
+        resp = client.post(
+            f"{self.base_url}/embeddings",
+            headers=headers,
+            json={"model": self.model_name, "input": texts},
+        )
+        resp.raise_for_status()
+        data = resp.json()["data"]
         vectors = [item["embedding"] for item in sorted(data, key=lambda x: x.get("index", 0))]
         if vectors and len(vectors[0]) != self.dim:
             raise ValueError(

@@ -7,13 +7,16 @@
 """
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import math
 import os
 import re
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -24,9 +27,9 @@ UPLOAD_DIR = db.DATA_DIR / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 log = logging.getLogger("webapp.rag")
 
-# 演示用模拟耗时：让「分析并发上限=2 / 排队」在界面上真实可见。
-# 生产里这里是真实解析 + embedding 调用，去掉该 sleep 即可。
-ANALYZE_SIM_SECONDS = 1.8
+# 演示用模拟耗时：默认 0（生产链路不再人为 sleep）。
+# 需要演示排队体感时可显式设置 WEBAPP_ANALYZE_SIM_SECONDS 或测试里 monkeypatch 该变量。
+ANALYZE_SIM_SECONDS = float(os.environ.get("WEBAPP_ANALYZE_SIM_SECONDS") or 0)
 
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 80
@@ -357,12 +360,21 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
                # 后台线程拿不到上传请求的 contextvar，靠调用方显式传 trace_id 续接
                trace_id=lambda doc_id, trace_id=None: trace_id)
 def analyze_document(doc_id: str, trace_id: str | None = None) -> None:
-    """由 queue 调用：读文件、提取、分块、落库，并更新文档状态（含降级标记）。
+    """由 queue 调用：读文件、提取、分块、**预计算向量**、落库，并更新文档状态。
+
+    关键约束与性能取舍：
+    - 解析/外呼 embedding 期间**不持有数据库连接与事务**，避免分钟级大文件拖住连接池；
+    - 分块用 `executemany` 批量插入，文档 `ready` 与 `chunk_embeddings` 在同一事务提交，
+      在线检索不再为首问补算整篇文档的向量（external/local 模式）；
+    - offline 模式仍是纯词法降级，不写向量、保持原有行为（单测/无模型演示）。
 
     `trace_id` 只用于观测：传了就挂进上传那次请求的 trace，不传就自成一条。
     它不参与任何业务逻辑，也不落库。
     """
-    time.sleep(ANALYZE_SIM_SECONDS)  # 演示排队体感
+    if ANALYZE_SIM_SECONDS > 0:
+        time.sleep(ANALYZE_SIM_SECONDS)  # 仅演示/测试显式开启时生效，默认 0
+
+    # 1) 短连接只读元数据，随后立即归还连接
     conn = db.get_conn()
     try:
         row = conn.execute(
@@ -370,19 +382,34 @@ def analyze_document(doc_id: str, trace_id: str | None = None) -> None:
         ).fetchone()
         if not row:
             return
-        filepath = UPLOAD_DIR / f"{doc_id}_{row['filename']}"
-        if not filepath.exists():
+        filename = row["filename"]
+    finally:
+        conn.close()
+
+    filepath = UPLOAD_DIR / f"{doc_id}_{filename}"
+    if not filepath.exists():
+        conn = db.get_conn()
+        try:
             _set_error(conn, doc_id, "上传文件丢失，无法分析")
-            return
-        text, parse_meta = extract_text_with_meta(filepath)
-        if text is None:
+        finally:
+            conn.close()
+        return
+
+    # 2) 重活（解析/MinerU/脱敏）全部在事务外完成
+    text, parse_meta = extract_text_with_meta(filepath)
+    if text is None:
+        conn = db.get_conn()
+        try:
             try:
                 conn.execute(
                     "UPDATE documents SET parse_meta=? WHERE id=?",
                     (json.dumps(parse_meta, ensure_ascii=False), doc_id))
                 conn.commit()
             except Exception:
-                pass
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
             _set_error(
                 conn,
                 doc_id,
@@ -390,34 +417,69 @@ def analyze_document(doc_id: str, trace_id: str | None = None) -> None:
                 "扫描件请确认本地 MinerU 服务已启动（WEBAPP_MINERU_URL）；"
                 "docx / xlsx 暂未接入检索链路",
             )
-            return
-        # 入库前出口（GATE_INGEST）：分块之前一次性脱敏。晚一步做就晚了——
-        # chunks 是检索、向量缓存、来源卡片、chat_sources 的共同真值源，
-        # 只要原文进了 chunks，后面每一层都会把它带出去。
+        finally:
+            conn.close()
+        return
+
+    # 入库前出口（GATE_INGEST）：分块之前一次性脱敏。晚一步做就晚了——
+    # chunks 是检索、向量缓存、来源卡片、chat_sources 的共同真值源，
+    # 只要原文进了 chunks，后面每一层都会把它带出去。
+    try:
+        from guardrails import default as guard_default
+        g = guard_default()
+        ingest_result = g.ingest(text)
+        text = ingest_result.text
+        if ingest_result.hit_count:
+            db.record_safety_event(ingest_result, f"upload:{doc_id[:8]}")
+    except Exception:
+        # fail-closed：脱敏不可用时宁可整份不入库，也不能把原文写进知识库
+        conn = db.get_conn()
         try:
-            from guardrails import default as guard_default
-            g = guard_default()
-            ingest_result = g.ingest(text)
-            text = ingest_result.text
-            if ingest_result.hit_count:
-                db.record_safety_event(ingest_result, f"upload:{doc_id[:8]}")
-        except Exception:
-            # fail-closed：脱敏不可用时宁可整份不入库，也不能把原文写进知识库
             _set_error(conn, doc_id, "内容安全脱敏不可用，已阻断本次入库（fail-closed）")
-            return
-        chunks = chunk_text(text)
+        finally:
+            conn.close()
+        return
+
+    chunks = chunk_text(text)
+    chunk_ids = [uuid.uuid4().hex for _ in chunks]
+
+    # 3) 向量在事务外预计算（external/local 才会真正外呼；offline 跳过保持词法模式）
+    cfg = settings.get_all()
+    eff = settings.effective_embedding(cfg)
+    embed_model: str | None = None
+    vecs: list[list[float]] | None = None
+    if eff.get("kind") != "offline" and chunks:
+        embed_model = eff["cache_key"]
+        # 失败直接抛出：Celery 会重试，避免把「没有向量」的文档标成 ready 让首问补算
+        vecs = providers.get_embedding(cfg).embed(chunks)
+
+    # 4) 写事务：旧向量/分块清理 → 批量插入分块与向量 → 置 ready，一次提交
+    conn = db.get_conn()
+    try:
+        conn.execute(
+            "DELETE FROM chunk_embeddings WHERE chunk_id IN "
+            "(SELECT id FROM chunks WHERE doc_id=?)", (doc_id,))
         conn.execute("DELETE FROM chunks WHERE doc_id=?", (doc_id,))
-        for idx, c in enumerate(chunks):
-            conn.execute(
+        if chunks:
+            conn.executemany(
                 "INSERT INTO chunks(id,doc_id,idx,text) VALUES (?,?,?,?)",
-                (uuid.uuid4().hex, doc_id, idx, c),
+                [(cid, doc_id, idx, c) for idx, (cid, c) in enumerate(zip(chunk_ids, chunks))],
             )
+        if vecs and embed_model:
+            vectorstore.get_store("pgvector").upsert(
+                list(zip(chunk_ids, vecs)), model=embed_model, now=_now(), conn=conn)
         conn.execute(
             "UPDATE documents SET status='ready', chunk_count=?, updated_at=?, "
             "parse_meta=? WHERE id=?",
             (len(chunks), _now(), json.dumps(parse_meta, ensure_ascii=False), doc_id),
         )
         conn.commit()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise
     finally:
         conn.close()
 
@@ -616,20 +678,50 @@ def _get_or_compute_embeddings(candidates: list[dict], cfg: dict) -> dict[str, l
     return cached
 
 
-def _ensure_embeddings(candidates: list[dict], cfg: dict) -> None:
-    """保证候选都有向量，但**不把已有向量拉回 Python**。
+_EMBED_LOCKS_GUARD = threading.Lock()
+_EMBED_LOCKS: dict[str, threading.Lock] = {}
 
-    pgvector 排序在 SQL 里做，Python 侧根本不需要这些浮点数。历史实现调
-    `_get_or_compute_embeddings` 只为「检查有没有缺」，代价却是把每个候选的
-    1024 维 JSON 逐条 `json.loads` 回来——实测 3221 条 **1081ms**，占检索总耗时 75%，
-    12840 条时约 4 秒。这才是深池变慢的真因，不是词法门禁。
 
-    这里只查「哪些 id 已有向量」（同样 3221 条约 8ms），缺的才补算并双写。
+@contextmanager
+def _embed_compute_guard(model: str):
+    """缺向量补算的 single-flight 保护。
+
+    进程内用按模型分桶的 Lock；生产多 worker 再尝试拿一把 Redis 分布式锁
+    （拿不到/Redis 不可用不阻塞业务，退回进程内互斥）。锁内调用方会重查一次
+    缺失集合，因此第二个并发首问不会重复外呼 embedding 端点。
     """
-    model = settings.effective_embedding(cfg)["cache_key"]
+    with _EMBED_LOCKS_GUARD:
+        local_lock = _EMBED_LOCKS.setdefault(model, threading.Lock())
+    local_lock.acquire()
+    rlock = None
+    try:
+        url = (os.environ.get("WEBAPP_REDIS_URL") or "").strip()
+        if url:
+            try:
+                import redis
+                client = redis.Redis.from_url(
+                    url, socket_connect_timeout=1, socket_timeout=2)
+                rlock = client.lock(
+                    f"kb:embed:missing:{model}", timeout=600, blocking_timeout=10)
+                if not rlock.acquire(blocking=True):
+                    rlock = None
+            except Exception:
+                rlock = None
+        yield
+    finally:
+        if rlock is not None:
+            try:
+                rlock.release()
+            except Exception:
+                pass
+        local_lock.release()
+
+
+def _missing_for_embedding(candidates: list[dict], model: str) -> list[dict]:
+    """只查存在性、不拉向量回 Python：返回还没有当前模型向量的候选。"""
     ids = [c["chunk_id"] for c in candidates]
     if not ids:
-        return
+        return []
     conn = db.get_conn()
     try:
         have: set[str] = set()
@@ -641,15 +733,34 @@ def _ensure_embeddings(candidates: list[dict], cfg: dict) -> None:
                 have.add(r["chunk_id"])
     finally:
         conn.close()
+    return [c for c in candidates if c["chunk_id"] not in have]
 
-    missing = [c for c in candidates if c["chunk_id"] not in have]
+
+def _ensure_embeddings(candidates: list[dict], cfg: dict) -> None:
+    """保证候选都有向量，但**不把已有向量拉回 Python**。
+
+    pgvector 排序在 SQL 里做，Python 侧根本不需要这些浮点数。历史实现调
+    `_get_or_compute_embeddings` 只为「检查有没有缺」，代价却是把每个候选的
+    1024 维 JSON 逐条 `json.loads` 回来——实测 3221 条 **1081ms**，占检索总耗时 75%，
+    12840 条时约 4 秒。这才是深池变慢的真因，不是词法门禁。
+
+    这里只查「哪些 id 已有向量」（同样 3221 条约 8ms），缺的才补算并双写；
+    补算走 single-flight：并发首问只有一个请求真正外呼，其余等锁后重查即返回。
+    """
+    model = settings.effective_embedding(cfg)["cache_key"]
+    missing = _missing_for_embedding(candidates, model)
     if not missing:
         return
-    _attach_texts(missing)  # 轻量候选没带正文，补算要用
-    vecs = providers.get_embedding(cfg).embed([c["text"] for c in missing])
-    now = _now()
-    rows = [(c["chunk_id"], v) for c, v in zip(missing, vecs)]
-    vectorstore.get_store("pgvector").upsert(rows, model=model, now=now)
+    with _embed_compute_guard(model):
+        # 等锁期间别的请求/worker 可能已经补齐：锁内重查，避免重复 embedding 外呼
+        missing = _missing_for_embedding(candidates, model)
+        if not missing:
+            return
+        _attach_texts(missing)  # 轻量候选没带正文，补算要用
+        vecs = providers.get_embedding(cfg).embed([c["text"] for c in missing])
+        now = _now()
+        rows = [(c["chunk_id"], v) for c, v in zip(missing, vecs)]
+        vectorstore.get_store("pgvector").upsert(rows, model=model, now=now)
 
 
 def vector_backend() -> str:
@@ -1002,12 +1113,37 @@ def _align_same_text(route_hits: dict[str, list[tuple[str, float]]], by_id: dict
         route_hits[route] = merged
 
 
+def _invoke_route_fetch(fetch, question: str, cfg: dict, pool: list[dict] | None):
+    """调用 graph/wiki 适配函数；兼容测试里只接收 (question, cfg) 两参的 monkeypatch 桩。"""
+    try:
+        params = inspect.signature(fetch).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if "pool" in params:
+        return fetch(question, cfg, pool=pool)
+    return fetch(question, cfg)
+
+
+def _invoke_route_fetch_safe(route: str, fetch, question: str, cfg: dict,
+                             pool: list[dict] | None):
+    try:
+        return _invoke_route_fetch(fetch, question, cfg, pool)
+    except Exception as exc:  # noqa: BLE001
+        # 「一路出问题只让那一路缺席」是这一层的承诺，不能靠下层永不抛错来保证
+        log.warning("kb route %s raised: %s: %s", route, type(exc).__name__, exc)
+        return [], {"route": route, "status": "error",
+                    "reason": f"{type(exc).__name__}: {str(exc)[:160]}"}
+
+
 def _multi_route(question: str, cfg: dict, routes: list[str], scope=None):
     """两路及以上：各路出候选 → PG 复核 → 融合。任何一路出问题只让那一路缺席。
 
     `scope` 只在这里用一次：加载全池时带上权限条件。图谱 / Wiki 那两路给的是 chunk_id，
     复核时要能在池里找到才留（`_verified`）——池已经过滤，无权限的分块自然被丢掉，
     不需要给每一路再写一遍权限判断。
+
+    graph / wiki 跑在线程池里，与主线向量检索（外部 embedding 网络等待）重叠执行；
+    由于二者彼此独立且不依赖向量结果，顺序语义与逐路串行完全一致，只省墙钟时间。
     """
     from webapp import kb_routes  # 延迟导入：只开向量时不加载 kgraph / llmwiki
 
@@ -1017,23 +1153,37 @@ def _multi_route(question: str, cfg: dict, routes: list[str], scope=None):
     reports: dict[str, dict] = {}
 
     mode = fallback_reason = None
-    if "vector" in routes:
-        cands, mode, fallback_reason = _vector_route(question, cfg, pool=pool, scope=scope)
-        route_hits["vector"] = [(c["chunk_id"], float(c.get("score") or 0.0)) for c in cands]
-        reports["vector"] = {"route": "vector", "status": "ok" if cands else "empty",
-                             "candidates": len(cands), "mode": mode}
-    for route, fetch in (("graph", kb_routes.graph_candidates), ("wiki", kb_routes.wiki_candidates)):
-        if route not in routes:
-            continue
-        try:
-            cands, rep = fetch(question, cfg)
-        except Exception as exc:  # noqa: BLE001 - 适配层内部已兜过，这里再兜一次
-            # 「一路出问题只让那一路缺席」是这一层的承诺，不能靠下层永不抛错来保证
-            log.warning("kb route %s raised: %s: %s", route, type(exc).__name__, exc)
-            cands, rep = [], {"route": route, "status": "error",
-                              "reason": f"{type(exc).__name__}: {str(exc)[:160]}"}
-        route_hits[route] = _verified(cands, by_id, rep)
-        reports[route] = rep
+    extra_routes = [r for r in ("graph", "wiki") if r in routes]
+    executor = None
+    futures = {}
+    if extra_routes:
+        executor = ThreadPoolExecutor(max_workers=len(extra_routes),
+                                      thread_name_prefix="kb-route")
+        for route in extra_routes:
+            fetch = (kb_routes.graph_candidates if route == "graph"
+                     else kb_routes.wiki_candidates)
+            futures[route] = executor.submit(
+                _invoke_route_fetch_safe, route, fetch, question, cfg, pool)
+    try:
+        if "vector" in routes:
+            cands, mode, fallback_reason = _vector_route(question, cfg, pool=pool, scope=scope)
+            route_hits["vector"] = [(c["chunk_id"], float(c.get("score") or 0.0)) for c in cands]
+            reports["vector"] = {"route": "vector", "status": "ok" if cands else "empty",
+                                 "candidates": len(cands), "mode": mode}
+        for route in ("graph", "wiki"):
+            if route not in routes:
+                continue
+            if route in futures:
+                cands, rep = futures[route].result()
+            else:
+                fetch = (kb_routes.graph_candidates if route == "graph"
+                         else kb_routes.wiki_candidates)
+                cands, rep = _invoke_route_fetch_safe(route, fetch, question, cfg, pool)
+            route_hits[route] = _verified(cands, by_id, rep)
+            reports[route] = rep
+    finally:
+        if executor is not None:
+            executor.shutdown(wait=True)
 
     _align_same_text(route_hits, by_id)
     fused = _fuse(route_hits)

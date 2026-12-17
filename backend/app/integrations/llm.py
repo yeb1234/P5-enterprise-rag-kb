@@ -63,6 +63,20 @@ class LLMClient(Protocol):
     def chat_stream(self, messages: list[dict], temperature: float = 0.2) -> Iterator[str]: ...
 
 
+# 进程级共享连接池：httpx.Client 本身线程安全，复用后不再每次提问都重做 TLS 握手
+_http_client: httpx.Client | None = None
+
+
+def _get_http_client() -> httpx.Client:
+    global _http_client
+    if _http_client is None:
+        _http_client = httpx.Client(
+            timeout=settings.DEEPSEEK_TIMEOUT_SECONDS,
+            limits=httpx.Limits(max_connections=50, max_keepalive_connections=20),
+        )
+    return _http_client
+
+
 class DeepSeekClient:
     def __init__(self):
         # 固定官方端点 + Flash；不读取可变的模型配置，避免误切 Pro。
@@ -85,36 +99,36 @@ class DeepSeekClient:
         return payload
 
     def chat(self, messages: list[dict], temperature: float = 0.2) -> str:
-        with httpx.Client(timeout=settings.DEEPSEEK_TIMEOUT_SECONDS) as client:
-            resp = client.post(
-                f"{self.base_url}/chat/completions",
-                headers=self.headers,
-                json=self._payload(messages, temperature, False),
-            )
-            resp.raise_for_status()
-            return resp.json()["choices"][0]["message"]["content"]
+        client = _get_http_client()
+        resp = client.post(
+            f"{self.base_url}/chat/completions",
+            headers=self.headers,
+            json=self._payload(messages, temperature, False),
+        )
+        resp.raise_for_status()
+        return resp.json()["choices"][0]["message"]["content"]
 
     def chat_stream(self, messages: list[dict], temperature: float = 0.2) -> Iterator[str]:
-        with httpx.Client(timeout=settings.DEEPSEEK_TIMEOUT_SECONDS) as client:
-            with client.stream(
-                "POST",
-                f"{self.base_url}/chat/completions",
-                headers=self.headers,
-                json=self._payload(messages, temperature, True),
-            ) as resp:
-                resp.raise_for_status()
-                for line in resp.iter_lines():
-                    if not line or not line.startswith("data:"):
-                        continue
-                    raw = line[5:].strip()
-                    if raw == "[DONE]":
-                        break
-                    try:
-                        delta = json.loads(raw)["choices"][0].get("delta", {}).get("content")
-                    except (json.JSONDecodeError, KeyError, IndexError):
-                        continue
-                    if delta:
-                        yield delta
+        client = _get_http_client()
+        with client.stream(
+            "POST",
+            f"{self.base_url}/chat/completions",
+            headers=self.headers,
+            json=self._payload(messages, temperature, True),
+        ) as resp:
+            resp.raise_for_status()
+            for line in resp.iter_lines():
+                if not line or not line.startswith("data:"):
+                    continue
+                raw = line[5:].strip()
+                if raw == "[DONE]":
+                    break
+                try:
+                    delta = json.loads(raw)["choices"][0].get("delta", {}).get("content")
+                except (json.JSONDecodeError, KeyError, IndexError):
+                    continue
+                if delta:
+                    yield delta
 
 
 class ExtractiveFallbackLLM:

@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import contextvars
 import re
 import time
 from dataclasses import dataclass, field
@@ -16,6 +17,23 @@ from typing import Any, Callable
 
 from agentflow.state import FdeState, step
 from agentflow.tracing import Tracer
+
+# 每次请求的 tracer 走 ContextVar 注入，绝不改共享 Deps 上的字段：
+# 单例 Runner 被多个并发请求复用时，改 deps.tracer 会让 A 请求的 span 记到 B 的 trace 下。
+_CURRENT_TRACER: contextvars.ContextVar[Tracer | None] = contextvars.ContextVar(
+    "agentflow_current_tracer", default=None)
+
+
+def current_tracer(deps: "Deps") -> Tracer:
+    return _CURRENT_TRACER.get() or deps.tracer
+
+
+def set_current_tracer(tracer: Tracer):
+    return _CURRENT_TRACER.set(tracer)
+
+
+def reset_current_tracer(token) -> None:
+    _CURRENT_TRACER.reset(token)
 
 # ---- 依赖容器 -------------------------------------------------------------
 
@@ -49,7 +67,7 @@ _FILLERS = ("请问", "麻烦", "帮我", "帮忙", "我想知道", "想问", "�
 
 def make_plan(deps: Deps):
     def plan(state: FdeState) -> dict:
-        with deps.tracer.span("plan", question=state["question"][:120],
+        with current_tracer(deps).span("plan", question=state["question"][:120],
                               role=state.get("role")) as sp:
             q = (state.get("question") or "").strip()
             if not q:
@@ -72,7 +90,7 @@ def make_retrieve(deps: Deps):
     def retrieve(state: FdeState) -> dict:
         query = state.get("query") or state["question"]
         t0 = time.perf_counter()
-        with deps.tracer.span("retrieve", query=query[:120],
+        with current_tracer(deps).span("retrieve", query=query[:120],
                               round=state.get("round", 0)) as sp:
             try:
                 hits, meta = deps.retriever(query, deps.top_k)
@@ -113,7 +131,7 @@ def make_grade(deps: Deps):
                 reason, ok = f"low_score:{top:.3f}", False
             else:
                 reason, ok = f"ok:top={top:.3f}", True
-        with deps.tracer.span("grade", need=ok, reason=reason) as sp:
+        with current_tracer(deps).span("grade", need=ok, reason=reason) as sp:
             sp.attrs["reason"] = reason
             return {
                 "context_ok": ok,
@@ -151,7 +169,7 @@ def make_rewrite(deps: Deps):
     def rewrite(state: FdeState) -> dict:
         prev = state.get("query") or state["question"]
         nxt = rewrite_query(prev)
-        with deps.tracer.span("rewrite", frm=prev[:80], to=nxt[:80]):
+        with current_tracer(deps).span("rewrite", frm=prev[:80], to=nxt[:80]):
             return {
                 "query": nxt,
                 "steps": [step("rewrite", frm=prev[:80], to=nxt[:80])],
@@ -179,7 +197,7 @@ def _citations(hits: list[dict]) -> list[dict]:
 def make_answer(deps: Deps):
     def answer(state: FdeState) -> dict:
         hits = state.get("hits") or []
-        with deps.tracer.span("answer", hits=len(hits)) as sp:
+        with current_tracer(deps).span("answer", hits=len(hits)) as sp:
             try:
                 text = deps.generator(state["question"], hits)
                 ok = True
@@ -217,7 +235,7 @@ def make_degraded_answer(deps: Deps):
             lines.append("最接近的文档：" + "、".join(top_titles) + "（仅供参考，未作为依据）。")
         lines.append("建议：补充该主题的文档后重试，或转人工确认。")
         text = "\n".join(lines)
-        with deps.tracer.span("degraded", reason=reason):
+        with current_tracer(deps).span("degraded", reason=reason):
             return {
                 "answer": text,
                 "citations": _citations(state.get("hits") or []),
@@ -235,7 +253,7 @@ def make_degraded_answer(deps: Deps):
 def make_guard(deps: Deps):
     def guard(state: FdeState) -> dict:
         text = state.get("answer") or ""
-        with deps.tracer.span("guard", chars=len(text)) as sp:
+        with current_tracer(deps).span("guard", chars=len(text)) as sp:
             try:
                 safe, report = deps.guard(text)
             except Exception as exc:      # noqa: BLE001 - 脱敏失败宁可不出话

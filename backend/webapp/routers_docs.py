@@ -15,6 +15,34 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def _clean_filename(name: str | None) -> str:
+    """还原 multipart 里的文件名，别让编码串把扩展名吃掉。
+
+    踩过（2026-12-15）：PowerShell / curl 这类非浏览器客户端发 multipart 时，
+    文件名会按 RFC 2047 编成 `=?utf-8?B?...?=`。FastAPI 原样透传，落库后
+    `Path(name).suffix` 变成 `?=`，解析器于是判成 unsupported_format——
+    文件本身好好的，却因为文件名编码整条链路失败。这里解一次编码，
+    解不出来就退回原名，不影响正常浏览器上传。
+    """
+    raw = (name or "").strip()
+    if not raw:
+        return "upload.bin"
+    try:
+        from email.header import decode_header
+
+        parts = decode_header(raw)
+        out = []
+        for text, enc in parts:
+            if isinstance(text, bytes):
+                out.append(text.decode(enc or "utf-8", "replace"))
+            else:
+                out.append(text)
+        fixed = "".join(out).strip()
+        return fixed or raw
+    except Exception:
+        return raw
+
+
 @router.post("/docs/upload")
 # 只记文件名与落库结果；UploadFile 对象本身不可序列化，也带用户内容，不能进 trace
 @tracer.traced("chain", "docs.upload",
@@ -24,9 +52,10 @@ def _now() -> str:
 def upload(file: UploadFile = File(...), user: dict = Depends(require_writer)):
     if not file.filename:
         raise HTTPException(status_code=400, detail="文件名缺失")
+    filename = _clean_filename(file.filename)
     size = 0
     doc_id = security.new_id()
-    target = rag.files_for(doc_id, file.filename)
+    target = rag.files_for(doc_id, filename)
     with open(target, "wb") as f:
         while chunk := file.file.read(1024 * 256):
             size += len(chunk)
@@ -39,7 +68,7 @@ def upload(file: UploadFile = File(...), user: dict = Depends(require_writer)):
             "INSERT INTO documents(id,owner_id,filename,title,size_bytes,status,created_at,"
             "updated_at,department_code,visibility,sensitivity)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (doc_id, user["id"], file.filename, file.filename, size, "queued",
+            (doc_id, user["id"], filename, filename, size, "queued",
              _now(), _now(), user.get("department_code"), "dept", 1),
         )
         conn.commit()
@@ -47,7 +76,7 @@ def upload(file: UploadFile = File(...), user: dict = Depends(require_writer)):
         conn.close()
     # 进入繁忙调度（进程内信号量即 Celery+Redis 的演示替身）
     # 带上当前 trace_id：解析在后台线程跑，不传就会在观测里断成两条无关的 trace
-    queue.enqueue(doc_id, file.filename, tracer.current_trace_id())
+    queue.enqueue(doc_id, filename, tracer.current_trace_id())
     # 数据版本递增：旧检索缓存 key 含旧 data_version，自然失效（懒失效）
     try:
         from webapp import recovery

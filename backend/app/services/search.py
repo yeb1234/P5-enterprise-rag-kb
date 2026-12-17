@@ -30,8 +30,12 @@ from app.services.permission import PermissionService
 if TYPE_CHECKING:
     from app.core.deps import Principal
 
+from concurrent.futures import ThreadPoolExecutor
+
 logger = get_logger("app.search")
 RRF_K = 60
+# 复用进程级线程池：旧实现每个请求新建/销毁一个 ThreadPoolExecutor。
+_EMBED_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="search-embed")
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _TOKEN_RE = re.compile(r"[\u4e00-\u9fff]+|[A-Za-z0-9]+")
@@ -206,15 +210,20 @@ def keyword_search(db: Session, user: "Principal", req: SearchRequest) -> list[d
         rank = func.ts_rank_cd(Chunk.search_vector, tsq) + _term_hit_expr(terms) * 0.5
         rank = rank + func.similarity(Chunk.content, query)
     q = q.order_by(rank.desc()).limit(max(req.top_k * 3, 30))
+    rows = q.all()
 
-    titles = {
-        str(r[0]): r[1]
-        for r in db.query(Document.id, Document.title)
-        .filter(Document.id.in_(doc_ids)).all()
-    }
+    # 标题只按本次命中的文档取，不再为全部可见文档做一次大 IN 查询。
+    hit_doc_ids = list({str(chunk.document_id) for chunk in rows})
+    titles: dict[str, str] = {}
+    if hit_doc_ids:
+        titles = {
+            str(r[0]): r[1]
+            for r in db.query(Document.id, Document.title)
+            .filter(Document.id.in_(hit_doc_ids)).all()
+        }
     out = []
     snippet_chars = _snippet_chars(req.query)
-    for chunk in q.all():
+    for chunk in rows:
         out.append({
             "chunk_id": str(chunk.id), "doc_id": str(chunk.document_id),
             "kb_id": str(chunk.kb_id), "dept_id": str(chunk.department_id or ""),
@@ -228,9 +237,15 @@ def keyword_search(db: Session, user: "Principal", req: SearchRequest) -> list[d
 
 # ---------------- 语义召回 ----------------
 
-def semantic_search(db: Session, user: "Principal", req: SearchRequest) -> list[dict]:
-    provider = get_embedding_provider()
-    query_vector = provider.embed([req.query])[0]
+def semantic_search(
+    db: Session,
+    user: "Principal",
+    req: SearchRequest,
+    query_vector: list[float] | None = None,
+) -> list[dict]:
+    # 向量可以由 hybrid_search 提前在后台线程算好传进来，这样 embedding 与关键词检索并行
+    if query_vector is None:
+        query_vector = get_embedding_provider().embed([req.query])[0]
     perms = PermissionService(db, user)
     kb_ids = [str(k) for k in req.filters.kb_ids] or None
     expr = perms.milvus_expr(kb_ids=kb_ids, extra="version_no >= 1")
@@ -251,11 +266,15 @@ def semantic_search(db: Session, user: "Principal", req: SearchRequest) -> list[
             Chunk.tenant_id == user.tenant_id, Chunk.id.in_(ids), Chunk.is_deleted.is_(False)
         ).all()
     }
-    titles = {
-        str(r[0]): r[1]
-        for r in db.query(Document.id, Document.title)
-        .filter(Document.tenant_id == user.tenant_id).all()
-    }
+    # 标题只按本次召回到的文档取，不再把租户下所有 Document 都查出来
+    doc_ids = list({str(c.document_id) for c in chunks.values()})
+    titles: dict[str, str] = {}
+    if doc_ids:
+        titles = {
+            str(r[0]): r[1]
+            for r in db.query(Document.id, Document.title)
+            .filter(Document.tenant_id == user.tenant_id, Document.id.in_(doc_ids)).all()
+        }
     out = []
     snippet_chars = _snippet_chars(req.query)
     for h in safe_hits:
@@ -283,10 +302,23 @@ def hybrid_search(db: Session, user: "Principal", req: SearchRequest) -> SearchR
         return SearchResponse(**{**cached, "cache_hit": True})
 
     lists: list[list[dict]] = []
-    if req.mode in ("hybrid", "keyword"):
+    want_keyword = req.mode in ("hybrid", "keyword")
+    want_semantic = req.mode in ("hybrid", "semantic")
+
+    # hybrid 模式：embedding 是外部网络调用，先丢到后台线程，与关键词 SQL 并行；
+    # 向量没回来之前关键词分支已经在查库了。
+    vec_future = None
+    if want_semantic:
+        vec_future = _EMBED_EXECUTOR.submit(get_embedding_provider().embed, [req.query])
+    if want_keyword:
         lists.append(keyword_search(db, user, req))
-    if req.mode in ("hybrid", "semantic"):
-        lists.append(semantic_search(db, user, req))
+    if want_semantic:
+        try:
+            query_vector = vec_future.result()[0]
+            lists.append(semantic_search(db, user, req, query_vector=query_vector))
+        except Exception as exc:
+            # embedding 失败时语义分支降级，保留关键词结果
+            logger.warning("embedding unavailable, semantic branch degraded: %s", exc)
 
     merged = rrf_fuse(lists)
     # 融合后再过一次权限：任何一路实现写错都不会把片段送进上下文

@@ -8,7 +8,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
+import threading
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -65,16 +67,18 @@ async def chat_stream(
     # 用户 A 超支不影响用户 B（各自按 usage_events.user_id 聚合）。
     from webapp import observability as obs
 
-    budget = obs.check_budget(actor=user["username"], role=user["role"],
-                              user_id=user["id"])
+    budget = await asyncio.to_thread(
+        obs.check_budget, actor=user["username"], role=user["role"],
+        user_id=user["id"])
     if not budget["allowed"]:
         # 结构化拒绝 + 审计留痕：不在超支时静默继续消耗额度。
         # 流式端点用 SSE **首个 error 事件**告知（前端本就按 event 解析，比裸 JSON 更契合），
         # 同时写审计台账，便于事后追责与成本核对。
         tid = security.new_id()[:16]
-        db.log_action(user["username"], user["role"], "budget_block", f"chat/{tid}",
-                      f"scope={budget['scope']} spend={budget['spend_cny']} "
-                      f"limit={budget['limit_cny']} policy={budget['policy']}")
+        await asyncio.to_thread(
+            db.log_action, user["username"], user["role"], "budget_block", f"chat/{tid}",
+            f"scope={budget['scope']} spend={budget['spend_cny']} "
+            f"limit={budget['limit_cny']} policy={budget['policy']}")
         blocked = {
             "ok": False,
             "reason": "budget_exceeded",
@@ -120,9 +124,10 @@ async def chat_stream(
         # 检索内部分段（recall / rerank / post），由 rag.retrieve 填，这里只负责带出去
         r_timings: dict = {}
         # 当前生效档案：决定要不要跑问句改写、meta 里标什么版本
-        prof = settings.effective_profile()
+        prof = await asyncio.to_thread(settings.effective_profile)
         # 断线续传时这一轮早已落库、也早已检索过，不必重新加载历史再改写一遍
-        history = [] if body.resume_from > 0 else _load_history(conv_id, user["id"])
+        history = ([] if body.resume_from > 0
+                   else await asyncio.to_thread(_load_history, conv_id, user["id"]))
 
         # 先用原问题检索。多数追问靠词法+向量也能兜住（「那个鼠标」往往还是命中鼠标手册），
         # 把改写挡在检索前面，等于让每一句追问都多等几秒换一个未必更好的结果。
@@ -166,11 +171,15 @@ async def chat_stream(
         # 进模型前出口（GATE_CONTEXT）：问题与检索片段在送进 LLM / 落库之前统一脱敏。
         q_result = g.context(body.question or "")
         safe_question = q_result.text
-        db.record_safety_event(q_result, f"chat:{conv_id[:8]}")
         sources_raw = [_source_dict(h) for h in retrieved]
         sources, src_report = g.sources(sources_raw)
-        for r in src_report.results:
-            db.record_safety_event(r, f"chat:{conv_id[:8]}")
+
+        def _record_safety():
+            db.record_safety_event(q_result, f"chat:{conv_id[:8]}")
+            for r in src_report.results:
+                db.record_safety_event(r, f"chat:{conv_id[:8]}")
+
+        await asyncio.to_thread(_record_safety)
         # sources 的字段与 _source_dict 完全同构，直接作为送进模型的上下文，
         # 保证「来源卡片 / chat_sources / 模型输入」读到的是同一份脱敏文本。
         safe_hits = sources
@@ -215,10 +224,63 @@ async def chat_stream(
         alive = True
         first_token_ms: float | None = None
         gen_t0 = time.perf_counter()
+        # 上游 LLM 是同步 http.client 流：直接在 async 生成器里迭代会卡死事件循环
+        # （一个 token 一次 readline，首字等待期间同 worker 的静态/API 全部排队）。
+        # 这里用线程跑同步迭代，再经 asyncio.Queue 桥接回事件循环，保持逐 token SSE
+        # 与断线续传语义完全不变。
+        stream_q: asyncio.Queue = asyncio.Queue()
+        cancel_evt = threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def _enqueue(kind: str, payload) -> None:
+            try:
+                stream_q.put_nowait((kind, payload))
+            except Exception:
+                pass
+
+        def _produce() -> None:
+            it = None
+            try:
+                it = rag.stream_answer(safe_question, safe_hits, body.resume_from, state,
+                                       history=history)
+                for item in it:
+                    if cancel_evt.is_set():
+                        break
+                    try:
+                        loop.call_soon_threadsafe(_enqueue, "item", item)
+                    except RuntimeError:
+                        break
+                if not cancel_evt.is_set():
+                    try:
+                        loop.call_soon_threadsafe(_enqueue, "done", None)
+                    except RuntimeError:
+                        pass
+            except BaseException as exc:  # noqa: BLE001 - 原样抛回事件循环侧处理
+                if not cancel_evt.is_set():
+                    try:
+                        loop.call_soon_threadsafe(_enqueue, "error", exc)
+                    except RuntimeError:
+                        pass
+            finally:
+                if it is not None:
+                    try:
+                        it.close()
+                    except Exception:
+                        pass
+
+        threading.Thread(target=contextvars.copy_context().run, args=(_produce,),
+                         daemon=True, name=f"chat-stream-{conv_id[:8]}").start()
+        last_index = -1
+        token_seq = 0
         try:
-            for i, item in enumerate(rag.stream_answer(safe_question, safe_hits,
-                                                       body.resume_from, state,
-                                                       history=history)):
+            while True:
+                kind, payload = await stream_q.get()
+                if kind == "error":
+                    raise payload
+                if kind == "done":
+                    break
+                item = payload
+                last_index = item["index"]
                 if await request.is_disconnected():
                     alive = False
                     break
@@ -241,22 +303,43 @@ async def chat_stream(
                     )
                     + "\n\n"
                 )
-                if i % 40 == 0:
+                if token_seq % 40 == 0:
                     yield ": ping\n\n"  # SSE 保活心跳
+                token_seq += 1
         finally:
+            cancel_evt.set()
             timer.add("generate", (time.perf_counter() - gen_t0) * 1000)
         if first_token_ms is not None:
             # 时刻而非时长：TTFT 与 generate 是同一段时间里的两个刻度，
             # 都算进阶段占比会把总时长重复计算一次。
             timer.point("ttft", first_token_ms)
         tail = sr.flush()
-        full.append(tail)
+        if tail:
+            # 尾部必须补发一个 token 帧，否则「只看 token 流」的客户端会永远差最后
+            # 几十个字。踩过（2026-12-15）：脱敏闸为防切半会把尾部 HOLD 个字符扣住，
+            # flush 只拼进了 done.answer，token 流里就停在「油滤芯型号为」这种半句，
+            # 前端渲染 / 评测脚本 / 第三方集成全部受影响，而库里答案又是完整的——
+            # 排查时非常反直觉。index 顺延一位，续传语义不变。
+            full.append(tail)
+            yield (
+                "data: "
+                + json.dumps(
+                    {
+                        "index": last_index + 1,
+                        "token": tail,
+                        "degraded": state.get("degraded", False),
+                        "degrade_reason": state.get("degrade_reason"),
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n\n"
+            )
         answer = "".join(full)
         trace_out["answer_chars"] = len(answer)
         if sr.by_kind:
-            db.record_safety_counts("output", sr.by_kind, f"chat:{conv_id[:8]}",
-                                    blocked=sr.blocked, action="mask",
-                                    rule_version=RULE_VERSION)
+            await asyncio.to_thread(
+                db.record_safety_counts, "output", sr.by_kind, f"chat:{conv_id[:8]}",
+                blocked=sr.blocked, action="mask", rule_version=RULE_VERSION)
         if alive:
             # 流式过程中可能触发 model_error 降级，以 state 的最终值为准
             final_degraded = state["degraded"]
@@ -288,11 +371,40 @@ async def chat_stream(
                     "timings": timings,
                 },
             )
-            # 落库放到线程池：psycopg 是同步的，留在事件循环里等于给下一个请求加队。
+            # 落库 + 审计 + 用量统计合并到一次线程池调用：psycopg 是同步的，
+            # 留在事件循环里等于给下一个请求加队；合并也少几次线程上下文切换。
+            def _persist_and_account() -> None:
+                _persist(conv_id, user["id"], safe_question, answer,
+                         final_degraded, sources, body.resume_from)
+                # 流正常收尾才落库；断线续传靠 resume_from 避免重复写
+                db.log_action(user["username"], user["role"], "chat", conv_id[:8],
+                              f"retrieved={len(retrieved)}, sources={len(sources)}, "
+                              f"degraded={final_degraded}, reason={final_reason}, "
+                              f"cache_hit={usage.get('cached_tokens', 0)}/{usage.get('prompt_tokens', 0)}")
+                # 旁路记录 token 用量。拿到真实 usage 就用真实值（estimated=False），
+                # 拿不到才按字符估算并标 estimated=True——绝不把估算冒充计费。
+                try:
+                    from webapp import observability as obs
+                    cfg = obs.get_config()["config"]
+                    prompt_text = safe_question + "\n" + "\n".join(
+                        str(s.get("text") or "") for s in sources)
+                    has_real = bool(usage.get("prompt_tokens"))
+                    obs.record_usage(
+                        project=cfg.get("project", "default"),
+                        department_id=cfg.get("department", "default"),
+                        user_id=user["id"], call_type="chat", model=rag.get_model_label(),
+                        prompt_text=prompt_text, completion_text=answer,
+                        prompt_tokens=usage.get("prompt_tokens") if has_real else None,
+                        completion_tokens=usage.get("completion_tokens") if has_real else None,
+                        cached_tokens=usage.get("cached_tokens") or 0,
+                        estimated=not has_real,
+                        detail=(f"conv={conv_id[:8]} degraded={final_degraded} "
+                                f"cache={usage.get('cached_tokens', 0)}/{usage.get('prompt_tokens', 0)}"))
+                except Exception:
+                    pass
+
             with timer.stage("persist"):
-                await asyncio.to_thread(
-                    _persist, conv_id, user["id"], safe_question, answer,
-                    final_degraded, sources, body.resume_from)
+                await asyncio.to_thread(_persist_and_account)
             # 汇总视图：单次 timings 只在 done 里，这里的环形缓冲给 /api/system/latency。
             perf.record("chat", timings)
             if r_timings:
@@ -300,33 +412,6 @@ async def chat_stream(
                     "total_ms": round(sum(r_timings.values()), 1),
                     "stages": dict(r_timings),
                 })
-            # 流正常收尾才落库；断线续传也会走到这里，靠 resume_from 避免重复写
-            # （上面已经在线程池里落过，这里不再重复调用）
-            db.log_action(user["username"], user["role"], "chat", conv_id[:8],
-                          f"retrieved={len(retrieved)}, sources={len(sources)}, "
-                          f"degraded={final_degraded}, reason={final_reason}, "
-                          f"cache_hit={usage.get('cached_tokens', 0)}/{usage.get('prompt_tokens', 0)}")
-            # 旁路记录 token 用量。拿到真实 usage 就用真实值（estimated=False），
-            # 拿不到才按字符估算并标 estimated=True——绝不把估算冒充计费。
-            try:
-                from webapp import observability as obs
-                cfg = obs.get_config()["config"]
-                prompt_text = safe_question + "\n" + "\n".join(
-                    str(s.get("text") or "") for s in sources)
-                has_real = bool(usage.get("prompt_tokens"))
-                obs.record_usage(
-                    project=cfg.get("project", "default"),
-                    department_id=cfg.get("department", "default"),
-                    user_id=user["id"], call_type="chat", model=rag.get_model_label(),
-                    prompt_text=prompt_text, completion_text=answer,
-                    prompt_tokens=usage.get("prompt_tokens") if has_real else None,
-                    completion_tokens=usage.get("completion_tokens") if has_real else None,
-                    cached_tokens=usage.get("cached_tokens") or 0,
-                    estimated=not has_real,
-                    detail=(f"conv={conv_id[:8]} degraded={final_degraded} "
-                            f"cache={usage.get('cached_tokens', 0)}/{usage.get('prompt_tokens', 0)}"))
-            except Exception:
-                pass
 
     async def gen():
         # 顶层 trace：一次问答 = 一条 trace，下面自动挂上 rag.retrieve 等子 observation。

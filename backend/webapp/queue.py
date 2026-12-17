@@ -258,7 +258,11 @@ def _inline_enqueue(doc_id: str, filename: str, trace_id: str | None) -> None:
             with _inline_lock:
                 _inline_queued[:] = [q for q in _inline_queued if q["id"] != doc_id]
                 _inline_active[doc_id] = filename
-            run_ingest(doc_id, filename, trace_id, source="inline")
+            try:
+                run_ingest(doc_id, filename, trace_id, source="inline")
+            except Exception as exc:  # noqa: BLE001 - 线程池后端没人接异常，必须自己标失败
+                log.exception("inline 入库异常 doc=%s", doc_id)
+                mark_failed(doc_id, f"解析异常：{type(exc).__name__}: {str(exc)[:200]}")
         finally:
             with _inline_lock:
                 _inline_active.pop(doc_id, None)

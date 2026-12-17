@@ -146,11 +146,19 @@ def log_action(actor: str, role: str, action: str, target: str = "", detail: str
 
 
 def init_db() -> None:
-    """建表 + 种子（幂等）。DDL 来自 `scripts/pg_init.sql` 这一份事实源。"""
+    """建表 + 种子（幂等）。DDL 来自 `scripts/pg_init.sql` 这一份事实源。
+
+    多 worker（uvicorn --workers 2 / worker 进程）同时启动时会并发执行 DDL，
+    PostgreSQL 的 CREATE TABLE IF NOT EXISTS / ALTER 之间会互相抢锁甚至死锁；
+    用会话级 advisory lock 串行化初始化，后到进程等前一个跑完再幂等执行。
+    """
     with _lock:
         ddl = DDL_PATH.read_text(encoding="utf-8")
         conn = get_conn()
+        locked = False
         try:
+            conn.execute("SELECT pg_advisory_lock(?)", (741905,)).fetchone()
+            locked = True
             conn.executescript(ddl)
             _seed(conn)
             # 提示词模板：表建好后把 DEFAULT_PROMPTS 落库（幂等，已有 key 不动）。
@@ -159,6 +167,12 @@ def init_db() -> None:
             prompts.seed(conn)
             conn.commit()
         finally:
+            if locked:
+                try:
+                    conn.rollback()
+                    conn.execute("SELECT pg_advisory_unlock(?)", (741905,)).fetchone()
+                except Exception:
+                    pass
             conn.close()
 
 

@@ -16,6 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 from webapp import db, observability as obs, queue as task_queue, security
 from webapp import logging_setup as logctx
@@ -159,13 +160,38 @@ def _observe_request(path: str, status: int, elapsed: float) -> None:
             _METRIC_DURATION[math.inf] += 1
 
 
-def _render_metrics() -> str:
-    with _METRICS_LOCK:
-        requests = dict(_METRIC_REQUESTS)
-        durations = dict(_METRIC_DURATION)
-        dur_sum, dur_count = _METRIC_DURATION_SUM, _METRIC_DURATION_COUNT
-        rl_hits = dict(_METRIC_RL_HITS)
+class CachedStaticFiles(StaticFiles):
+    """静态资源静态缓存头：带版本参数的资源长缓存，HTML 每次协商缓存。
 
+    Starlette 默认只给 ETag/Last-Modified，没有 Cache-Control，浏览器每次加载都要
+    回源协商；这里给 JS/CSS 等 1 小时强缓存（过期后仍可走 ETag 304），HTML 用 no-cache。
+    """
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            ctype = str(response.headers.get("content-type", "")).lower()
+            if path.endswith(".html") or path in ("", "/", ".") or ctype.startswith("text/html"):
+                response.headers["Cache-Control"] = "no-cache"
+            else:
+                response.headers["Cache-Control"] = "public, max-age=3600"
+        return response
+
+
+_METRICS_DB_CACHE: tuple[float, int, float, list[tuple[str, int]]] | None = None
+_METRICS_DB_CACHE_LOCK = threading.Lock()
+
+
+def _metrics_db_snapshot() -> tuple[int, float, list[tuple[str, int]]]:
+    """DB 派生指标 5s 缓存，避免 Prometheus 每次抓取都扫 usage_events/documents。"""
+    global _METRICS_DB_CACHE
+    ttl = float(os.environ.get("WEBAPP_METRICS_CACHE_S") or 5)
+    now = time.time()
+    if ttl > 0:
+        with _METRICS_DB_CACHE_LOCK:
+            hit = _METRICS_DB_CACHE
+        if hit and now - hit[0] < ttl:
+            return hit[1], hit[2], list(hit[3])
     try:
         queue_pending = int(task_queue.get_busy_state().get("queue_count", 0))
     except Exception:
@@ -184,6 +210,20 @@ def _render_metrics() -> str:
             conn.close()
     except Exception:
         pass
+    if ttl > 0:
+        with _METRICS_DB_CACHE_LOCK:
+            _METRICS_DB_CACHE = (now, queue_pending, spend, list(doc_status))
+    return queue_pending, spend, doc_status
+
+
+def _render_metrics() -> str:
+    with _METRICS_LOCK:
+        requests = dict(_METRIC_REQUESTS)
+        durations = dict(_METRIC_DURATION)
+        dur_sum, dur_count = _METRIC_DURATION_SUM, _METRIC_DURATION_COUNT
+        rl_hits = dict(_METRIC_RL_HITS)
+
+    queue_pending, spend, doc_status = _metrics_db_snapshot()
 
     lines: list[str] = []
     lines.append("# HELP kb_http_requests_total Total HTTP requests.")
@@ -439,6 +479,8 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    app.add_middleware(
+        GZipMiddleware, minimum_size=1024)
     # 应用层网关闸门：请求体上限 → 限流（三维 + IP 附加）→ 全局并发闸。
     # 只对 /api/ 生效，静态资源直通；逻辑抽到模块级 gateway_guard，便于单测复用。
     app.middleware("http")(gateway_guard)
@@ -500,7 +542,7 @@ def create_app() -> FastAPI:
 
     # 无构建静态前端（同源托管，免去 dev server）
     STATIC_DIR.mkdir(exist_ok=True)
-    app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
+    app.mount("/", CachedStaticFiles(directory=str(STATIC_DIR), html=True), name="static")
     return app
 
 

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 from collections import Counter
 from dataclasses import dataclass
@@ -18,7 +19,7 @@ from typing import Any, Callable
 from langgraph.errors import GraphRecursionError
 
 from agentflow.graph import build_graph
-from agentflow.nodes import Deps
+from agentflow.nodes import (Deps, reset_current_tracer, set_current_tracer)
 from agentflow.state import new_state
 from agentflow.tracing import Tracer, build_trace
 
@@ -61,7 +62,9 @@ from webapp import tracer as _tracer
 # 调 guardrails，没有自己的埋点。
 def _real_retriever(query: str, top_k: int) -> tuple[list[dict], dict]:
     from webapp import rag
-    hits, meta = rag.retrieve(query, top_k=top_k, with_meta=True)
+    # top_k=None：交给当前生效档案决定（本地 LLM 档 3 条 / 外部档 5 条），
+    # 不再让 AgentFlow 默认顶部的 top_k=5 把本地已收敛的 3 条覆盖掉。
+    hits, meta = rag.retrieve(query, top_k=None, with_meta=True)
     return hits, (meta or {})
 
 
@@ -71,7 +74,14 @@ def _real_retriever(query: str, top_k: int) -> tuple[list[dict], dict]:
                 model=lambda *a, **kw: _model_label())
 def _real_generator(question: str, hits: list[dict]) -> str:
     from webapp import providers
-    return providers.get_llm().chat(question, hits)
+    # 显式走上游流式接口再聚合：保持连接活跃（本地 128K 慢模型首字长），
+    # 也避免非流式一次性长响应被网关/代理超时切断。
+    llm = providers.get_llm()
+    usage_sink: dict = {}
+    parts: list[str] = []
+    for tok in llm.stream(question, hits, usage_sink=usage_sink):
+        parts.append(tok)
+    return "".join(parts)
 
 
 @_tracer.traced("guardrail", "guardrails.output",
@@ -98,10 +108,19 @@ def _model_label() -> str:
         return "unknown"
 
 
+def _current_top_k(default: int = 5) -> int:
+    try:
+        from webapp import settings
+        return int(settings.effective_profile(settings.get_all()).get("top_k") or default)
+    except Exception:              # noqa: BLE001 - 配置读不到就用默认值
+        return default
+
+
 def build_default_deps(tracer: Tracer | None = None) -> Deps:
     tr = tracer or build_trace().tracer
     return Deps(tracer=tr, retriever=_real_retriever,
-                generator=_real_generator, guard=_real_guard)
+                generator=_real_generator, guard=_real_guard,
+                top_k=_current_top_k())
 
 
 # ---- checkpointer ---------------------------------------------------------
@@ -184,17 +203,24 @@ class Runner:
         self._trace_backend = trace_backend
         self._graph = None
         self._cp_desc = ""
+        self._ensure_lock = threading.Lock()
+        # 同一个 Runner 的 checkpointer 连接不保证线程安全；
+        # 线上 Router 每个工作线程持有独立 Runner（各自连接池/Tracer），此锁仅兜底串行。
+        self._invoke_lock = threading.Lock()
 
     # 惰性构建：import 时不去连库，单测才能只测 state/tracing
     def _ensure(self) -> None:
         if self._graph is not None:
             return
-        if self._deps is None:
-            bundle = build_trace(override=self._trace_backend)
-            self._deps = build_default_deps(bundle.tracer)
-        if self._checkpointer is None:
-            self._checkpointer, self._cp_desc = build_checkpointer()
-        self._graph = build_graph(self._deps, self._checkpointer)
+        with self._ensure_lock:
+            if self._graph is not None:
+                return
+            if self._deps is None:
+                bundle = build_trace(override=self._trace_backend)
+                self._deps = build_default_deps(bundle.tracer)
+            if self._checkpointer is None:
+                self._checkpointer, self._cp_desc = build_checkpointer()
+            self._graph = build_graph(self._deps, self._checkpointer)
 
     @property
     def checkpointer_desc(self) -> str:
@@ -215,14 +241,18 @@ class Runner:
         tid = thread_id or f"af-{uuid.uuid4().hex[:12]}"
         bundle = build_trace(question=question, thread_id=tid,
                              override=self._trace_backend)
-        # 用本次运行的 tracer 覆盖 deps 里的（deps 只在首次构建时定型）
-        self._deps.tracer = bundle.tracer
+        # 每次运行的 tracer 通过 ContextVar 注入（当前线程/协程上下文内生效），
+        # 不修改共享 deps，避免并发请求互相串 trace。
+        token = set_current_tracer(bundle.tracer)
         init = new_state(question, actor=actor, role=role, thread_id=tid)
         try:
-            out = self._graph.invoke(init, self._cfg(tid, bundle.tracer))
+            with self._invoke_lock:
+                out = self._graph.invoke(init, self._cfg(tid, bundle.tracer))
         except GraphRecursionError:
             return self._aborted(tid, bundle.tracer.trace_id,
                                  f"步数超过上限 {_max_steps()}，已中止")
+        finally:
+            reset_current_tracer(token)
         return self._to_result(tid, out, bundle.tracer.trace_id)
 
     def resume(self, thread_id: str, *, decision: str = "approve",
@@ -231,13 +261,16 @@ class Runner:
         self._ensure()
         from langgraph.types import Command
         bundle = build_trace(thread_id=thread_id, override=self._trace_backend)
-        self._deps.tracer = bundle.tracer
+        token = set_current_tracer(bundle.tracer)
         try:
-            out = self._graph.invoke(Command(resume={"decision": decision, "note": note}),
-                                     self._cfg(thread_id, bundle.tracer))
+            with self._invoke_lock:
+                out = self._graph.invoke(Command(resume={"decision": decision, "note": note}),
+                                         self._cfg(thread_id, bundle.tracer))
         except GraphRecursionError:
             return self._aborted(thread_id, bundle.tracer.trace_id,
                                  f"步数超过上限 {_max_steps()}，已中止")
+        finally:
+            reset_current_tracer(token)
         return self._to_result(thread_id, out, bundle.tracer.trace_id)
 
     def _aborted(self, thread_id: str, trace_id: str, reason: str) -> AskResult:

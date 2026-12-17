@@ -19,6 +19,11 @@ const S = {
   _userScrollAt: 0,  // 最近一次真实输入事件的时刻，用来区分「用户滚动」和「程序/anchor 夹取」
   evalTab: 'config',
   _modalData: {},   // 弹窗参数注册表：避免把用户输入拼进 onclick 属性
+  // 视角预览：'admin' | 'it' | 'user'。只对真管理员生效，存在本地，刷新后保持。
+  // 它只影响**界面收窄**（导航、按钮、提示文案），不改变服务端权限——
+  // 用途是演示「普通员工 / IT 员工打开这套系统看到什么」，不是给管理员降权。
+  viewAs: ['admin', 'it', 'user'].includes(localStorage.getItem('kb_view_as'))
+    ? localStorage.getItem('kb_view_as') : 'admin',
 };
 
 /* ---------------- 基础工具 ---------------- */
@@ -174,6 +179,110 @@ function forceLogout(msg) {
 }
 function logout() { forceLogout('已退出登录'); }
 
+/* ---------------- 视角：真角色 vs 预览角色 ----------------
+ * 系统里实际角色是 admin / dept_admin / user / viewer。前端过去直接用
+ * `S.user.role === 'admin'` 判断，导致想看「员工视角」只能再开一个账号。
+ * 这里引入「生效角色」：真管理员把视角切到普通员工 / IT 员工时，界面按对应角色渲染；
+ * 非管理员无论本地存了什么，都按自己的真实角色走（预览开关不显示）。
+ */
+const PREVIEW_ROLES = ['admin', 'it', 'user'];
+const ROLE_LABEL = { admin: '管理员', it: 'IT 员工', user: '普通员工' };
+/* 页面可见所需的最低预览档位：0=普通员工，1=IT 员工，2=管理员。
+ * 只影响界面；接口权限仍由服务端按真实 token 判定。 */
+const VIEW_MIN_ROLE = {
+  home: 0, chat: 0, docs: 0,
+  search: 1, tasks: 1, eval: 1, evaltest: 1, parsing: 1, docai: 1, knowledge: 1,
+  system: 1, runtime: 1, safety: 1,
+  admin: 2, audit: 2, settings: 2,
+};
+const LINK_MIN_ROLE = { 'nav-kg': 1, 'nav-perm': 2, 'nav-showcase': 1, 'nav-react': 2 };
+
+function realRole() { return (S.user && S.user.role) || ''; }
+function isRealAdmin() { return realRole() === 'admin'; }
+function roleRank(role) { return role === 'admin' ? 2 : role === 'it' ? 1 : 0; }
+/* 生效角色：唯一给界面用的角色判断入口，别再各处直接读 S.user.role */
+function effRole() {
+  if (isRealAdmin()) return PREVIEW_ROLES.includes(S.viewAs) ? S.viewAs : 'admin';
+  return realRole();
+}
+function minRankForView(view) { return VIEW_MIN_ROLE[view] == null ? 2 : VIEW_MIN_ROLE[view]; }
+/* 语义化封装：界面里凡是要「只有管理员才显示」的地方都用它 */
+function adminView() { return effRole() === 'admin'; }
+function itView() { return roleRank(effRole()) >= 1; }
+function isPreviewing() { return isRealAdmin() && S.viewAs !== 'admin'; }
+
+function setViewAs(role) {
+  S.viewAs = PREVIEW_ROLES.includes(role) ? role : 'admin';
+  localStorage.setItem('kb_view_as', S.viewAs);
+  applyRoleView();
+  // 正在看当前档位进不去的页面时，必须退出去，否则界面会停在一个不该看到的页面
+  if (roleRank(effRole()) < minRankForView(S.view)) switchView('home');
+  else refreshCurrentView();
+  toast(S.viewAs === 'admin'
+    ? '已回到管理员视角'
+    : '已切到' + ROLE_LABEL[S.viewAs] + '视角（界面预览，权限未变）', 'ok');
+}
+
+function applyRoleView() {
+  const rank = roleRank(effRole());
+  const admin = adminView();
+  const canPreview = isRealAdmin();
+  const previewing = isPreviewing();
+
+  // 开关本身只有真管理员看得到；非管理员连「切换」这件事都不该出现
+  const wrap = $('kb-viewas-wrap');
+  if (wrap) {
+    wrap.classList.toggle('hidden', !canPreview);
+    wrap.classList.toggle('is-preview', previewing);
+  }
+  const sel = $('kb-viewas');
+  if (sel && S.viewAs) sel.value = S.viewAs;
+
+  if ($('user-avatar')) $('user-avatar').classList.toggle('admin', admin);
+  if ($('user-role')) {
+    // 预览时明确标「员工 · 预览 / IT · 预览」，别让人误以为账号真降权了
+    $('user-role').classList.toggle('hidden', !canPreview);
+    $('user-role').textContent = !previewing ? 'ADMIN'
+      : (S.viewAs === 'it' ? 'IT · 预览' : '员工 · 预览');
+  }
+
+  // 主应用导航按档位收窄；按钮和链接分开处理（链接没有 data-view）
+  document.querySelectorAll('.nav [data-view]').forEach((el) => {
+    el.classList.toggle('hidden', rank < minRankForView(el.dataset.view));
+  });
+  Object.keys(LINK_MIN_ROLE).forEach((id) => {
+    const el = $(id); if (el) el.classList.toggle('hidden', rank < LINK_MIN_ROLE[id]);
+  });
+  // 静态 Mock 里被禁用的知识资产入口（kg/perm）也要跟着档位收起来，
+  // 否则普通员工会看到两个点不动的灰项，比没有还困惑。
+  document.querySelectorAll('.nav .mock-off').forEach((el) => {
+    el.classList.toggle('hidden', rank < 2);
+  });
+  // 分组标题只有在组内还有可见项时才显示，避免员工视角左侧留一串空标题
+  document.querySelectorAll('.nav .nav-group').forEach((g) => {
+    let n = g.nextElementSibling;
+    let any = false;
+    while (n && !n.classList.contains('nav-group')) {
+      if ((n.matches('button, a')) && !n.classList.contains('hidden')) { any = true; break; }
+      n = n.nextElementSibling;
+    }
+    g.classList.toggle('hidden', !any);
+  });
+
+  const banner = $('viewas-banner');
+  if (banner) {
+    banner.classList.toggle('hidden', !previewing);
+    // 整段话放进一个 span：直接塞文本节点会被 flex 拆成多段，换行位置很难看
+    banner.innerHTML = previewing
+      ? '<div class="banner banner-note"><span class="banner-text">当前是<b>'
+        + ROLE_LABEL[S.viewAs] + '视角预览</b>：导航、页面和操作按钮按「'
+        + ROLE_LABEL[S.viewAs] + '」收窄，管理员专属入口已隐藏。'
+        + '服务端权限仍是管理员，这里只是观察窗。</span>'
+        + '<button class="btn btn-sm" type="button" onclick="setViewAs(\'admin\')">回到管理员视角</button></div>'
+      : '';
+  }
+}
+
 async function bootApp() {
   if (!S.token) { $('auth-view').classList.remove('hidden'); return; }
   try {
@@ -183,12 +292,7 @@ async function bootApp() {
   $('app-view').classList.remove('hidden');
   $('user-name').textContent = S.user.username;
   $('user-avatar').textContent = S.user.username.slice(0, 1).toUpperCase();
-  const isAdmin = S.user.role === 'admin';
-  $('user-avatar').classList.toggle('admin', isAdmin);
-  $('user-role').classList.toggle('hidden', !isAdmin);
-  $('nav-admin').classList.toggle('hidden', !isAdmin);
-  $('nav-audit').classList.toggle('hidden', !isAdmin);
-  $('nav-settings').classList.toggle('hidden', !isAdmin);
+  applyRoleView();
   syncShowcaseLink();
   // 预取评估任务（chat 标记 badcase 与 admin 筛选共用）
   try { S.evalTasks = await api('/api/eval-tasks'); } catch (_) { S.evalTasks = []; }
@@ -203,13 +307,26 @@ async function bootApp() {
   if (!S._timer) S._timer = setInterval(tick, 2500);
 }
 
+let _busyPollAt = 0;
 function tick() {
-  if (!S.token) return;   // 已登出，停止轮询，避免 401 循环
-  pollBusy();
+  if (!S.token || document.hidden) return;   // 已登出 / 标签页后台：停止轮询
+  const now = Date.now();
+  // 繁忙或断线时 2.5s/5s 快轮询，空闲时 15s 慢轮询，避免每 2.5s 无条件打 /api/system/busy。
+  const busyEvery = S.offline ? 5000 : (S.busy ? 2500 : 15000);
+  if (!_busyPollAt || now - _busyPollAt >= busyEvery) {
+    _busyPollAt = now;
+    pollBusy();
+  }
   if (S.view === 'docs' && S.needDocPoll && !S.offline) refreshDocs(true);
-  // 任务中心：2.5s 轮询 /api/system/queue（loadTasks 内部）。始终刷新，队列排空也能即时反映。
-  if (S.view === 'tasks' && !S.offline) loadTasks();
+  // 任务中心：有积压时 2.5s 刷新；空闲时降到 10s，并防止并发重入。
+  if (S.view === 'tasks' && !S.offline
+      && (S._tasksFast || !S._tasksAt || now - S._tasksAt >= 10000)) {
+    loadTasks();
+  }
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { _busyPollAt = 0; S._tasksAt = 0; tick(); }
+});
 
 /* ---------------- 视图切换 ---------------- */
 const VIEW_META = {
@@ -230,7 +347,6 @@ const VIEW_META = {
   runtime: ['缓存与恢复', '系统 / 缓存与恢复（重启稳定性）'],
   safety: ['内容安全 / PII 防护', '系统 / 内容安全与 PII 防护（四出口）'],
 };
-const ADMIN_VIEWS = ['admin', 'audit', 'settings'];
 const VIEWS = Object.keys(VIEW_META);
 /* 每个视图进入时的数据加载器；chat / search 由用户动作触发，不自动拉数据 */
 const LOADERS = {
@@ -242,8 +358,8 @@ const LOADERS = {
   safety: loadSafety,
 };
 function switchView(view) {
-  if (ADMIN_VIEWS.includes(view) && (!S.user || S.user.role !== 'admin')) {
-    toast(t('仅管理员可访问该页面（接口同样返回 403）'), 'err'); return;
+  if (roleRank(effRole()) < minRankForView(view)) {
+    toast(t('当前视角不能访问该页面，请切回管理员视角'), 'err'); return;
   }
   S.view = view;
   document.querySelectorAll('.nav button[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
@@ -678,6 +794,23 @@ async function sendChat() {
   let resumeFrom = 0, retries = 0, finished = false, degrade = false, reason = '', convId = S.conversationId;
   let authExpired = false;
   let lastSources = [];
+  // token 按帧批量写入 DOM：本地模型流式会高频吐短 token，逐个 insertAdjacentText
+  // 会触发大量布局/重排；先攒进字符串，每帧最多写一次、滚一次。
+  let pendingTokens = '';
+  let flushScheduled = false;
+  const flushTokens = () => {
+    if (!pendingTokens) return;
+    bot.bubble.insertAdjacentText('beforeend', pendingTokens);
+    pendingTokens = '';
+    keepBubbleInView(bot.bubble);
+  };
+  const queueToken = (tok) => {
+    pendingTokens += tok;
+    if (!flushScheduled) {
+      flushScheduled = true;
+      requestAnimationFrame(() => { flushScheduled = false; flushTokens(); });
+    }
+  };
   const setStatus = (t) => {
     const el = $('chat-status-text');
     if (el) el.innerHTML = t; else $('chat-status').innerHTML = t;
@@ -754,6 +887,7 @@ async function sendChat() {
             }
           } else if (ev === 'done') {
             finished = true;
+            flushTokens();
             // 流式脱敏闸会扣住尾部若干字符等右边界确认；收尾时由 done.tail 补齐，
             // 这样「一个原始 token 一个包」的续传索引契约与内容安全两者都不破。
             if (obj.tail) bot.bubble.insertAdjacentText('beforeend', obj.tail);
@@ -765,22 +899,23 @@ async function sendChat() {
             keepBubbleInView(bot.bubble);
           } else {
             if (received === 0 && bot.bubble.querySelector('.cursor-blink')) bot.bubble.innerHTML = '';
-            bot.bubble.insertAdjacentText('beforeend', obj.token);
+            queueToken(obj.token);
             lastIndex = obj.index;
             if (obj.degraded) { degrade = true; if (obj.degrade_reason) reason = obj.degrade_reason; }
             received++;
-            keepBubbleInView(bot.bubble);
           }
         }
       }
       resumeFrom = lastIndex + 1;
       if (!finished) { retries++; degrade = false; reason = ''; }
     } catch (e) {
+      flushTokens();
       retries++;
       if (retries > 3) { bot.bubble.insertAdjacentText('beforeend', '\n\n' + t('[连接中断，重试次数已用尽，请重新发送]')); }
       else await new Promise(r => setTimeout(r, 600));
     }
   }
+  flushTokens();
 
   // 401 提前退出时没有答案可展示，但必须在返回前复位流式状态；
   // 否则重新登录后 sendChat() 开头的 if (S.streaming) 守卫会永久拦截。
@@ -1039,7 +1174,7 @@ function filterQuery() {
 }
 
 async function loadAdmin() {
-  if (!S.user || S.user.role !== 'admin') return;
+  if (!adminView()) return;
   try {
     S.evalTasks = await api('/api/eval-tasks');
     fillTaskSelect();
@@ -1059,12 +1194,11 @@ async function loadAdmin() {
 
 const TASK_BADGE = { draft: ['badge-gray', '草稿'], running: ['badge-blue', '进行中'], paused: ['badge-amber', '已暂停'], done: ['badge-green', '已完成'] };
 function renderStats(o) {
-  const rate = (o.completion_rate * 100).toFixed(1) + '%';
   $('admin-stats').innerHTML = `
     <div class="metric"><div class="m-label">任务总数（目标样本）</div><div class="m-value">${o.target_total}</div><div class="m-hint">全部评估任务合计目标样本</div></div>
     <div class="metric"><div class="m-label">已完成</div><div class="m-value" style="color:var(--success)">${o.completed_total}</div><div class="m-hint">计入目标的样本数；超额采集不重复计入</div></div>
     <div class="metric"><div class="m-label">待处理</div><div class="m-value" style="color:var(--warn)">${o.pending_total}</div><div class="m-hint">目标 − 已完成</div></div>
-    <div class="metric"><div class="m-label">整体完成率</div><div class="m-value" style="color:var(--primary)">${rate}</div><div class="m-hint">按各任务目标样本数加权；明细条数见 badcase 列表</div></div>`;
+    <div class="metric"><div class="m-label">目标样本完成度</div><div class="m-value" style="color:var(--primary)">${o.completed_total}<span style="font-size:14px;color:var(--muted);font-weight:600"> / ${o.target_total}</span></div><div class="m-hint">已评测 ${o.completed_total} 个 · 待补齐 ${o.pending_total} 个；超额采集不重复计入</div></div>`;
 }
 function renderTaskCards(tasks) {
   if (!tasks || !tasks.length) {
@@ -1074,6 +1208,8 @@ function renderTaskCards(tasks) {
   $('task-cards').innerHTML = tasks.map(t => {
     const [cls, label] = TASK_BADGE[t.status] || ['badge-gray', t.status];
     const pct = Math.min(100, t.completion_rate * 100).toFixed(1);
+    const rateText = t.completed ? `${pct}%` : (t.status === 'paused' ? '待恢复' : '待启动');
+    const rateStyle = t.completed ? '' : ' style="color:var(--muted);font-size:13px"';
     return `<div class="task-card">
       <div class="tc-head"><b>${esc(t.name)}</b><span class="tc-id">${esc(t.eval_task_id || t.id)}</span><span class="badge ${cls}" style="margin-left:auto">${label}</span></div>
       <div class="small muted">${esc(t.description || '')}</div>
@@ -1081,7 +1217,7 @@ function renderTaskCards(tasks) {
         <div><span>任务总数</span><b>${t.target_count}</b></div>
         <div><span>已完成</span><b style="color:var(--success)">${t.completed}</b></div>
         <div><span>待处理</span><b style="color:var(--warn)">${t.pending}</b></div>
-        <div><span>完成率</span><b class="rate-num">${(t.completion_rate * 100).toFixed(1)}%</b></div>
+        <div><span>完成率</span><b class="rate-num"${rateStyle}>${rateText}</b></div>
       </div>
       <div class="progress-mini"><i style="width:${pct}%"></i></div>
     </div>`;
@@ -1090,6 +1226,16 @@ function renderTaskCards(tasks) {
 
 let BC_ROWS = [];
 const BC_EXPANDED = new Set();
+
+// 首页 BAD CASE 卡片入口：跳到管理后台的明细表；预览成 IT/员工时不给越权入口
+function openBadcases() {
+  if (roleRank(effRole()) < 2) { toast('badcase 明细仅管理员可查看', 'warn'); return; }
+  switchView('admin');
+  setTimeout(() => {
+    const el = $('bc-panel') || $('bc-table');
+    if (el) el.scrollIntoView({ behavior: 'auto', block: 'start' });
+  }, 500);
+}
 
 async function loadBadcases() {
   $('bc-table').innerHTML = uiState('loading', '正在检索 badcase…', '', '', true);
@@ -1255,31 +1401,50 @@ async function loadOverview() {
         </div>
       </article>`;
 
-    const qualityCard = o.admin ? `
+    const rank = roleRank(effRole());
+    const evalTarget = o.admin ? (o.admin.eval_target || 0) : 0;
+    const evalDone = o.admin ? (o.admin.eval_done || 0) : 0;
+    const evalPending = Math.max(0, evalTarget - evalDone);
+    const evalPct = evalTarget ? Math.min(100, o.admin.completion_rate * 100) : 0;
+    const qualityCard = rank >= 2 && o.admin ? `
       <article class="quality-card">
-        <span class="kpi-eyebrow">评测闭环</span>
-        <div class="quality-rate">
-          <b>${o.admin.eval_target ? (o.admin.completion_rate * 100).toFixed(1) : '—'}</b>${o.admin.eval_target ? '<span>%</span>' : ''}
+        <div class="quality-head">
+          <span class="kpi-eyebrow">评测闭环</span>
+          <span class="quality-state">LIVE · 已入库</span>
         </div>
-        <div class="quality-label">评测完成率</div>
-        <div class="quality-bar"><i style="width:${o.admin.eval_target ? Math.min(100, o.admin.completion_rate * 100) : 0}%"></i></div>
-        <div class="quality-meta">
-          <span>${o.admin.eval_target ? `${o.admin.eval_done} / ${o.admin.eval_target} 目标样本` : '暂无评测任务'}</span>
-          <span>${o.badcases} 条 badcase</span>
+        <div class="quality-main">
+          <div class="quality-score">
+            <div class="quality-rate"><b>${o.badcases}</b></div>
+            <div class="quality-label">条 BAD CASE 已归档</div>
+            <p class="quality-caption">支持按问题、任务、状态筛选；从错案反推检索与生成问题。</p>
+          </div>
+          <div class="quality-progress">
+            <div class="quality-meta"><span>目标样本覆盖</span><b>${evalTarget ? `${evalDone} / ${evalTarget}` : '暂无任务'}</b></div>
+            <div class="quality-bar"><i style="width:${evalPct}%"></i></div>
+            <div class="quality-meta"><span>已评测 ${evalDone} 个</span><span>待补齐 ${evalPending} 个</span></div>
+          </div>
         </div>
-        <button class="quality-link" onclick="switchView('eval')">查看评测任务 <span>→</span></button>
-      </article>` : `
+        <div class="quality-actions">
+          <button class="quality-badcase-link" data-i18n="查看明细" onclick="openBadcases()">查看明细 <span>→</span></button>
+          <button class="quality-link" onclick="switchView('eval')">查看评测任务 <span>→</span></button>
+        </div>
+      </article>` : rank >= 1 ? `
       <article class="quality-card">
         <span class="kpi-eyebrow">BAD CASE</span>
         <div class="quality-rate"><b>${o.badcases}</b></div>
-        <div class="quality-label">本人 badcase 记录</div>
-        <div class="quality-meta"><span>仅本人采集</span><span>实时入库</span></div>
+        <div class="quality-label">badcase 记录</div>
+        <div class="quality-meta"><span>用于补评测集</span><span>实时入库</span></div>
         <button class="quality-link" onclick="switchView('eval')">进入评测中心 <span>→</span></button>
-      </article>`;
+      </article>` : '';
 
+    $('home-stats').classList.toggle('single', rank === 0);
     $('home-stats').innerHTML = healthCard + qualityCard;
 
     const actions = [];
+    if (rank === 0) {
+      // 普通员工不背解析/评测指标：这些是 IT 与管理员的工作台待办
+      $('home-attention').innerHTML = '';
+    } else {
     if (o.docs.error) actions.push({
       cls: 'is-danger', n: o.docs.error, unit: '份文档', label: '解析失败',
       hint: '去任务中心', view: 'tasks'
@@ -1288,7 +1453,7 @@ async function loadOverview() {
       cls: 'is-warn', n: o.chat.degraded, unit: '次回答', label: '检索为空后降级',
       hint: '去智能问答', view: 'chat'
     });
-    if (o.admin && o.admin.eval_target > o.admin.eval_done) actions.push({
+    if (adminView() && o.admin && o.admin.eval_target > o.admin.eval_done) actions.push({
       cls: 'is-info', n: o.admin.eval_target - o.admin.eval_done, unit: '个样本', label: '评测目标待补齐',
       hint: '去评测中心', view: 'eval'
     });
@@ -1312,17 +1477,19 @@ async function loadOverview() {
         <span class="clear-mark">✓</span>
         <div><b>当前没有待处理异常</b><span>文档、问答与评测队列都在正常区间。</span></div>
       </div>`;
+    }
 
-    const shortcuts = [
+    const allShortcuts = [
       ['chat', '智能问答', '流式输出与 badcase 采集'],
       ['docs', '文档管理', '上传、排队、状态'],
       ['search', '检索调试', '看命中与降级'],
       ['tasks', '任务中心', '队列与恢复'],
       ['eval', '评测中心', '任务进度与对象'],
       ['system', '系统边界', '替身映射与档次'],
+      ['admin', '管理后台', '查看 / 导出'],
+      ['audit', '审计日志', '按人回放'],
     ];
-    if (S.user.role === 'admin') shortcuts.splice(4, 0,
-      ['admin', '管理后台', '查看 / 导出'], ['audit', '审计日志', '按人回放']);
+    const shortcuts = allShortcuts.filter(([v]) => minRankForView(v) <= rank);
     $('home-shortcuts').innerHTML = shortcuts.map(([v, t, d], i) => `
       <button class="shortcut" onclick="switchView('${v}')">
         <span class="shortcut-idx">${String(i + 1).padStart(2, '0')}</span>
@@ -1330,13 +1497,16 @@ async function loadOverview() {
         <span class="shortcut-arrow">→</span>
       </button>`).join('');
 
+    // 口径必须说真话：预览员工视角时数据仍是按管理员权限查的全局数据，
+    // 写成「全局（员工视角）」会让人误判权限。这里显式标注「真实权限 + 预览」。
+    const previewing = isPreviewing();
     $('home-scope').innerHTML = `
-      <div class="kv-line"><span>当前账号</span><b>${esc(o.user.username)}（${esc(o.user.role)}）</b></div>
-      <div class="kv-line"><span>统计范围</span><b>${esc(o.scope)}</b></div>
+      <div class="kv-line"><span>当前账号</span><b>${esc(o.user.username)}（${esc(o.user.role)}${previewing ? ' · 预览' + ROLE_LABEL[S.viewAs] + '视角' : ''}）</b></div>
+      <div class="kv-line"><span>统计范围</span><b>${esc(o.scope)}${previewing ? '（真实权限；员工登录时按 owner 过滤）' : ''}</b></div>
       <div class="kv-line"><span>数据来源</span><b>PostgreSQL 实时聚合</b></div>
-      ${o.admin ? '<div class="kv-line"><span>评测口径</span><b>关联任务 badcase / 目标样本</b></div>' : ''}
+      ${(adminView() && o.admin) ? '<div class="kv-line"><span>评测口径</span><b>关联任务 badcase / 目标样本</b></div>' : ''}
       <div class="note-box">普通用户统计按 owner 过滤，不是隐藏全局数字，而是不查询。
-        评测完成率按任务封顶后加权，整体不会超过 100%。</div>`;
+        ${rank > 0 ? '评测完成率按任务封顶后加权，整体不会超过 100%。' : ''}</div>`;
   } catch (e) { safeToast(e); }
 }
 
@@ -1471,6 +1641,8 @@ function renderRoutes(r) {
  *           文件名 / 邮箱 / 完整用户名仅 admin（scope=full, details[]）可见。
  * 不再依赖 /api/system/busy 的 filename（该接口已对普通用户裁剪 active/queued）。 */
 async function loadTasks() {
+  if (S._tasksLoading) return;       // 10s 慢轮询与手动点击可能重叠，禁止并发重入
+  S._tasksLoading = true;
   const statsEl = $('task-stats'), queueEl = $('task-queue');
   if (!statsEl.dataset.ready) {
     statsEl.innerHTML = uiState('loading', '', '', '', true);
@@ -1478,7 +1650,10 @@ async function loadTasks() {
   }
   try {
     const [q, docs] = await Promise.all([api('/api/system/queue'), api('/api/docs')]);
-    const isAdmin = !!(S.user && S.user.role === 'admin');
+    // 有积压时回到 2.5s 快轮询，空闲时降到 10s，减少任务页对两个接口的空转请求。
+    S._tasksFast = ((q.total_pending || 0) > 0 || (q.active_count || 0) > 0
+      || (q.queue_count || 0) > 0);
+    const isAdmin = adminView();
 
     // 1) 顶部口径条：排队 / 分析中来自队列真值，已就绪 / 失败来自自己的 documents.status
     const ready = docs.filter(d => d.status === 'ready').length;
@@ -1561,6 +1736,9 @@ async function loadTasks() {
     safeToast(e);
     queueEl.innerHTML = uiState('error', t('队列读取失败'), e.message,
       `<button class="btn btn-sm" onclick="loadTasks()">${esc(t('重试'))}</button>`, true);
+  } finally {
+    S._tasksLoading = false;
+    S._tasksAt = Date.now();
   }
 }
 
@@ -1577,7 +1755,7 @@ async function loadEval() {
       `<button class="btn btn-sm" onclick="loadEval()">${esc(t('重试'))}</button>`, true);
     return;
   }
-  const isAdmin = !!(S.user && S.user.role === 'admin');
+  const isAdmin = adminView();
   const objects = r.objects || [];
 
   $('eval-banner').innerHTML = `<div class="banner banner-note">${esc(t('档位 offline_placeholder · 质量结论 NOT_COMPARABLE · comparable=false · 真实 API 字段仍 __TBC__'))}</div>`;
@@ -1635,7 +1813,7 @@ function resetAuditFilter() {
 }
 
 async function loadAudit() {
-  if (!S.user || S.user.role !== 'admin') return;
+  if (!adminView()) return;
   $('audit-table').innerHTML = uiState('loading', '正在读取审计台账…', '', '', true);
   $('audit-pager').innerHTML = '';
   $('audit-count').textContent = '…';
@@ -1711,7 +1889,7 @@ function renderBoundaryRows() {
 }
 
 async function loadSystem() {
-  const isAdmin = !!(S.user && S.user.role === 'admin');
+  const isAdmin = adminView();
   $('sys-me').innerHTML = `
     <div class="kv-line"><span>账号</span><b>${esc(S.user.username)}</b></div>
     <div class="kv-line"><span>角色</span><b>${esc(S.user.role)}</b></div>
@@ -1752,7 +1930,7 @@ async function loadSystem() {
 
 /* ---------- 模型设置（仅 admin） ---------- */
 async function loadSettings() {
-  if (!S.user || S.user.role !== 'admin') return;
+  if (!adminView()) return;
   try {
     const r = await api('/api/settings');
     S.settings = r;
@@ -1941,7 +2119,7 @@ function jobText(job, label) {
 
 // 任务在后台线程里跑，状态只存进程内存；页面每 3 秒轮询一次，直到没有进行中的任务
 async function loadRouteStatus() {
-  if (!S.user || S.user.role !== 'admin') return;
+  if (!adminView()) return;
   clearTimeout(routePollTimer);
   try {
     const r = await api('/api/kb/routes');
@@ -2008,7 +2186,7 @@ function loadEvalTest(force) {
     if (fn) fn();
     ET_LOADED[tab] = true;
   }
-  const isAdmin = !!(S.user && S.user.role === 'admin');
+  const isAdmin = adminView();
   ['et-save', 'et-run', 'et-budget-save'].forEach(id => {
     if ($(id)) $(id).classList.toggle('hidden', !isAdmin);
   });
