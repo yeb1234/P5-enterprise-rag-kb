@@ -24,6 +24,7 @@
 | [`review/frontend-audit.md`](review/frontend-audit.md) | 2026-11-14 | 两套前端（零构建静态切片 + React 骨架）全面检查，只出问题清单，未改源码 |
 | [`review/rate-limit-and-security-review.md`](review/rate-limit-and-security-review.md) | 2026-11 | 限流设计与多部门权限安全复核；配额数值是演示默认值，不是压测结论 |
 | [`review/retrieval-param-review-2026-11-27.md`](review/retrieval-param-review-2026-11-27.md) | 2026-11-27 | 检索链路复核：482 项测试、3k/12k 双池、公开基准复跑 |
+| [`review/docs-and-repo-structure-audit-2026-12-17.md`](review/docs-and-repo-structure-audit-2026-12-17.md) | 2026-12-17 | 文档与目录结构商业交付审计：P0 构建上下文/CI 依赖/配置样例/版本口径，P1 索引、遗留物与评测大文件 |
 
 ## 三、评测
 
@@ -38,6 +39,7 @@
 | [`evaluation/multimodal-retrieval-strata.md`](evaluation/multimodal-retrieval-strata.md) | 2026-11-30 | 文字/表格/图片/高难四层各自的检索与答题准确率；含 1,000 题向量与重排 A/B 的最新校正基线 |
 | [`evaluation/bom-recognition-2026-12-10.md`](evaluation/bom-recognition-2026-12-10.md) | 2026-12-10 | BOM 领域识别：7/7 正例、1/1 负例拒绝、3 次运行 8/8 指纹一致；CSV/Markdown/对齐文本/XLSX 全接入 |
 | [`model-eval-qwen4-a3b.md`](model-eval-qwen4-a3b.md) | 2026-12-13 | 本地 Qwen4-35B-A3B 收敛到 3 条 / 1800-800 / 300 token / 温度 0，18 题全过；顺带修掉「多路命中挤掉向量第 1 名」的融合排序 bug |
+| [`evaluation/strata-local-model-2026-12-15.md`](evaluation/strata-local-model-2026-12-15.md) | 2026-12-15 | 换 Strata 引擎后质量仍 18/18、解码 13 tok/s；但并发是排队：首字 3.4s→39.2s（8 并发），吞吐仅 1.7×，瓶颈是 8G 显卡（显存 7.7G） |
 
 ## 四、实测验证
 
@@ -46,6 +48,8 @@
 | [`verification/retrieval-routes-verification.md`](verification/retrieval-routes-verification.md) | 2026-11 | 5 份自造制造业语料走完上传→建图→建 Wiki→四路，vector 6/6、graph 3/6、wiki 3/6、fusion 5/6；两条弱路是可解释边界 |
 | [`verification/structure-reorg-2026-12-08.md`](verification/structure-reorg-2026-12-08.md) | 2026-12-08 | 根目录 31 → 7 个交付层；670 passed、三套 compose 可解析、四个镜像构建成功、12305/12705/12405 均 200、文档 194 条相对链接 0 断链 |
 | [`verification/full-check-2026-12-14.md`](verification/full-check-2026-12-14.md) | 2026-12-14 | 三层结构与三视图合入后全量复核：681 passed / 48.5s、5 套 compose 通过、8 个入口 200、5 题抽测 5/5、200 条链接 0 断链；修掉 README 启动命令失效等 4 处文档错误，并记下 196 份文档里 127 份是测试残留 |
+| [`verification/full-check-2026-12-15.md`](verification/full-check-2026-12-15.md) | 2026-12-15 | 换 Strata 引擎后全量复核：682 passed / 45.59s、前端构建通过、5 套 compose OK、6 个入口 200、Langfuse v4 有真实事件；修掉「worker 抢走 12305/12705」的端口错乱，并记下 MinerU 未起导致解析链路不可用 |
+| [`verification/e2e-upload-parse-2026-12-15.md`](verification/e2e-upload-parse-2026-12-15.md) | 2026-12-15 | 上传→解析→问答端到端：MinerU flash 档 6 份全部 ready、3 轮独立上传问答 6/6、流式完整性修复后 5/5；修掉档位不协商、RFC 2047 文件名、输出闸尾部未下发三个缺陷，688 passed |
 
 ## 五、就绪与能力评估
 

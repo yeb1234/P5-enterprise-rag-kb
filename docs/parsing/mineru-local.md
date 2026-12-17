@@ -186,3 +186,20 @@ $env:WEBAPP_MINERU_URL='http://127.0.0.1:12800'
 docker exec p5-kb-infra-postgres-1 psql -U kb -d kb `
   -c "SELECT filename, status, chunk_count, parse_meta FROM documents ORDER BY created_at DESC LIMIT 5"
 ```
+
+## 档位协商（2026-12-15 补）
+
+`mineru-api --tier flash` 只提供 flash 一档，而健康检查 `/v1/health` 不返回档位列表。
+客户端如果死按 `WEBAPP_MINERU_TIER`（默认 `basic`）发 `POST /v1/tasks`，会拿到
+`400 Tier 'basic' is not available`，上层再当成「MinerU 崩了」回退 pypdf；
+遇到扫描件就是 `no_text_layer`，看起来像解析器坏了，实际只是档位对不上。
+
+现在 `mineru.parse_pdf()` 会按 `flash → basic → standard → advanced` 换档重试一次：
+**宁可降画质，也不让整条链路失败**，实际生效的档位写进 `parse_meta.tier`。
+排查时先看这个字段——它是「这一份到底用了哪档」的唯一真值。
+
+同一轮还修了上传文件名：非浏览器客户端（PowerShell / curl）会按 RFC 2047 把文件名编成
+`=?utf-8?B?...?=`，FastAPI 原样透传后 `Path(name).suffix` 变成 `?=`，PDF 会被判成
+`unsupported_format`。上传入口现在先解一次编码再落库。
+
+端到端证据见 [`../reports/verification/e2e-upload-parse-2026-12-15.md`](../reports/verification/e2e-upload-parse-2026-12-15.md)。

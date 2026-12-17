@@ -18,10 +18,10 @@ LangSmith 是 SaaS。它的 trace 天然包含问题原文、检索命中的文�
 
 | 组件 | 作用 | 端口（只绑 127.0.0.1） |
 |---|---|---|
-| langfuse-web | UI + 写入 API | **1275** |
+| langfuse-web | UI + 写入 API | **12795** |
 | langfuse-worker | 异步消费队列、写 ClickHouse | 无 |
-| ClickHouse | trace / observation 事件表 | 8123 |
-| MinIO | trace 原始 payload 与多模态文件 | 9002（控制台 9003） |
+| ClickHouse | trace / observation 事件表 | 18123 |
+| MinIO | trace 原始 payload 与多模态文件 | 19005（控制台 19015） |
 | PostgreSQL | 用户、项目、数据集等元数据 | 复用 `p5-kb-infra-postgres-1:5432` 的 `langfuse` 库 |
 | Redis | 队列 | 复用 `p5-kb-infra-redis-1:6379` 的 `db 2` |
 
@@ -36,7 +36,7 @@ PG 只存元数据。少任何一个都起不来——不是可选的性能优�
 ```bash
 docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml up -d
 docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml ps
-curl http://127.0.0.1:1275/api/public/health     # {"status":"OK","version":"3.x"}
+curl http://127.0.0.1:12795/api/public/health     # {"status":"OK","version":"4.x"}
 ```
 
 首次启动会自动建组织、项目、登录账号与 API key（`LANGFUSE_INIT_*` 那组变量），
@@ -428,3 +428,54 @@ $env:WEBAPP_DATABASE_URL='postgresql://kb:kb_demo_only@127.0.0.1:12505/kb'
 & .\.venv\Scripts\python.exe -m pytest backend/webapp/tests agent/harness/guardrails/tests agent/graphs/agentflow/tests -q
 # 362 passed
 ```
+
+## 十三、2026-12-15 现状核查（v4 栈复起后）
+
+### 起了什么
+
+| 容器 | 镜像 | 宿主端口 |
+|---|---|---|
+| `p5-langfuse-langfuse-web-1` | `langfuse/langfuse:4`（v4.88.0 OSS） | `127.0.0.1:12795 → 3000` |
+| `p5-langfuse-langfuse-worker-1` | `langfuse/langfuse-worker:4` | 无（容器内 3030） |
+| `p5-langfuse-clickhouse-1` | `clickhouse-server:25.12` | `127.0.0.1:18123 → 8123` |
+| `p5-langfuse-minio-1` | `minio/minio:latest` | `127.0.0.1:19005 → 9000`，控制台 `19015 → 9001` |
+
+启动命令与 `.env.langfuse` 不变：
+
+```powershell
+docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml up -d
+curl http://127.0.0.1:12795/api/public/health      # 200
+```
+
+### 怎么确认「真的有数据」
+
+**不要**查 `traces` / `observations`——v4 这两个是迁移遗留表，新数据只写 `events_core`。
+按下面三步查，任何一步有数就说明链路活着：
+
+```bash
+# 1) 最近 15 分钟的 span 类型分布
+docker exec p5-langfuse-clickhouse-1 sh -c \
+  'clickhouse-client --user $CLICKHOUSE_USER --password $CLICKHOUSE_PASSWORD \
+   --query "SELECT type, count() FROM events_core WHERE start_time > now() - INTERVAL 15 MINUTE GROUP BY type FORMAT TSV"'
+
+# 2) 按 trace 还原最近的树（看 trace_name 有没有抬头）
+docker exec p5-langfuse-clickhouse-1 sh -c \
+  'clickhouse-client --user $CLICKHOUSE_USER --password $CLICKHOUSE_PASSWORD \
+   --query "SELECT trace_id, any(trace_name), count() FROM events_core WHERE start_time > now() - INTERVAL 30 MINUTE GROUP BY trace_id FORMAT TSV"'
+
+# 3) UI：http://127.0.0.1:12795 → 项目 p5f-kb → Tracing（过去 1 天）
+```
+
+### 本轮实测（2026-12-15）
+
+- 40 分钟内 132 条事件入库；根观测含 `chat.stream`（chain）与 `rag.retrieve`（retriever），
+  子节点 `llm.stream_answer`（generation）带 token 与成本。
+- 模型标签 `local:qwen4-35b-a3b-compact`，说明上报走的是本地 Strata 链路，不是云端渠道。
+- webapp 启动日志出现 `[tracer] langfuse ready host=http://p5-langfuse-langfuse-web-1:3000`，
+  `auth_check()` 通过；worker 侧同样注入，上传 → 解析不再断链。
+
+### 两个别踩的坑
+
+1. **`/api/public/traces` 在 v4 已下线**，返回的是一段「请升级到 OTel」的说明，不是空数据。
+2. **旧表会骗人**：`traces` 表最新行停在 2026-11-30（v3→v4 迁移那天），查它会得出「最近两小时 0 行」，
+   但事件流是活的。

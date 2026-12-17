@@ -21,6 +21,17 @@
 > `archive/`、`pr/`、`reports/verification/structure-reorg-2026-12-08.md` 保留历史原貌不改。
 > 复核结论见 [`reports/verification/full-check-2026-12-14.md`](reports/verification/full-check-2026-12-14.md)。
 >
+> **2026-12-15 换推理引擎后复核**：本地模型从 LM Studio 切到 Strata 桌面端（`local-a3b-strata` 档案），
+> 质量仍 18/18；后端 **682 passed / 45.59s**、前端构建通过、5 套 compose OK、6 个入口 200、
+> Langfuse v4 自托管栈有真实事件入库。
+> 复核记录见 [`reports/verification/full-check-2026-12-15.md`](reports/verification/full-check-2026-12-15.md)，
+> 模型容量结论见 [`reports/evaluation/strata-local-model-2026-12-15.md`](reports/evaluation/strata-local-model-2026-12-15.md)。
+>
+> **2026-12-15 端到端补验**：MinerU `flash` 档真实解析 6 份 PDF 全部 ready，
+> 3 轮独立「上传→解析→问答」6/6 命中原文事实，流式完整性修复后 5/5；
+> 期间修掉档位不协商、RFC 2047 文件名、输出闸尾部未下发三个缺陷，全量 **688 passed / 45.76s**。
+> 记录见 [`reports/verification/e2e-upload-parse-2026-12-15.md`](reports/verification/e2e-upload-parse-2026-12-15.md)。
+>
 > **关于历史路径**：`archive/CHANGELOG.md`、`pr/PR-*.md`、`reports/change-manifest.md`、`reports/git-pr-log.md`
 > 里出现的 `docs/xxx.md` 是**当时的路径**，未随本次重排改写。其中指向案例集、能力优先级、学习路线的引用，
 > 对应文件已迁至 `delivery/career/`（个人材料，不随项目发布），按路径找不到属正常。

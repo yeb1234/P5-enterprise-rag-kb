@@ -1,0 +1,86 @@
+[
+  {
+    "doc_id": "d081c7dd4dfb43e19ea22400c4def896",
+    "filename": "ka75-round3.pdf",
+    "status": "ready",
+    "chunks": 1,
+    "parse_meta": {
+      "tier": "flash",
+      "pages": 2,
+      "parser": "mineru",
+      "task_id": "job_5aadaa47cc852e1512a7c3fd",
+      "duration_ms": 46,
+      "parser_version": "4.2.3"
+    }
+  },
+  {
+    "doc_id": "d37ca1d5aede43a39a19929ac11d9aa6",
+    "filename": "ka75-round2.pdf",
+    "status": "ready",
+    "chunks": 1,
+    "parse_meta": {
+      "tier": "flash",
+      "pages": 2,
+      "parser": "mineru",
+      "task_id": "job_40be5c83f7e7787adc6749fb",
+      "duration_ms": 78,
+      "parser_version": "4.2.3"
+    }
+  },
+  {
+    "doc_id": "3f5298ae97e24c59ab307a7b2d597e4c",
+    "filename": "ka75-round1.pdf",
+    "status": "ready",
+    "chunks": 1,
+    "parse_meta": {
+      "tier": "flash",
+      "pages": 2,
+      "parser": "mineru",
+      "task_id": "job_b8f79f42320cd5af5ca1b24a",
+      "duration_ms": 125,
+      "parser_version": "4.2.3"
+    }
+  },
+  {
+    "doc_id": "d9eafe66288049f6a834f38a27667111",
+    "filename": "ka75-round3.pdf",
+    "status": "ready",
+    "chunks": 1,
+    "parse_meta": {
+      "tier": "flash",
+      "pages": 2,
+      "parser": "mineru",
+      "task_id": "job_87cc90c882c2145536f126ce",
+      "duration_ms": 31,
+      "parser_version": "4.2.3"
+    }
+  },
+  {
+    "doc_id": "9713bc9407d44251bcae42748ef3ab0c",
+    "filename": "ka75-round2.pdf",
+    "status": "ready",
+    "chunks": 1,
+    "parse_meta": {
+      "tier": "flash",
+      "pages": 2,
+      "parser": "mineru",
+      "task_id": "job_83443674f17d907c81197497",
+      "duration_ms": 31,
+      "parser_version": "4.2.3"
+    }
+  },
+  {
+    "doc_id": "0f507273984a455fab75fb61746bacc0",
+    "filename": "ka75-round1.pdf",
+    "status": "ready",
+    "chunks": 1,
+    "parse_meta": {
+      "tier": "flash",
+      "pages": 2,
+      "parser": "mineru",
+      "task_id": "job_49c61aaf76280d11a0bb136d",
+      "duration_ms": 47,
+      "parser_version": "4.2.3"
+    }
+  }
+]
