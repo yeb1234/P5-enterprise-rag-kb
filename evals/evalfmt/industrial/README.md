@@ -2,7 +2,7 @@
 
 用 [Industrial-Instruction](https://huggingface.co/datasets/Parssky/industrial-instruction-dataset)
 （Panasonic 906 份技术文档 / 7,525 页）验证检索链路。结论与口径见
-[`../../docs/industrial-instruction-benchmark.md`](../../docs/industrial-instruction-benchmark.md)。
+[`../../../docs/quality/industrial-instruction-benchmark.md`](../../../docs/quality/industrial-instruction-benchmark.md)。
 
 ## 跑的顺序
 

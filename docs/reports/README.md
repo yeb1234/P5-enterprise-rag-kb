@@ -7,7 +7,7 @@
 
 - **报告 = 某个时点的实测结论**：带日期、数据、可复跑命令、明确边界。写完不再追加，后续变化另起一份。
 - 命名：`<主题>-<YYYY-MM-DD>.md`；不带日期的（如 `evaluation-report.md`）是早期批量产物，保留原名。
-- 分目录：`acceptance/` 验收 · `review/` 评审 · `evaluation/` 评测 · `verification/` 实测验证 · `assessment/` 就绪与能力评估 · `observability/` 可观测体检。
+- 分目录：`acceptance/` 验收 · `review/` 评审 · `evaluation/` 评测 · `verification/` 实测验证 · `assessment/` 就绪与能力评估 · `observability/` 可观测体检 · `performance/` 性能审计 · `ui/` 界面与交互验收。
 - 新增报告后，顺手在本页加一行，别让索引落后于文件。
 
 ## 一、验收
@@ -24,6 +24,7 @@
 | [`review/frontend-audit.md`](review/frontend-audit.md) | 2026-11-14 | 两套前端（零构建静态切片 + React 骨架）全面检查，只出问题清单，未改源码 |
 | [`review/rate-limit-and-security-review.md`](review/rate-limit-and-security-review.md) | 2026-11 | 限流设计与多部门权限安全复核；配额数值是演示默认值，不是压测结论 |
 | [`review/retrieval-param-review-2026-11-27.md`](review/retrieval-param-review-2026-11-27.md) | 2026-11-27 | 检索链路复核：482 项测试、3k/12k 双池、公开基准复跑 |
+| [`review/security-check-2026-11-30.md`](review/security-check-2026-11-30.md) | 2026-11-30 | 安全复核记录：权限、密钥、上传与工具边界的检查清单 |
 | [`review/docs-and-repo-structure-audit-2026-12-17.md`](review/docs-and-repo-structure-audit-2026-12-17.md) | 2026-12-17 | 文档与目录结构商业交付审计：P0 构建上下文/CI 依赖/配置样例/版本口径，P1 索引、遗留物与评测大文件 |
 
 ## 三、评测
@@ -40,6 +41,7 @@
 | [`evaluation/bom-recognition-2026-12-10.md`](evaluation/bom-recognition-2026-12-10.md) | 2026-12-10 | BOM 领域识别：7/7 正例、1/1 负例拒绝、3 次运行 8/8 指纹一致；CSV/Markdown/对齐文本/XLSX 全接入 |
 | [`model-eval-qwen4-a3b.md`](model-eval-qwen4-a3b.md) | 2026-12-13 | 本地 Qwen4-35B-A3B 收敛到 3 条 / 1800-800 / 300 token / 温度 0，18 题全过；顺带修掉「多路命中挤掉向量第 1 名」的融合排序 bug |
 | [`evaluation/strata-local-model-2026-12-15.md`](evaluation/strata-local-model-2026-12-15.md) | 2026-12-15 | 换 Strata 引擎后质量仍 18/18、解码 13 tok/s；但并发是排队：首字 3.4s→39.2s（8 并发），吞吐仅 1.7×，瓶颈是 8G 显卡（显存 7.7G） |
+| [`evaluation/p5-strata-siliconflow-combo-2026-12-17.md`](evaluation/p5-strata-siliconflow-combo-2026-12-17.md) | 2026-12-17 | P5 + 本地 Strata LLM + 硅基流动向量/重排组合评测：准确率、延迟、退避与本地 128K 分段参数收敛 |
 
 ## 四、实测验证
 
@@ -65,14 +67,33 @@
 |---|---|---|
 | [`observability/langfuse-health-and-coverage-2026-11-30.md`](observability/langfuse-health-and-coverage-2026-11-30.md) | 2026-11-30 | Langfuse 没停：无模型探针 12 秒内落库并可被 v4 API 读回；"停更"是 v4 表口径 + 无业务流量造成的误判。核心链路有样本，内部粒度仍未覆盖 |
 
-## 七、变更与记录
+## 七、性能
+
+| 报告 | 日期 | 一句话结论 |
+|---|---|---|
+| [`performance/2026-12-17-p5-performance-audit.md`](performance/2026-12-17-p5-performance-audit.md) | 2026-12-17 | P5F 前后端与 Agent 全量性能审计及修复：SSE、检索并行/缓存、入库向量预计算、队列批写、前端首屏与 AgentFlow 补测；含真实链路数据与遗留项 |
+
+> 早期链路耗时基线仍在 [`../perf/latency-report.md`](../perf/latency-report.md)（被评测脚本读取，不移动）。
+
+## 八、UI / 交互验收
+
+| 报告 | 日期 | 一句话结论 |
+|---|---|---|
+| [`ui/UI-SPEC.md`](ui/UI-SPEC.md) | 2026-12-14 | 界面设计规范与组件基线 |
+| [`ui/UI-UPGRADE-REPORT.md`](ui/UI-UPGRADE-REPORT.md) | 2026-12-14 | 界面升级范围、验收截图索引与问题闭环 |
+| [`ui/mock-refresh-2026-12-15.md`](ui/mock-refresh-2026-12-15.md) | 2026-12-15 | 静态 Mock 刷新与离线演示边界说明 |
+| [`ui/viewas-three-tier-2026-12-15.md`](ui/viewas-three-tier-2026-12-15.md) | 2026-12-15 | 管理员 / IT / 员工三级视角切换的验收记录 |
+
+> 截图证据保留在 `ui/` 对应迭代目录，PNG 不入库；正文与指标 JSON 入库。
+
+## 九、变更与记录
 
 | 报告 | 内容 |
 |---|---|
 | [`change-manifest.md`](change-manifest.md) | 模块化改动清单总纲：涉及文件路径与改动范围逐条对应 |
 | [`git-pr-log.md`](git-pr-log.md) | 分支与模拟 PR 记录，以及为什么不改写历史 |
 
-## 八、系列内报告（仍留在 `docs/`）
+## 十、系列内报告（仍留在 `docs/`）
 
 这些是编号系列的一章，或被代码当语料读取，**不搬**，只在这里登记：
 
@@ -86,7 +107,7 @@
 | Langfuse 部署与迁移 | [`../production/observability-langfuse.md`](../production/observability-langfuse.md) | 是"怎么搭、怎么迁"的活文档，不是一次性结论；体检结论见上面的 observability 报告 |
 | 队列可观测性 | [`../architecture/queue-observability.md`](../architecture/queue-observability.md) | 设计文档，被 PR-3/PR-4 引用 |
 
-## 九、判定口径
+## 十一、判定口径
 
 报告里凡写"通过"，至少满足：**真实请求走通了、数据能在库里查到、结论有可复跑命令**。
 反例（本次体检里明确排除的三种）：容器在线、`auth_check()` 返回 True、`flush()` 无异常 ——

@@ -52,7 +52,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="企业级知识库系统 · 开发骨架",
-        version="0.1.0",
+        version="1.8.0",
         description="React + FastAPI + PostgreSQL + Milvus + Redis/Celery + 外部 DeepSeek",
         lifespan=lifespan,
         docs_url="/docs",
@@ -77,7 +77,7 @@ def create_app() -> FastAPI:
     def index():
         return {
             "name": settings.APP_NAME,
-            "version": "0.1.0",
+            "version": "1.8.0",
             "docs": "/docs",
             "bootstrap": "/api/v1/auth/bootstrap",
             "note": "开发骨架：先调用 bootstrap 初始化演示账号，再用 /api/v1/auth/login 登录",

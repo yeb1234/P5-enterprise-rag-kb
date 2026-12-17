@@ -16,6 +16,22 @@
 
 ---
 
+## v1.8.0 · 2026-12-17 · 性能专项、本地模型评测与商业交付结构收敛
+
+> 一句话：全链路性能与 AgentFlow 并发修复落地；本地 Strata + 硅基流动向量/重排完成 P5 组合评测并接入 P2 退避算法；按商业交付级审计补齐构建边界、依赖单一事实源、CI 与目录入口文档。
+
+| 项 | 改动 | 影响范围 | 备注 |
+|---|---|---|---|
+| 性能专项（`a5e69cb`） | SSE 流式解阻与同步 DB 下放；入库预计算向量与在线 single-flight；三路检索缓存并行；前端路由懒加载/gzip/流式批量渲染/轮询条件化；连接复用与 metrics 缓存 | webapp / React | 详表见 `docs/reports/performance/2026-12-17-p5-performance-audit.md` |
+| AgentFlow | 并发、tracer 与 PG checkpointer 修复，补测至 36 条 | agent/graphs | 生产骨架只做最小依赖修复 |
+| 本地模型与组合评测 | 扫描本机 7800XT + Strata 本地 LLM；跑完 P5 + Strata + 硅基流动向量/重排评估；P5 引入 P2 向量/重排退避算法并补单测 | backend/webapp/retrieval | `docs/reports/evaluation/p5-strata-siliconflow-combo-2026-12-17.md`、`strata-local-model-2026-12-15.md` |
+| 商业交付结构审计 | 输出 P0/P1 审计；新增三份 `.dockerignore`、Webapp 镜像显式 COPY、`npm ci`；修复真实断链与报告索引 | 构建 / 文档 | `docs/reports/review/docs-and-repo-structure-audit-2026-12-17.md` |
+| 依赖与 CI | `requirements-base.txt` 作为运行时单一事实源（补齐 langgraph、pydantic-settings、minio、pymilvus）；CI 改 Python 3.11 + 前端 Node 22 + 五套 compose 校验 + `scripts/check_docs.py` | CI / 镜像 | `requirements.txt` 只追加 pytest/httpx/numpy |
+| 环境样例与遗留物 | 新增 `.env.langfuse.example`，补齐 `.env.example` 的 `WEBAPP_APP_PG_PASSWORD`/`NEO4J_AUTH`；归档 mock 与根 `blobs/`，删除运行日志残留 | 部署 / 仓库 | 五套 compose 用样例 env 通过 `config -q` |
+| 版本与入口文档 | 项目版本统一 v1.8.0（README / FastAPI / frontend）；补齐 `backend/`、`agent/`、`evals/`、`scripts/`、`docker/`、`frontend/`、`data/` README，新增 `SECURITY.md`/`CONTRIBUTING.md` | 文档 | 2026-12-17 全量测试 `702 passed, 5 skipped` |
+
+---
+
 ## v1.7.3 · 2026-11-30 · 重排模型 A/B：Qwen3-Reranker-8B 比 bge 高 5.3pt H@1
 
 > 一句话：在公平候选上重测重排，现有 bge-reranker-v2-m3 只抬 H@5、不抬 H@1；

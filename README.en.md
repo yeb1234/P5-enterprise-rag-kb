@@ -6,8 +6,8 @@
 
 **A multi-department enterprise knowledge base: document ingestion → parsing and chunking → retrieval and reranking → grounded answers with citations. Permissions, audit, graceful degradation and evaluation stay on the main path.**
 
-![version](https://img.shields.io/badge/version-v1.7.1-2563EB?style=flat-square)
-![tests](https://img.shields.io/badge/tests-681%20passed-16A34A?style=flat-square)
+![version](https://img.shields.io/badge/version-v1.8.0-2563EB?style=flat-square)
+![tests](https://img.shields.io/badge/tests-702%20passed-16A34A?style=flat-square)
 ![python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
@@ -142,9 +142,8 @@ cp .env.example .env
 #    P5 host ports are standardized as 12505 (PG) / 12605 (Redis);
 #    container-internal ports stay 5432 / 6379.
 
-# 3) Start the service (Python 3.11+)
-pip install "fastapi>=0.115" "uvicorn>=0.30" "psycopg[binary]>=3.2" \
-            "SQLAlchemy>=2.0,<2.1" "pypdf>=5.0" "Pillow>=10.0" "python-multipart>=0.0.9"
+# 3) Start the service (Python 3.11+; runtime deps live in requirements-base.txt, test deps are added in requirements.txt)
+pip install -r requirements.txt
 #    the webapp slice uses both layers (guardrails / agentflow live under agent/), so PYTHONPATH must include them
 #    macOS / Linux:  export PYTHONPATH="backend:agent/graphs:agent/retriever:agent/harness"
 #    Windows:        $env:PYTHONPATH="backend;agent\graphs;agent\retriever;agent\harness"
@@ -169,7 +168,8 @@ docker compose exec api alembic upgrade head
 docker compose -f docker-compose.infra.yml --profile milvus up -d   # comparison-only Milvus
 docker compose --profile parsing up -d --build parser                # standalone parser service
 
-# Observability: self-hosted Langfuse, UI on 1275; first boot creates org/project/account/API keys
+# Observability: self-hosted Langfuse, UI on 12795; first boot creates org/project/account/API keys
+cp .env.langfuse.example .env.langfuse    # copy the sanitized example first and replace secrets
 docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml up -d
 # login admin@p5f.local, password in .env.langfuse; the app reports with LANGFUSE_HOST + key pair from .env
 
@@ -187,8 +187,8 @@ docker compose -f docker-compose.infra.yml --profile graphrag up -d neo4j
 The root is split into `frontend` / `backend` / `agent` so the three layers are visible at a glance:
 
 ```text
-frontend/                   React admin UI (Vite + AntD): pages, components, API client
-backend/                    Business logic and runtime base
+frontend/                   React admin UI (Vite + AntD): pages, components, API client (see frontend/README.md)
+backend/                    Business logic and runtime base (see backend/README.md)
   app/                      FastAPI service: core / db / models / schemas / api / services / integrations / tasks
   webapp/                   Single-process demo slice: routes, retrieval, providers, cache, evaluation, static pages
   parsing/                  Document parsing: page metadata, quality gate, budget gate, multimodal fallback
@@ -198,24 +198,25 @@ backend/                    Business logic and runtime base
   pgkit.py / shared_infra.py Shared PostgreSQL and infrastructure helpers
   Dockerfile requirements.txt alembic.ini migrations/
 
-agent/                      Agent orchestration, retrieval and safety
+agent/                      Agent orchestration, retrieval and safety (see agent/README.md)
   graphs/agentflow/         Stateful agent orchestration (LangGraph): retrieval, rewrite retry, human approval, resume
   retriever/kgraph/         Graph retrieval: term co-occurrence graph, multi-hop queries, Text2Cypher guards
   retriever/llmwiki/        LLM Wiki: three gates, pages and claim-level evidence chains
   retriever/knowledge/      Knowledge governance: freshness, fact-conflict detection and arbitration
   harness/guardrails/       Content safety: PII rules, checksum validation, four-egress redaction
 
-docker/                     Deployment material
+docker/                     Deployment material (see docker/README.md)
   nginx/nginx.conf          Reverse proxy, SSE buffering off, security headers
   Dockerfile.parse          Parser service image
   Dockerfile.sandbox        Sandbox execution service image
 
-evals/                      Offline and live evaluation system
+evals/                      Offline and live evaluation system (see evals/README.md)
   eval/                     Offline evaluation contracts (frozen objects, metrics, incomparability marker)
   eval/benchmarks/          Public and self-built sets: FailureSensorIQ sample, industrial instructions, multimodal strata
   evalbench/                Live-API evaluation workbench: prompts / params / models, iterative convergence
   evalfmt/                  Evaluation result formatting and comparison
 
+data/                       Read-only demo seed (data/kg_demo/); runtime data goes to .data/ and runtime/ (ignored)
 docs/                       Design, review, delivery and operations documents (single documentation entry)
   README.md                 Documentation index and placement rules
   reports/                  Acceptance, review, evaluation, verification and readiness evidence
@@ -228,11 +229,11 @@ delivery/                   Demo and delivery material
   demo/                     Frozen demo scenario and talk track
   career/                   Personal interview material (gitignored, not published)
 
-scripts/                    DDL, initialization, operations and test scripts; run_all_tests.ps1 / .sh is the test entry
+scripts/                    DDL, initialization, operations and test scripts (see scripts/README.md); run_all_tests.ps1 / .sh is the test entry
 runtime/                    Local runtime output (uploaded blobs, screenshots, scratch; gitignored)
 ```
 
-The root keeps only engineering entry files: `README.md` / `README.en.md`, `pytest.ini`, `requirements.txt`, `run-demo.sh` and the four `docker-compose*.yml` stacks. `backend/`, `agent/graphs/`, `agent/retriever/`, `agent/harness/`, `evals/` and `delivery/` are on `PYTHONPATH`, so top-level Python imports (`webapp` / `parsing` / `agentflow` / `kgraph` / `eval` / `showcase`) stay unchanged.
+The root keeps only engineering entry files and governance docs: `README.md` / `README.en.md`, `SECURITY.md`, `CONTRIBUTING.md`, `pytest.ini`, `requirements.txt` / `requirements-base.txt`, `.env.example` / `.env.langfuse.example`, `run-demo.sh`, five `docker-compose*.yml` stacks and `.github/workflows/ci.yml`. `backend/`, `agent/graphs/`, `agent/retriever/`, `agent/harness/`, `evals/` and `delivery/` are on `PYTHONPATH`, so top-level Python imports (`webapp` / `parsing` / `agentflow` / `kgraph` / `eval` / `showcase`) stay unchanged.
 
 ## Tests
 
@@ -253,7 +254,9 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 
 Two settings make the single process work: `--import-mode=importlib` (`agentflow`, `backend`, `eval` and `evalbench` all ship an `__init__.py` inside `tests/`, so the default `prepend` mode lets same-named packages shadow each other) and `pythonpath = . backend agent/graphs agent/retriever agent/harness evals delivery` (`backend/tests` imports `from app.*`).
 
-**Measured on 2026-12-08: 680 passed / 0 failed** (single process, ~35s; full regression after the three-layer reorg). The per-suite breakdown is in the Chinese README.
+**Measured on 2026-12-17: 702 passed / 5 skipped / 0 failed** (single process, Python 3.11 in container, 22.40s; full regression after performance fixes, AgentFlow, local combo evaluation and structure audit). Historical snapshots: 681 passed on 2026-12-14, 680 passed on 2026-12-08.
+
+The per-suite counts change quickly and are intentionally no longer hard-coded here; use the live `pytest -q` output. Dependencies are installed with `pip install -r requirements.txt` (runtime dependencies live in `requirements-base.txt`).
 
 ## Evaluation
 
@@ -299,5 +302,5 @@ The full documentation map is [`docs/README.md`](docs/README.md). Most design do
 
 ## Version
 
-Current **v1.7.1** (2026-11-30): on top of the v1.7.0 Celery ingest queue, the whole test suite now runs as one command (680 passed, including 10 BOM tests) and CI runs the full suite. Version coordinates and per-item changes are in `docs/archive/CHANGELOG.md`; measured performance and parameter convergence are in `docs/reports/evaluation/retrieval-param-convergence.md`.
+Current **v1.8.0** (2026-12-17): full-path performance work and AgentFlow concurrency fixes, local Strata + SiliconFlow embedding/reranker combo evaluation and P2 backoff algorithm integration, and a commercial-delivery structure audit (build boundaries / single source of dependencies / CI / directory READMEs). Full suite: **702 passed / 5 skipped**. Version coordinates and per-item changes are in `docs/archive/CHANGELOG.md`; measured performance and evaluation reports are under `docs/reports/performance/2026-12-17-p5-performance-audit.md` and `docs/reports/evaluation/`.
 

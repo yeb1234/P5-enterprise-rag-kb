@@ -27,6 +27,10 @@
 > 复核记录见 [`reports/verification/full-check-2026-12-15.md`](reports/verification/full-check-2026-12-15.md)，
 > 模型容量结论见 [`reports/evaluation/strata-local-model-2026-12-15.md`](reports/evaluation/strata-local-model-2026-12-15.md)。
 >
+> **2026-12-17 商业交付结构同步**：补齐性能/UI 报告索引、目录篇数口径、断链与
+> `reports/performance/`、`reports/ui/` 分节；新增目录审计见
+> [`reports/review/docs-and-repo-structure-audit-2026-12-17.md`](reports/review/docs-and-repo-structure-audit-2026-12-17.md)。
+>
 > **2026-12-15 端到端补验**：MinerU `flash` 档真实解析 6 份 PDF 全部 ready，
 > 3 轮独立「上传→解析→问答」6/6 命中原文事实，流式完整性修复后 5/5；
 > 期间修掉档位不协商、RFC 2047 文件名、输出闸尾部未下发三个缺陷，全量 **688 passed / 45.76s**。
@@ -61,7 +65,7 @@
 | 查历史变更与已被替代的方案 | [`archive/`](archive/) |
 | 看 PR、能力演示、演示物料 | [`pr/`](pr/)、[`showcase/`](showcase/)、[`demo/`](demo/) |
 
-## 三、目录总览（9 个主题目录 + 9 个专题目录，共 82 篇）
+## 三、目录总览（18 个主题/专题目录，共 83 篇；另有 `reports/` 35 篇）
 
 | 目录 | 篇数 | 解决什么问题 |
 |---|---|---|
@@ -91,7 +95,7 @@
 2. [`reports/review/architecture-review.md`](reports/review/architecture-review.md) — 当前架构边界、三套运行时和多用户多部门口径。
 3. [`runbook/port-matrix.md`](runbook/port-matrix.md) → [`runbook/deployment-guide.md`](runbook/deployment-guide.md) — 先能跑起来。
 4. [`architecture/permission-model.md`](architecture/permission-model.md) — 一切检索的前置条件。
-5. [`retrieval/kb-routes/01-design.md`](kb-routes/01-design.md) — 三路取证怎么合。
+5. [`kb-routes/01-design.md`](kb-routes/01-design.md) — 三路取证怎么合。
 6. [`reports/acceptance/acceptance-report.md`](reports/acceptance/acceptance-report.md) — 验收范围与未完成项。
 7. 之后按主题进入对应目录。
 
@@ -115,11 +119,12 @@
 | [`HARNESS.md`](conventions/HARNESS.md) | YEBSPEC 通用 Harness 开发规约（规则只增不改编号） |
 | [`git-conventions.md`](conventions/git-conventions.md) | 分支、提交信息与版本管理规范 |
 
-### `architecture/` · 架构与核心机制（8）
+### `architecture/` · 架构与核心机制（11）
 
 | 文档 | 内容 |
 |---|---|
 | [`permission-model.md`](architecture/permission-model.md) | 权限模型：部门、角色、显式授权、逐段落预留 |
+| [`department-permission.md`](architecture/department-permission.md) | 部门权限：谁能看见什么（`backend/webapp/perm/` 判定表与 SQL 投影） |
 | [`async-upload.md`](architecture/async-upload.md) | 大文件与多文档批量上传：异步处理、进度反馈、断点续传 |
 | [`celery-queue.md`](architecture/celery-queue.md) | 解析队列换 Celery + Redis：三种后端、ZSET 状态、幂等锁、重试边界 |
 | [`queue-observability.md`](architecture/queue-observability.md) | 全局队列可观测性与权限边界 |
@@ -127,7 +132,9 @@
 | [`org-model-change-plan.md`](architecture/org-model-change-plan.md) | 多租户 → 多用户多部门的改造方案与未来路线 |
 | [`tool-layer.md`](architecture/tool-layer.md) | 业务工具层：注册表四声明、7 个工具、调用审计与成功率/P95 |
 | [`agent-extension.md`](architecture/agent-extension.md) | Agent 内部编排扩展点 |
-| [`shared-infra/01-design.md`](shared-infra/01-design.md) | 接入共享基础设施的设计与边界 |
+| [`kg-three-layers.md`](architecture/kg-three-layers.md) | 知识资产三层视图：Ontology / Wiki / Graph 的定义、生成与更新口径 |
+| [`model-profiles.md`](architecture/model-profiles.md) | 模型分档与检索策略：云端 / 本地档案的参数与提示词版本 |
+| [`shared-infra/01-design.md`](shared-infra/01-design.md) | 接入共享基础设施的设计与边界（归 `shared-infra/`） |
 
 ### `retrieval/` · 检索、知识与接口（5 + 专题 7）
 

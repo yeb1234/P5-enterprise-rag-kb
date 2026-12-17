@@ -222,3 +222,21 @@ P5F 企业级知识库项目/
 - Markdown 链接扫描覆盖 172 篇（排除 `.git/.venv/.mineru-env/.data/node_modules/dist`），相对链接 259 条，7 条告警中 1 条真实断链、6 条为代码/占位符文本。
 - `docker compose config -q` 验证：5 套在各自所需 env 下均通过；`.env.langfuse` 缺失时 langfuse 栈失败。
 - 未读取或输出任何 `.env` / `.env.langfuse` 密钥值；未改动任何业务代码、配置或既有文档。
+
+## 7. 落地状态（2026-12-17 续轮）
+
+| 项 | 状态 | 落地内容 |
+|---|---|---|
+| P0-1 构建边界 | 已完成 | 新增根 / `backend/` / `frontend/` 三份 `.dockerignore`；webapp 镜像显式 COPY 运行目录，不再带入 `out/`、`tests/`；前端改 `npm ci` |
+| P0-2 依赖与 CI | 已完成 | 新增 `requirements-base.txt`（补齐 langgraph、pydantic-settings、minio、pymilvus），`requirements.txt` 仅追加测试依赖（pytest/httpx/numpy）；CI 改 Python 3.11 + Node 22 前端构建 + 五套 compose 校验 + `scripts/check_docs.py` |
+| P0-3 配置样例 | 已完成 | 新增脱敏 `.env.langfuse.example`（覆盖 Langfuse 栈全量变量），`.env.example` 补 `WEBAPP_APP_PG_PASSWORD`、`NEO4J_AUTH`；五套 compose 用样例 env 全部通过 `config -q` |
+| P0-4 版本/口径 | 已完成 | 统一发布版本 **v1.8.0**（README 中英文 / FastAPI / frontend 包与锁文件）；README 测试数改为 2026-12-17 实测 `702 passed, 5 skipped`；补 `CHANGELOG` v1.8.0；docs 计数与索引刷新 |
+| P1-1 断链与漏索引 | 已完成 | 修正 industrial README 断链；`docs/reports/README.md` 增性能/UI 分节并登记 12-15 后新报告；`docs/README.md` 补 3 篇架构文档并更新目录口径 |
+| P1-2 遗留物 | 大部分完成 | 删除根 JUnit 日志；根 `blobs/` 并入 `runtime/blobs/`；`delivery/mock` 归档到被忽略的 `delivery/career/`；删除空 `config/` 与 `backend/.data/`；`.gitignore` 补规则。仍保留：`docs/reports/ui/` 本地截图策略（已不入库，未清理历史迭代） |
+| P1-3 评测大文件 | 待后续 | 已新增 `evals/README.md` 说明数据边界；历史 44.8MB 跟踪文件未迁出，未引入 LFS |
+| P1-4 商业元文件 | 部分完成 | 新增 `SECURITY.md`、`CONTRIBUTING.md`、`.dockerignore`；**`LICENSE` 待确认许可类型**，依赖锁文件与 ruff/ESLint 未加 |
+| P1-5 目录 README | 已完成 | 新增 `backend/`、`agent/`、`evals/`、`scripts/`、`docker/`、`frontend/`、`data/` 七份 README；根 README 结构同步 |
+| P1-6 应用包脚本 | 待后续 | `backend/webapp/scripts_*.py` 仍在原位，迁移前保持引用可用 |
+| P1-7 演示语料 | 已完成 | 新增 `data/README.md` 说明只读种子 / `.data/` / `runtime/` 三类数据边界，未移动 `data/kg_demo/` |
+
+**本轮验收**：全量 pytest `702 passed / 5 skipped`（容器内 Python 3.11，源码副本）；`npm run build` 通过；五套 compose 样例 env `config -q` 通过；`python scripts/check_docs.py` 通过（170 篇 Markdown，断链 0、索引完整）；`backend/webapp/Dockerfile` 按新依赖与显式 COPY 边界构建成功并完成 `import webapp.main` 冒烟（临时镜像标签已清理）。

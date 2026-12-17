@@ -6,8 +6,8 @@
 
 **面向企业内部多部门的知识库系统：文档接入 → 解析分块 → 检索重排 → 带引用生成，一条链路跑通，权限、审计、降级与评测都在主链路里。**
 
-![version](https://img.shields.io/badge/version-v1.7.1-2563EB?style=flat-square)
-![tests](https://img.shields.io/badge/tests-681%20passed-16A34A?style=flat-square)
+![version](https://img.shields.io/badge/version-v1.8.0-2563EB?style=flat-square)
+![tests](https://img.shields.io/badge/tests-702%20passed-16A34A?style=flat-square)
 ![python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)
@@ -163,9 +163,8 @@ cp .env.example .env
 #    至少确认 WEBAPP_DATABASE_URL；P5 宿主端口已统一为 12505（PG）/ 12605（Redis），
 #    容器内仍是 5432 / 6379，不要改内部端口
 
-# 3) 起服务（Python 3.11+）
-pip install "fastapi>=0.115" "uvicorn>=0.30" "psycopg[binary]>=3.2" \
-            "SQLAlchemy>=2.0,<2.1" "pypdf>=5.0" "Pillow>=10.0" "python-multipart>=0.0.9"
+# 3) 起服务（Python 3.11+；运行依赖统一在 requirements-base.txt，测试依赖追加在 requirements.txt）
+pip install -r requirements.txt
 #    webapp 切片同时用到 backend 与 agent 两层（guardrails / agentflow 在 agent/ 下），PYTHONPATH 要带齐
 #    macOS / Linux:  export PYTHONPATH="backend:agent/graphs:agent/retriever:agent/harness"
 #    Windows:        $env:PYTHONPATH="backend;agent\graphs;agent\retriever;agent\harness"
@@ -190,7 +189,8 @@ docker compose exec api alembic upgrade head
 docker compose -f docker-compose.infra.yml --profile milvus up -d   # 对照用 Milvus
 docker compose --profile parsing up -d --build parser               # 独立解析服务
 
-# 可观测：Langfuse 自托管，UI 在 1275；首次启动自动建组织/项目/账号/API key
+# 可观测：Langfuse 自托管，UI 在 12795；首次启动自动建组织/项目/账号/API key
+cp .env.langfuse.example .env.langfuse    # 先复制脱敏样例并替换密码/密钥
 docker compose --env-file .env.langfuse -f docker-compose.langfuse.yml up -d
 # 登录：admin@p5f.local，口令见 .env.langfuse；应用侧上报用 .env 的 LANGFUSE_HOST + 双 key
 
@@ -209,8 +209,8 @@ docker compose -f docker-compose.infra.yml --profile graphrag up -d neo4j
 根目录直接分成 `frontend` / `backend` / `agent` 三块，打开就能看出哪层是哪层：
 
 ```text
-frontend/                    React 管理端（Vite + AntD）：页面、组件、API 客户端
-backend/                     业务与运行时底座
+frontend/                    React 管理端（Vite + AntD）：页面、组件、API 客户端；详见 frontend/README.md
+backend/                     业务与运行时底座；详见 backend/README.md
   app/                       FastAPI 服务端：core / db / models / schemas / api / services / integrations / tasks
   webapp/                    单进程演示切片：路由、检索、提供商、缓存、评测、静态页面
   parsing/                   文档解析：页级元数据、质量门禁、预算闸门、多模态兜底
@@ -220,24 +220,25 @@ backend/                     业务与运行时底座
   pgkit.py / shared_infra.py 跨包共享的 PG 与基础设施纯函数
   Dockerfile requirements.txt alembic.ini migrations/
 
-agent/                       Agent 编排、检索与安全层
+agent/                       Agent 编排、检索与安全层；详见 agent/README.md
   graphs/agentflow/          状态化 Agent 编排（LangGraph）：检索、改写重试、人工审批、跨进程恢复
   retriever/kgraph/          图谱检索：术语共现建图、多跳查询、Text2Cypher 防护
   retriever/llmwiki/         LLM Wiki：三道门禁、页面与 claims 证据链
   retriever/knowledge/       知识治理：新鲜度、事实冲突检测与裁决
   harness/guardrails/        内容安全：PII 规则、校验位、四出口脱敏
 
-docker/                      部署物料
+docker/                      部署物料；详见 docker/README.md
   nginx/nginx.conf           反代、SSE 关缓冲、安全响应头
   Dockerfile.parse           解析服务镜像
   Dockerfile.sandbox         沙箱执行服务镜像
 
-evals/                       离线与在线评测体系
+evals/                       离线与在线评测体系；详见 evals/README.md
   eval/                      离线评测契约（冻结区：对象、口径、结果不可比标记）
   eval/benchmarks/           公开基准与自建集：FailureSensorIQ 抽样、工业指令语料、多模态分层检索
   evalbench/                 真实 API 评估工作台：多提示词/多参数/多模型，逐轮分支收敛
   evalfmt/                   评测结果格式化与对照
 
+data/                        只读演示种子（data/kg_demo/）；运行期数据写 .data/、runtime/（均被忽略）
 docs/                        设计、复核、交付与运维文档（唯一文档入口）
   README.md                  文档总索引与目录归属规则
   reports/                   验收 / 评审 / 评测 / 验证 / 就绪清单等交付证据
@@ -250,11 +251,11 @@ delivery/                    演示与交付物料
   demo/                      冻结演示场景与话术
   career/                    个人面试材料（.gitignore 排除，不随项目发布）
 
-scripts/                     DDL、初始化、运维与测试脚本；run_all_tests.ps1 / .sh 是全量测试入口
+scripts/                     DDL、初始化、运维与测试脚本；详见 scripts/README.md；run_all_tests.ps1 / .sh 是全量测试入口
 runtime/                     本机运行产物（上传 blob、截图、临时工作目录；.gitignore 排除）
 ```
 
-根目录只保留工程入口文件：`README.md` / `README.en.md`、`pytest.ini`、`requirements.txt`、`run-demo.sh` 与四套 `docker-compose*.yml`。`backend/`、`agent/graphs/`、`agent/retriever/`、`agent/harness/`、`evals/`、`delivery/` 同时加入 `PYTHONPATH`，因此 Python 顶层 import（`webapp` / `parsing` / `agentflow` / `kgraph` / `eval` / `showcase`）保持不变。
+根目录只保留工程入口与治理文件：`README.md` / `README.en.md`、`SECURITY.md`、`CONTRIBUTING.md`、`pytest.ini`、`requirements.txt` / `requirements-base.txt`、`.env.example` / `.env.langfuse.example`、`run-demo.sh`、五套 `docker-compose*.yml` 与 `.github/workflows/ci.yml`。`backend/`、`agent/graphs/`、`agent/retriever/`、`agent/harness/`、`evals/`、`delivery/` 同时加入 `PYTHONPATH`，因此 Python 顶层 import（`webapp` / `parsing` / `agentflow` / `kgraph` / `eval` / `showcase`）保持不变。
 
 ## 测试
 
@@ -273,35 +274,15 @@ WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:12505/kb \
 LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 ```
 
-**2026-12-14 实测：681 passed / 0 failed**（单进程，48.5s；三层结构重排 + 三视图/部门权限合入后全量回归）。
-（2026-12-08 记的 670 passed 是当时快照；此后 webapp 补了 1 条，其余套件不变。）
+**2026-12-17 实测：702 passed / 5 skipped / 0 failed**（单进程，容器内 Python 3.11，22.40s；涵盖性能修复、AgentFlow、本地组合评测与结构审计后的全量回归）。
+（历史快照：2026-12-14 681 passed、2026-12-08 680 passed，均为当时口径。）
 
 单进程能跑通，靠 `pytest.ini` 里两处配置：
 
 - `--import-mode=importlib`：`agentflow`、`backend`、`eval`、`evalbench` 四家的 `tests/` 都带 `__init__.py`，默认 `prepend` 模式下同名包互相覆盖，收集阶段就 `ModuleNotFoundError`。
 - `pythonpath = . backend agent/graphs agent/retriever agent/harness evals delivery`：`backend/tests` 用 `from app.*` 导入，得把 `backend/` 也放进 sys.path；`eval` / `evalbench` / `showcase` 同理。
 
-<details>
-<summary>分套件明细（合计 681）</summary>
-
-| 套件 | 通过 | 覆盖 |
-|---|---:|---|
-| `backend/webapp/tests` | 350 | API、检索、流式、限流、安全、缓存、自适应重排、三路路由、MCP、日志、设置 |
-| `backend/tests` | 38 | 权限、分块、进度、检索契约、答案质量 |
-| `agent/graphs/agentflow/tests` | 36 | 检索编排、改写重试、人工审批、跨进程恢复 |
-| `agent/retriever/kgraph/tests` | 60 | 术语建图、Cypher 三道防护、多跳查询、实体反向匹配 |
-| `agent/harness/guardrails/tests` | 34 | PII 规则、校验位、四出口链路 |
-| `agent/retriever/llmwiki/tests` | 25 | 三道门禁、证据链、增量构建 |
-| `agent/retriever/knowledge/tests` | 23 | 新鲜度衰减、冲突检测与裁决 |
-| `backend/parsing/tests` | 32 | 页级元数据、质量门禁、预算闸门、BOM/XLSX 识别 |
-| `evals/evalfmt/tests` | 22 | 格式化与冻结口径 |
-| `backend/cache/tests` | 19 | L1/L2、13 段 key、启动自检、重启恢复 |
-| `evals/evalbench/tests` | 16 | 评估工作台指标与运行器 |
-| `evals/eval/tests` | 14 | 14 个评测对象与哈希稳定性 |
-| `delivery/showcase/tests` | 12 | 解析工作台契约 |
-| **合计** | **681** | 0 failed |
-
-</details>
+> 逐套件数量随迭代变化较快，不再在 README 里硬编码明细；以 `pytest -q` 实测为准。依赖安装统一走 `pip install -r requirements.txt`（运行时为 `requirements-base.txt`）。
 
 ## 评测与性能
 
@@ -337,6 +318,7 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 |---|---|
 | English README | [`README.en.md`](README.en.md) |
 | 版本与改动 | `docs/archive/CHANGELOG.md`、`docs/reports/change-manifest.md` |
+| 结构与交付审计 | [`docs/reports/review/docs-and-repo-structure-audit-2026-12-17.md`](docs/reports/review/docs-and-repo-structure-audit-2026-12-17.md)、[`docs/reports/performance/2026-12-17-p5-performance-audit.md`](docs/reports/performance/2026-12-17-p5-performance-audit.md) |
 | 架构复核 | `docs/reports/review/architecture-review.md`、`docs/reports/assessment/enterprise-readiness.md` |
 | 上传与解析 | `docs/architecture/async-upload.md`、`docs/parsing/01–07`、[`mineru-local.md`](docs/parsing/mineru-local.md) |
 | 权限与安全 | `docs/architecture/permission-model.md`、`docs/architecture/department-permission.md`、`docs/reports/review/rate-limit-and-security-review.md`、`docs/content-safety/01–02`、`docs/security/llm-safety-positions.md` |
@@ -362,7 +344,7 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 
 ## 配置
 
-配置全部走环境变量，模板见 `.env.example`。常用分组：
+配置全部走环境变量，模板见 `.env.example` 与 `.env.langfuse.example`（均为脱敏占位）。常用分组：
 
 | 组 | 键 | 说明 |
 |---|---|---|
@@ -392,4 +374,4 @@ LANGFUSE_TRACING=0 PARSING_OFFLINE=1 python -m pytest
 
 ## 版本
 
-当前 **v1.7.1**（2026-11-30）：v1.7.0 的 Celery 解析队列之上，收敛出单命令全量测试入口（**680 passed**，含 BOM 专项 10 条），CI 同步改跑全量。版本坐标与逐项改动见 `docs/archive/CHANGELOG.md`；性能与参数收敛的实测记录见 `docs/reports/evaluation/retrieval-param-convergence.md`。
+当前 **v1.8.0**（2026-12-17）：全链路性能专项与 AgentFlow 并发修复、本地 Strata + 硅基流动向量/重排组合评测与 P2 退避算法接入、商业交付结构审计（构建边界 / 依赖单一事实源 / CI / 目录入口文档），全量测试 **702 passed / 5 skipped**。版本坐标与逐项改动见 `docs/archive/CHANGELOG.md`；性能与参数收敛的实测记录见 `docs/reports/performance/2026-12-17-p5-performance-audit.md` 与 `docs/reports/evaluation/`。
