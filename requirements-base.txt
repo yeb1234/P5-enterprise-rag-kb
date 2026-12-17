@@ -1,0 +1,26 @@
+# webapp / worker / 生产运行时共享依赖（backend/webapp/Dockerfile 与 CI 共用）
+# 只放运行依赖；测试依赖在 requirements.txt 中追加。
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+# backend/app/core/config.py 顶层继承 BaseSettings；缺它时 app 模块全部导入失败
+pydantic-settings>=2.0
+pypdf>=4.0
+Pillow>=10.0
+pypdfium2>=4.0
+psycopg[binary]>=3.1
+SQLAlchemy>=2.0,<2.1
+# backend/app 的 integrations 顶层导入（services 间接依赖），app 单测与生产 API 都需要
+minio>=7.2
+pymilvus>=2.4
+neo4j>=6.3,<7
+redis>=5.0
+# 文档解析队列：broker 复用上面的 redis，不用 result backend（真值在 PG）
+# **锁在 <5.6**：Celery 5.6+ 的 kombu 要求 redis-py >= 6.1，而本项目用的是 redis 5.x
+# （ratelimit_dist 等模块按 5.x 的 API 写的）。升 redis-py 是独立的一件事，
+# 不该被「加个队列」顺带拖进去。
+celery>=5.4,<5.6
+langfuse>=5.2,<6
+# AgentFlow（LangGraph）：运行时可选，但测试环境必须可导入；旧版本 CI 曾因缺这两项在收集阶段失败
+langgraph>=1.2.0
+langgraph-checkpoint-postgres>=2.0.0

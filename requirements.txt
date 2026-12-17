@@ -1,30 +1,17 @@
-# webapp 运行时 + 单测依赖
+# webapp 运行时 + 单测依赖入口
 #
-# 与 webapp/Dockerfile 的 pip 清单保持一致：容器里装什么，CI 里就装什么，
-# 不让"本地能过、CI 挂了"或反过来发生在版本漂移上。
-# 单测额外需要 pytest / httpx（TestClient）。
+# 运行依赖统一维护在 requirements-base.txt（backend/webapp/Dockerfile 直接安装同一份）；
+# 本文件只额外加测试依赖，避免容器与 CI 依赖漂移。
 #
 # 装完直接跑：
-#   PYTHONPATH=. pytest webapp/tests guardrails/tests -q
+#   python -m pip install -r requirements.txt
+#   pytest
 # 需要真 PostgreSQL（conftest 自己建临时 schema，不用预置 SQL）。
 
-fastapi>=0.110
-uvicorn>=0.29
-python-multipart>=0.0.9
-pypdf>=4.0
-Pillow>=10.0
-pypdfium2>=4.0
-psycopg[binary]>=3.1
-SQLAlchemy>=2.0,<2.1
-neo4j>=6.3,<7
-redis>=5.0
-# 文档解析队列：broker 复用上面的 redis，不用 result backend（真值在 PG）
-# **锁在 <5.6**：Celery 5.6+ 的 kombu 要求 redis-py >= 6.1，而本项目用的是 redis 5.x
-# （ratelimit_dist 等模块按 5.x 的 API 写的）。升 redis-py 是独立的一件事，
-# 不该被「加个队列」顺带拖进去。
-celery>=5.4,<5.6
-langfuse>=5.2,<6
+-r requirements-base.txt
 
-# —— 测试 ——
+# —— 测试 / 评测脚本 ——
 pytest>=8.0
 httpx>=0.27
+# evals/evalfmt 的基准脚本与单测使用（生产镜像不装）
+numpy>=1.26

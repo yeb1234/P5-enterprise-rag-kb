@@ -1,17 +1,14 @@
 name: CI
 
-# 这个仓库之前一条 CI 都没有：单测只能靠人记得在本地跑。
-# 补上之后，push 和 PR 都会自动验一遍，避免"改完忘了跑"。
+# push / PR 自动验证：
+#   1. 单测（Python 3.11 + PostgreSQL 16，与交付镜像 Python 版本一致）
+#   2. 前端构建（Node 22 + npm ci，验证锁文件与 TypeScript 构建）
+#   3. 五套 compose 配置解析（使用仓库内样例 env，不依赖本机 .env）
+#   4. 文档链接与索引检查
 #
-# 测试范围：根 pytest.ini 的 testpaths 列了全部 13 个 tests/ 目录（681 条），
-# 所以这里直接 pytest 一条命令，不再手写目录列表——列表会跟代码脱节。
-#
-# 设计上的三个取舍：
-#   1. 只起 PostgreSQL 一个 service —— 单测把 Redis/Neo4j/MinerU 全部显式关掉了
-#      （见 backend/webapp/tests/conftest.py 顶部），多起容器只是慢。
-#   2. 不用 matrix —— 这个项目只承诺一套运行时，铺多个 Python 版本是给自己找红叉。
-#   3. 不跑 lint —— 仓库没有 ruff 配置，硬加规则会把历史代码全标红，
-#      那是另一次重构，不塞进"补 CI"这件事里。
+# 设计取舍：
+#   - 只起 PostgreSQL 一个 service：单测把 Redis/Neo4j/MinerU 全部显式关掉。
+#   - 不用 Python matrix：只承诺交付镜像这一套运行时。
 
 on:
   push:
@@ -24,7 +21,7 @@ concurrency:
 
 jobs:
   test:
-    name: 单测（Python 3.13 + PostgreSQL 16）
+    name: 单测（Python 3.11 + PostgreSQL 16）
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -56,9 +53,11 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.11'
           cache: pip
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: |
+            requirements.txt
+            requirements-base.txt
 
       - name: 安装依赖
         run: |
@@ -93,3 +92,48 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
           echo 'WEBAPP_DATABASE_URL=postgresql://kb:kb_demo_only@127.0.0.1:5432/kb pytest' >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+
+  frontend:
+    name: 前端构建（Node 22）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装并构建
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+  compose-config:
+    name: Compose 配置校验（5 套）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 校验五套 compose
+        run: |
+          docker compose --env-file .env.example -f docker-compose.yml config -q
+          docker compose --env-file .env.example -f docker-compose.showcase.yml config -q
+          docker compose --env-file .env.example -f docker-compose.dual.yml config -q
+          docker compose --env-file .env.example -f docker-compose.infra.yml config -q
+          docker compose --env-file .env.langfuse.example -f docker-compose.langfuse.yml config -q
+
+  docs:
+    name: 文档链接与索引检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: 检查 Markdown 链接与索引覆盖
+        run: python scripts/check_docs.py

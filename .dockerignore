@@ -1,0 +1,67 @@
+# Docker 构建上下文边界（context=. 的栈：showcase / nginx / parser）
+# 原则：只放 Dockerfile 真正 COPY 的源码；本机环境、运行产物、评测大件、个人材料不进构建上下文。
+
+.git
+.github
+.gitignore
+.dockerignore
+
+# 密钥与本机配置（永远不进上下文/镜像）
+.env
+.env.*
+!.env.example
+!.env.langfuse.example
+
+# 本机环境与缓存
+.venv
+.mineru-env
+.pytest_cache
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+*.log
+*.bak
+.DS_Store
+.idea
+.vscode
+
+# 运行数据与工作区产物
+.data
+runtime
+work
+blobs
+delivery/mock
+delivery/career
+delivery/demo/out
+delivery/showcase/out
+backend/.data
+backend/celerybeat-schedule
+backend/webapp/out
+backend/webapp/tests
+backend/webapp/__pycache__
+scripts/out
+
+# 前端构建依赖/产物（React 前端走 ./frontend 独立上下文构建）
+frontend/node_modules
+frontend/dist
+node_modules
+dist
+
+# 文档与评测大件（镜像不 COPY docs；评测只带 config 与 datasets）
+docs
+evals/eval/benchmarks
+evals/eval/results
+evals/evalfmt
+evals/bom
+evals/evalbench/runs
+evals/evalbench/out
+evals/evalbench/cache
+evals/evalbench/iterations
+evals/evalbench/.pytest_cache
+evals/evalbench/__pycache__
+
+# 测试缓存与临时文件
+.pytest_cache
+**/.pytest_cache
+*.jsonl.tmp

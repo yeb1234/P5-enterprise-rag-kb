@@ -1,0 +1,15 @@
+# backend/ 作为 Docker 构建上下文时（docker-compose.yml 的 api/worker/beat、docker-compose.dual.yml）
+# 排除运行产物与测试缓存
+.data
+.pytest_cache
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+*.log
+*.bak
+celerybeat-schedule
+webapp/out
+webapp/tests
+tests
+**/tests

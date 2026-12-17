@@ -20,21 +20,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} \
-      "fastapi>=0.110" \
-      "uvicorn>=0.29" \
-      "python-multipart>=0.0.9" \
-      "pypdf>=4.0" \
-      "Pillow>=10.0" \
-      "pypdfium2>=4.0" \
-      "psycopg[binary]>=3.1" \
-      "SQLAlchemy>=2.0,<2.1" \
-      "neo4j>=6.3,<7" \
-      "redis>=5.0" \
-      "celery>=5.4,<5.6" \
-      "langfuse>=5.2,<6" \
-      "langgraph>=1.2.0" \
-      "langgraph-checkpoint-postgres>=2.0.0"
+# 运行依赖单一事实源：与 CI 共用 requirements-base.txt（不要在本文件另写一份清单）
+COPY requirements-base.txt ./requirements-base.txt
+RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} -r requirements-base.txt
 
 # 中立基础设施模块：webapp/ 与 cache/ 共用同一套 PG 连接与占位符翻译
 COPY backend/pgkit.py ./backend/pgkit.py
@@ -52,8 +40,12 @@ COPY agent/harness/guardrails/ ./agent/harness/guardrails/
 COPY backend/cache/ ./backend/cache/
 COPY agent/retriever/knowledge/ ./agent/retriever/knowledge/
 
-# 演示切片本体（含静态前端与 out/ 事实源）
-COPY backend/webapp/ ./backend/webapp/
+# 演示切片本体：显式 COPY 运行所需文件，不带入 tests/、out/、__pycache__ 等本地产物
+COPY backend/webapp/*.py ./backend/webapp/
+COPY backend/webapp/static/ ./backend/webapp/static/
+COPY backend/webapp/kg/ ./backend/webapp/kg/
+COPY backend/webapp/perm/ ./backend/webapp/perm/
+COPY backend/webapp/eval_datasets/ ./backend/webapp/eval_datasets/
 
 # AgentFlow（LangGraph 编排层，可选能力）：挂 /api/agentflow/*；缺依赖时 main.py 会自动跳过
 COPY agent/graphs/agentflow/ ./agent/graphs/agentflow/
